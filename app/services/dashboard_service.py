@@ -7,8 +7,12 @@ function a test can call with models and a fixed "now".
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+
+from sqlalchemy import ColumnElement, func, or_, select, true
+from sqlalchemy.orm import Session, selectinload
 
 from ..models import ClassificationRun, Incident, IncidentStatus
 from . import clock_service, incident_service
@@ -26,6 +30,8 @@ VIEWS = {
     "closed": "Closed",
 }
 DEFAULT_VIEW = "open"
+PAGE_SIZE = 50
+MAX_QUERY_LENGTH = 200
 
 
 @dataclass(frozen=True)
@@ -131,7 +137,9 @@ def urgency_key(row: DashboardRow) -> tuple[int, float]:
     return (3, created)
 
 
-def summarize(rows: list[DashboardRow]) -> Summary:
+def summarize(rows: list[DashboardRow], *, closed: int | None = None) -> Summary:
+    """Counts for the tiles and tabs. `closed` overrides the closed count when
+    closed incidents were counted in SQL instead of loaded as rows."""
     open_rows = [r for r in rows if r.is_open]
     return Summary(
         open=len(open_rows),
@@ -139,7 +147,7 @@ def summarize(rows: list[DashboardRow]) -> Summary:
         due_soon=sum(r.is_due_soon for r in open_rows),
         signoff=sum(r.needs_signoff for r in open_rows),
         unclassified=sum(r.is_unclassified for r in open_rows),
-        closed=len(rows) - len(open_rows),
+        closed=len(rows) - len(open_rows) if closed is None else closed,
     )
 
 
@@ -176,3 +184,94 @@ def relative_due(due_at: datetime, now: datetime) -> str:
     else:
         span = "under a minute"
     return f"overdue by {span}" if overdue else f"in {span}"
+
+
+# --- search and paging --------------------------------------------------------
+
+
+def search_clause(query: str) -> ColumnElement[bool]:
+    """Case-insensitive match on what people remember an incident by. `%` and
+    `_` in the query are matched literally, not as wildcards."""
+    term = query.strip()[:MAX_QUERY_LENGTH]
+    if not term:
+        return true()
+    return or_(
+        Incident.title.icontains(term, autoescape=True),
+        Incident.description.icontains(term, autoescape=True),
+        Incident.source_system.icontains(term, autoescape=True),
+        Incident.source_reference.icontains(term, autoescape=True),
+        Incident.id == term,
+    )
+
+
+@dataclass(frozen=True)
+class Page:
+    rows: list[DashboardRow]
+    number: int
+    pages: int
+    total: int
+    size: int = PAGE_SIZE
+
+    @property
+    def first_item(self) -> int:
+        return (self.number - 1) * self.size + 1 if self.total else 0
+
+    @property
+    def last_item(self) -> int:
+        return min(self.number * self.size, self.total)
+
+
+@dataclass(frozen=True)
+class DashboardData:
+    page: Page
+    summary: Summary
+    has_any: bool  # any incident at all, before searching: drives the empty state
+
+
+def _page_bounds(page: int, total: int) -> tuple[int, int, int]:
+    """(page number clamped to what exists, number of pages, offset)."""
+    pages = max(1, math.ceil(total / PAGE_SIZE))
+    number = min(max(1, page), pages)
+    return number, pages, (number - 1) * PAGE_SIZE
+
+
+def _with_rows(stmt):
+    return stmt.options(selectinload(Incident.classification_runs), selectinload(Incident.drafts))
+
+
+def load_dashboard(db: Session, *, view: str, query: str, page: int, now: datetime) -> DashboardData:
+    """Everything the dashboard shows, loading only what it needs.
+
+    Open incidents are few and all of them feed the tiles and the urgency
+    order, so they are loaded in full. Closed ones accumulate without limit,
+    so they are counted in SQL and only the requested page is loaded.
+    """
+    if view not in VIEWS:
+        view = DEFAULT_VIEW
+    match = search_clause(query)
+    closed = Incident.status == IncidentStatus.CLOSED
+
+    open_incidents = db.execute(_with_rows(select(Incident).where(~closed, match))).scalars().all()
+    open_rows = [build_row(incident, now) for incident in open_incidents]
+    closed_total = db.scalar(select(func.count()).select_from(Incident).where(closed, match)) or 0
+    summary = summarize(open_rows, closed=closed_total)
+
+    if view == "closed":
+        total = closed_total
+        number, pages, start = _page_bounds(page, total)
+        newest_first = (
+            _with_rows(select(Incident).where(closed, match))
+            .order_by(Incident.created_at.desc(), Incident.id.desc())
+            .offset(start)
+            .limit(PAGE_SIZE)
+        )
+        rows = [build_row(incident, now) for incident in db.execute(newest_first).scalars()]
+    else:
+        selected = filter_rows(open_rows, view)
+        total = len(selected)
+        number, pages, start = _page_bounds(page, total)
+        rows = selected[start : start + PAGE_SIZE]
+
+    # The empty state is for "no incidents at all", not "nothing matched".
+    has_any = bool(open_incidents or closed_total) or db.scalar(select(Incident.id).limit(1)) is not None
+    return DashboardData(Page(rows, number, pages, total), summary, has_any)

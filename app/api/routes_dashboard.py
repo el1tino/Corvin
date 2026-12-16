@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from ..auth.deps import get_dashboard_user
 from ..auth.security import SESSION_COOKIE, create_access_token, set_session_cookie
@@ -46,6 +46,20 @@ def _localtime(dt: datetime | None, tz_name: str, fmt: str = "%Y-%m-%d %H:%M %Z"
 
 templates.env.filters["localtime"] = _localtime
 templates.env.globals["relative_due"] = dashboard_service.relative_due
+
+
+def dashboard_url(view: str = dashboard_service.DEFAULT_VIEW, q: str = "", page: int = 1) -> str:
+    """A dashboard link that keeps the search; defaults are left out."""
+    params = {
+        "view": view if view != dashboard_service.DEFAULT_VIEW else None,
+        "q": q or None,
+        "page": page if page > 1 else None,
+    }
+    query = urlencode({k: v for k, v in params.items() if v is not None})
+    return f"/dashboard?{query}" if query else "/dashboard"
+
+
+templates.env.globals["dashboard_url"] = dashboard_url
 
 _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
@@ -139,33 +153,36 @@ def index():
 def dashboard(
     request: Request,
     view: str = dashboard_service.DEFAULT_VIEW,
+    q: str = "",
+    page: str = "1",
     db: Session = Depends(get_db),
     user: User = Depends(get_dashboard_user),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     if view not in dashboard_service.VIEWS:
         view = dashboard_service.DEFAULT_VIEW
-    incidents = (
-        db.execute(
-            select(Incident).options(
-                selectinload(Incident.classification_runs), selectinload(Incident.drafts)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    q = q.strip()[: dashboard_service.MAX_QUERY_LENGTH]
     now = datetime.now(UTC)
-    rows = [dashboard_service.build_row(incident, now) for incident in incidents]
+    data = dashboard_service.load_dashboard(
+        db,
+        view=view,
+        query=q,
+        # A hand-edited ?page=abc shows the first page rather than an error.
+        page=int(page) if page.isdigit() else 1,
+        now=now,
+    )
     return _render(
         request,
         "dashboard.html",
         user,
         config,
-        rows=dashboard_service.filter_rows(rows, view),
-        summary=dashboard_service.summarize(rows),
+        rows=data.page.rows,
+        page=data.page,
+        summary=data.summary,
         view=view,
         views=dashboard_service.VIEWS,
-        has_any=bool(rows),
+        q=q,
+        has_any=data.has_any,
         now=now,
     )
 

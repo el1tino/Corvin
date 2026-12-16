@@ -55,7 +55,10 @@ the tool drafts and exports, and a person submits.
    next deadline as "overdue by 3h" or "in 3h 59m", and each names the one
    next action ("Confirm classification", "Submit DORA initial notification").
    A deadline met by a recorded submission stops counting. On a phone, rows
-   become cards with the deadline and the action first.
+   become cards with the deadline and the action first. A search box finds
+   incidents by title, description, source or ID, and long lists are paged:
+   closed incidents are counted and paged in the database, so the page stays
+   fast as history builds up.
 8. **Settings for admins.** Authorities, entity and display timezone are edited
    in the app, validated (an unknown timezone is rejected instead of breaking
    every page) and audited field by field. The admin's half of the
@@ -209,6 +212,10 @@ guess. The full field list is [`app/schemas/facts.py`](app/schemas/facts.py);
 the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 `/docs` when running.
 
+`GET /api/incidents` lists newest first and takes `q` (search), `status`
+(`open` or `closed`), `limit` (default 100, at most 500) and `offset`; the total
+number of matches is in the `X-Total-Count` header.
+
 ## Configuration
 
 | Variable | Purpose | Default |
@@ -245,6 +252,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed); config API updates change only the fields sent |
 | `test_login_throttle.py` | Lockout after repeated failures on either sign-in form, even for the right password; the lock lifting on time; unknown emails and other letter case treated alike; per-IP spraying across accounts; bounded memory |
 | `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
+| `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
 | `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 
