@@ -48,11 +48,16 @@ def _llm_residency(config: CustomerConfig) -> dict:
 
 
 @router.put("")
+@router.patch("")
 def update_config(
     payload: CustomerConfigIn,
     config: CustomerConfig = Depends(get_customer_config),
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
 ) -> dict:
-    update_customer_config(db, config, payload.model_dump(), user)
+    # Only the fields the client sent are changed. Filling the rest from the
+    # schema defaults would let {"entity_name": ...} silently blank every
+    # authority contact, reset the timezone and withdraw the admin's
+    # non-EU confirmation.
+    update_customer_config(db, config, payload.model_dump(exclude_unset=True), user)
     return get_config(config)

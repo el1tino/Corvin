@@ -98,7 +98,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  141 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  150 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -137,6 +137,11 @@ Everything else is a thin layer around them.
   (`SHA-256` over a canonical JSON body), and the Postgres migration adds
   `DO INSTEAD NOTHING` rules on `UPDATE`/`DELETE` for the table. The per-incident
   export ships the human timeline *and* the machine-verifiable chain.
+- **Sign-in resists password guessing.** After 5 failed attempts an account is
+  locked for 15 minutes, even for the right password; one IP is capped across
+  all accounts too. Unknown email addresses lock the same way, so the response
+  never reveals which accounts exist. Both sign-in forms share the throttle
+  ([`app/auth/throttle.py`](app/auth/throttle.py)).
 - **One service layer, two front doors.** The JSON API and the HTML dashboard
   call identical `services.*` functions, so a webhook and a human click produce
   the same audit events.
@@ -209,6 +214,8 @@ the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 | `LLM_PROVIDER_REGION`, `ALLOW_NON_EU_LLM` | Data-residency gate (the environment key; an admin must also confirm in Settings) | `non-eu`, `false` |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
 | `APP_ENV` | `production` enables the secret check and secure cookies | `development` |
+| `LOGIN_MAX_FAILURES_PER_ACCOUNT`, `LOGIN_MAX_FAILURES_PER_IP`, `LOGIN_LOCKOUT_MINUTES` | Sign-in brute-force limits within a sliding window | `5`, `50`, `15` |
+| `FORWARDED_ALLOW_IPS` | Read by uvicorn: behind a reverse proxy, set it to the proxy's address so the per-IP limit sees real client IPs | `127.0.0.1` |
 
 ## Development
 
@@ -229,7 +236,8 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key EU residency gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
-| `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed) |
+| `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed); config API updates change only the fields sent |
+| `test_login_throttle.py` | Lockout after repeated failures on either sign-in form, even for the right password; the lock lifting on time; unknown emails and other letter case treated alike; per-IP spraying across accounts; bounded memory |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
 | `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 

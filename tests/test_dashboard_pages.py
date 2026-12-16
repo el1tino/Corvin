@@ -180,6 +180,44 @@ def test_invalid_settings_are_rejected_without_losing_input(app_client):
     assert app_client.get("/dashboard").status_code == 200
 
 
+def test_api_changes_only_the_fields_it_is_sent(app_client):
+    admin = bearer(app_client, "admin")
+    full = {
+        "entity_name": "Acme Fintech BV",
+        "member_state": "NL",
+        "default_timezone": "Europe/Amsterdam",
+        "dora_authority_name": "De Nederlandsche Bank",
+        "dora_authority_contact": "incidents@dnb.example",
+        "allow_non_eu_llm": True,
+    }
+    assert app_client.put("/api/config", json=full, headers=admin).status_code == 200
+
+    for method in ("put", "patch"):
+        name = f"Acme Payments BV ({method})"
+        resp = getattr(app_client, method)("/api/config", json={"entity_name": name}, headers=admin)
+        assert resp.status_code == 200
+        config = resp.json()
+        assert config["entity_name"] == name
+        # Nothing that was left out was reset to a default.
+        assert {k: config[k] for k in full if k != "entity_name"} == {
+            k: v for k, v in full.items() if k != "entity_name"
+        }
+
+    from app.audit.service import list_all_events
+    from app.database import get_session_factory
+
+    db = get_session_factory()()
+    try:
+        changes = [e.payload["changes"] for e in list_all_events(db) if e.event_type == "config.updated"]
+    finally:
+        db.close()
+    assert [sorted(c) for c in changes[1:]] == [["entity_name"], ["entity_name"]]
+
+    # A partial update is still validated.
+    bad = app_client.patch("/api/config", json={"member_state": "Netherlands"}, headers=admin)
+    assert bad.status_code == 422
+
+
 def test_api_rejects_an_unknown_timezone_too(app_client):
     admin = bearer(app_client, "admin")
     resp = app_client.put("/api/config", json={"default_timezone": "Mars/Olympus"}, headers=admin)
