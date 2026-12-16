@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -15,8 +17,11 @@ from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
 from .api.routes_webhook import router as webhook_router
 from .auth.deps import LoginRequired
+from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
 from .config import get_settings
+from .notifications import build_notifiers
+from .services import reminder_service
 
 logger = logging.getLogger("corvin")
 
@@ -32,7 +37,33 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         )
     if weak:
         logger.warning("Weak secrets in use (%s). Fine for a demo, not for real use.", "; ".join(weak))
-    yield
+
+    # Built here once so a bad reminder setting (e.g. a non-http webhook URL)
+    # stops startup instead of failing quietly on every run.
+    channels = [n.name for n in build_notifiers(settings)]
+    reminders = None
+    interval = settings.reminder_interval_seconds
+    if channels and interval > 0:
+        logger.info("Deadline reminders on (%s), checked every %ss", ", ".join(channels), interval)
+        reminders = asyncio.create_task(_reminder_loop(interval))
+    try:
+        yield
+    finally:
+        if reminders is not None:
+            reminders.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reminders
+
+
+async def _reminder_loop(interval_seconds: int) -> None:
+    """Runs reminder passes in a worker thread (they do blocking I/O) so the
+    web server stays responsive. One failed pass is logged, not fatal."""
+    while True:
+        try:
+            await asyncio.to_thread(reminder_service.run_once)
+        except Exception:
+            logger.exception("Deadline reminder pass failed")
+        await asyncio.sleep(interval_seconds)
 
 
 app = FastAPI(
@@ -43,6 +74,20 @@ app = FastAPI(
 )
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+
+@app.middleware("http")
+async def _refuse_cross_site_requests(request: Request, call_next):
+    if is_cross_site(request, get_settings().trusted_origin_list):
+        logger.warning(
+            "Refused cross-site %s %s from %s",
+            request.method,
+            request.url.path,
+            request.headers.get("origin") or request.headers.get("referer"),
+        )
+        return cross_site_refusal()
+    return await call_next(request)
+
 
 app.include_router(auth_router)
 app.include_router(webhook_router)

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
 
 from ..auth.deps import get_current_user, require_analyst
 from ..database import get_db
-from ..models import Incident, IncidentSource, User
+from ..models import Incident, IncidentSource, IncidentStatus, User
 from ..schemas.incident import ClassificationConfirmIn, IncidentCreateManual, IncidentFactsUpdate
 from ..services import incident_service
+from ..services.dashboard_service import search_clause
 from .deps import get_incident_or_404
 from .serializers import serialize_incident
 
@@ -16,9 +19,38 @@ router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
 @router.get("")
-def list_incidents(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> list[dict]:
-    incidents = list(db.execute(select(Incident).order_by(Incident.created_at.desc())).scalars())
-    return [serialize_incident(i) for i in incidents]
+def list_incidents(
+    response: Response,
+    q: str = Query(default="", max_length=200, description="Search title, description, source and ID"),
+    status_filter: Literal["open", "closed"] | None = Query(default=None, alias="status"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> list[dict]:
+    """Newest first. The total matching count is in the X-Total-Count header."""
+    conditions = [search_clause(q)]
+    if status_filter == "open":
+        conditions.append(Incident.status != IncidentStatus.CLOSED)
+    elif status_filter == "closed":
+        conditions.append(Incident.status == IncidentStatus.CLOSED)
+
+    response.headers["X-Total-Count"] = str(
+        db.scalar(select(func.count()).select_from(Incident).where(*conditions)) or 0
+    )
+    page = (
+        select(Incident)
+        .where(*conditions)
+        .options(
+            selectinload(Incident.classification_runs),
+            selectinload(Incident.drafts),
+            selectinload(Incident.confirmed_by),
+        )
+        .order_by(Incident.created_at.desc(), Incident.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return [serialize_incident(i) for i in db.execute(page).scalars()]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

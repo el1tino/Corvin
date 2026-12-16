@@ -237,6 +237,25 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 0.8
 
 .login-card { max-width: 380px; margin: 60px auto; }
 
+/* --- search and paging -------------------------------------------------------- */
+
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.search { display: flex; gap: 8px; align-items: center; flex: 0 1 380px; }
+.search input[type=search] {
+  flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit;
+}
+.search-note {
+  margin: -4px 0 14px; padding: 8px 12px; border-radius: 6px; background: var(--accent-soft); font-size: 0.9rem;
+}
+.search-note a { margin-left: 6px; }
+.pager {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 14px; border-top: 1px solid var(--border); font-size: 0.9rem;
+}
+.pager-links { display: flex; align-items: center; gap: 14px; }
+
 /* --- small screens --------------------------------------------------------- */
 
 @media (max-width: 860px) {
@@ -249,6 +268,8 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 0.8
   .user-text { display: none; }
   .container { padding: 0 12px; margin-top: 16px; }
   .page-head h1 { font-size: 1.35rem; }
+  .page-head { flex-direction: column; align-items: stretch; }
+  .search { flex-basis: auto; }
   .tiles { grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .tile { padding: 9px 12px; }
   .tile-count { font-size: 1.4rem; }

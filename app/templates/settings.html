@@ -63,4 +63,20 @@
     <a class="btn-ghost-dark" href="/dashboard">Cancel</a>
   </div>
 </form>
+
+<section class="card">
+  <h2>Deadline reminders <span class="muted">(set in the server environment)</span></h2>
+  {% set r = reminders %}
+  {% if r.channels %}
+    <dl class="kv">
+      <dt>Sent by</dt><dd>{{ r.channels|join(' and ') }}</dd>
+      <dt>When</dt><dd>{{ r.lead_minutes }} minutes before a statutory deadline, and again if it passes</dd>
+      <dt>Incident title</dt><dd>{{ 'included' if r.include_title else 'left out (only the framework, deadline and a link)' }}</dd>
+      <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}</dd>
+    </dl>
+  {% else %}
+    <p class="muted">Off. Set <code>REMINDER_WEBHOOK_URL</code> for Slack, or <code>SMTP_HOST</code> and
+      <code>REMINDER_EMAIL_TO</code> for email, to be told when a deadline is close.</p>
+  {% endif %}
+</section>
 {% endblock %}

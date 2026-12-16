@@ -55,12 +55,21 @@ the tool drafts and exports, and a person submits.
    next deadline as "overdue by 3h" or "in 3h 59m", and each names the one
    next action ("Confirm classification", "Submit DORA initial notification").
    A deadline met by a recorded submission stops counting. On a phone, rows
-   become cards with the deadline and the action first.
+   become cards with the deadline and the action first. A search box finds
+   incidents by title, description, source or ID, and long lists are paged:
+   closed incidents are counted and paged in the database, so the page stays
+   fast as history builds up.
 8. **Settings for admins.** Authorities, entity and display timezone are edited
    in the app, validated (an unknown timezone is rejected instead of breaking
    every page) and audited field by field. The admin's half of the
    data-residency control lives here too, with a plain-language result
    ("Blocked: no admin has confirmed non-EU drafting").
+9. **Deadline reminders, so nobody has to be watching.** When a statutory
+   deadline is within two hours, and again if it passes, Corvin posts to Slack
+   (or any Slack-compatible webhook) and/or sends an email, once per deadline,
+   and records each reminder in the audit trail. A failed delivery is retried
+   on the next pass. Messages leave out the incident title by default, since a
+   chat or mail provider may sit outside the EU.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -98,7 +107,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  150 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  188 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -142,6 +151,11 @@ Everything else is a thin layer around them.
   all accounts too. Unknown email addresses lock the same way, so the response
   never reveals which accounts exist. Both sign-in forms share the throttle
   ([`app/auth/throttle.py`](app/auth/throttle.py)).
+- **Forged cross-site requests are refused.** Beyond the `SameSite=Lax` session
+  cookie, any form post or API write that a browser marks as coming from
+  another site is rejected before a handler runs, the login form included
+  ([`app/auth/origin.py`](app/auth/origin.py)). Bearer-token API calls and the
+  SIEM webhook are unaffected.
 - **One service layer, two front doors.** The JSON API and the HTML dashboard
   call identical `services.*` functions, so a webhook and a human click produce
   the same audit events.
@@ -204,6 +218,10 @@ guess. The full field list is [`app/schemas/facts.py`](app/schemas/facts.py);
 the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 `/docs` when running.
 
+`GET /api/incidents` lists newest first and takes `q` (search), `status`
+(`open` or `closed`), `limit` (default 100, at most 500) and `offset`; the total
+number of matches is in the `X-Total-Count` header.
+
 ## Configuration
 
 | Variable | Purpose | Default |
@@ -215,6 +233,11 @@ the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
 | `APP_ENV` | `production` enables the secret check and secure cookies | `development` |
 | `LOGIN_MAX_FAILURES_PER_ACCOUNT`, `LOGIN_MAX_FAILURES_PER_IP`, `LOGIN_LOCKOUT_MINUTES` | Sign-in brute-force limits within a sliding window | `5`, `50`, `15` |
+| `TRUSTED_ORIGINS` | Extra origins whose form posts are accepted, only needed if a proxy rewrites the Host header | unset |
+| `REMINDER_WEBHOOK_URL` | Slack-compatible incoming webhook for deadline reminders (a secret) | unset (off) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `REMINDER_EMAIL_TO`, `REMINDER_EMAIL_FROM` | Email reminders; on when `SMTP_HOST` and `REMINDER_EMAIL_TO` are set | unset (off) · `587` · STARTTLS on |
+| `REMINDER_LEAD_MINUTES`, `REMINDER_INTERVAL_SECONDS` | How early to remind; how often the app checks (`0`: no in-app loop, run `python -m scripts.send_reminders` from cron) | `120`, `300` |
+| `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
 | `FORWARDED_ALLOW_IPS` | Read by uvicorn: behind a reverse proxy, set it to the proxy's address so the per-IP limit sees real client IPs | `127.0.0.1` |
 
 ## Development
@@ -238,6 +261,9 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
 | `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed); config API updates change only the fields sent |
 | `test_login_throttle.py` | Lockout after repeated failures on either sign-in form, even for the right password; the lock lifting on time; unknown emails and other letter case treated alike; per-IP spraying across accounts; bounded memory |
+| `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
+| `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
+| `test_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met, closed or unconfirmed deadlines; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
 | `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 
