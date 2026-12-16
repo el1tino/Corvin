@@ -2,6 +2,7 @@
 check, UTC normalisation at the DB boundary, and clock helpers' defaults."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,11 +11,39 @@ from app.clocks.utils import is_overdue, remaining
 from app.config import Settings
 from app.models.types import UTCDateTime
 
+STRONG_JWT = "x" * 48
 
-def test_placeholder_secrets_are_named():
-    assert Settings().insecure_defaults_in_use() == ["JWT_SECRET_KEY", "WEBHOOK_TOKEN"]
-    assert Settings(jwt_secret_key="real", webhook_token="real").insecure_defaults_in_use() == []
+
+def test_built_in_defaults_are_weak():
+    weak = Settings().weak_secrets()
+    assert [w.split()[0] for w in weak] == ["JWT_SECRET_KEY", "WEBHOOK_TOKEN"]
+    assert Settings(jwt_secret_key=STRONG_JWT, webhook_token="real").weak_secrets() == []
     assert Settings(app_env="Production").is_production
+
+
+def test_every_secret_published_in_env_example_is_rejected():
+    # Read the real file, so editing a placeholder there without updating
+    # the guard fails here rather than silently letting it into production.
+    env_example = (Path(__file__).resolve().parent.parent / ".env.example").read_text()
+    published = dict(
+        line.split("=", 1) for line in env_example.splitlines() if line and not line.startswith("#")
+    )
+    settings = Settings(jwt_secret_key=published["JWT_SECRET_KEY"], webhook_token=published["WEBHOOK_TOKEN"])
+    assert [w.split()[0] for w in settings.weak_secrets()] == ["JWT_SECRET_KEY", "WEBHOOK_TOKEN"]
+
+
+def test_misspelled_effort_fails_at_startup_not_on_every_draft():
+    from pydantic import ValidationError
+
+    assert Settings(anthropic_effort="high").anthropic_effort == "high"
+    with pytest.raises(ValidationError, match="anthropic_effort"):
+        Settings(anthropic_effort="hgih")
+
+
+def test_short_jwt_secret_is_rejected():
+    weak = Settings(jwt_secret_key="a" * 31, webhook_token="real").weak_secrets()
+    assert weak == ["JWT_SECRET_KEY (shorter than 32 bytes)"]
+    assert Settings(jwt_secret_key="a" * 32, webhook_token="real").weak_secrets() == []
 
 
 def test_app_refuses_to_start_in_production_with_placeholder_secrets(app_env, monkeypatch):

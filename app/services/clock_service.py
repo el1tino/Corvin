@@ -12,6 +12,7 @@ the previous stage's due date and flagged as provisional.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 
 from ..clocks import (
@@ -26,6 +27,40 @@ from ..clocks import (
 from ..models import ClassificationRun, Incident
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
+
+FRAMEWORK_STAGES = {
+    "dora": ["dora_initial", "dora_intermediate", "dora_final"],
+    "nis2": ["nis2_early_warning", "nis2_notification", "nis2_final"],
+    "gdpr": ["gdpr_article_33"],
+}
+
+# Which clock milestone each draft stage answers. Labels repeat across
+# frameworks ("Final report"), so a milestone is identified by its
+# (framework, label) pair, never by the label alone.
+STAGE_DEADLINE_LABEL = {
+    "dora_initial": "Initial notification",
+    "dora_intermediate": "Intermediate report",
+    "dora_final": "Final report",
+    "nis2_early_warning": "Early warning",
+    "nis2_notification": "Incident notification",
+    "nis2_final": "Final report",
+    "gdpr_article_33": "Supervisory authority notification",
+}
+
+_STAGE_BY_MILESTONE = {
+    (framework, STAGE_DEADLINE_LABEL[stage]): stage
+    for framework, stages in FRAMEWORK_STAGES.items()
+    for stage in stages
+}
+
+
+@dataclass(frozen=True)
+class OpenDeadline:
+    """A statutory milestone not yet met, with the draft stage that meets it."""
+
+    framework: str
+    stage: str
+    deadline: Deadline
 
 
 def _earliest_submission(incident: Incident, stage: str) -> datetime | None:
@@ -61,7 +96,32 @@ def compute_incident_clocks(
     return clocks
 
 
-def nearest_deadline(clocks: dict[str, FrameworkClock]) -> Deadline | None:
-    """The soonest due date across all applicable frameworks."""
-    deadlines = [d for clock in clocks.values() for d in clock.deadlines]
-    return min(deadlines, key=lambda d: d.due_at) if deadlines else None
+def met_milestones(incident: Incident) -> set[tuple[str, str]]:
+    """(framework, label) of every milestone a submitted draft has met."""
+    return {
+        (draft.framework, STAGE_DEADLINE_LABEL[draft.stage.value])
+        for draft in incident.drafts
+        if draft.submitted_at is not None
+    }
+
+
+def outstanding_deadlines(incident: Incident, clocks: dict[str, FrameworkClock]) -> list[OpenDeadline]:
+    """Milestones still to meet, soonest first.
+
+    A milestone whose notification was recorded as submitted is met and
+    drops out, so it can no longer be reported as due or overdue.
+    """
+    met = met_milestones(incident)
+    open_deadlines = [
+        OpenDeadline(framework=framework, stage=_STAGE_BY_MILESTONE[(framework, d.label)], deadline=d)
+        for framework, clock in clocks.items()
+        for d in clock.deadlines
+        if (framework, d.label) not in met
+    ]
+    return sorted(open_deadlines, key=lambda o: o.deadline.due_at)
+
+
+def nearest_deadline(incident: Incident, clocks: dict[str, FrameworkClock]) -> OpenDeadline | None:
+    """The soonest milestone not yet met, across all applicable frameworks."""
+    outstanding = outstanding_deadlines(incident, clocks)
+    return outstanding[0] if outstanding else None

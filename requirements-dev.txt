@@ -1,6 +1,7 @@
 -r requirements.txt
-pytest==9.1.1
+pytest==9.2.0
 pytest-cov==7.1.0
-httpx==0.28.1
-requests==2.33.1
-ruff==0.16.7
+httpx==0.29.0
+requests==2.34.2
+ruff==0.17.7
+pip-audit==2.10.1

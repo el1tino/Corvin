@@ -63,7 +63,7 @@ def db_session():
 def app_env(tmp_path, monkeypatch):
     """Point the app at a scratch database with known secrets and no LLM key."""
     monkeypatch.setenv("DATABASE_URL", DB_OVERRIDE or f"sqlite:///{tmp_path / 'app.db'}")
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-only-jwt-secret-long-enough-for-both-hs256-and-hs512-keys!!")
     monkeypatch.setenv("WEBHOOK_TOKEN", WEBHOOK_TOKEN)
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)

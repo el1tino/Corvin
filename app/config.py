@@ -1,11 +1,24 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-INSECURE_DEFAULT_JWT_SECRET = "dev-only-not-for-production"
+INSECURE_DEFAULT_JWT_SECRET = "dev-only-placeholder-jwt-secret-not-for-production"
 INSECURE_DEFAULT_WEBHOOK_TOKEN = "dev-only-webhook-token"
+
+# Every secret value the repository itself publishes: the built-in defaults
+# above and the ones in .env.example. The quick start is `cp .env.example
+# .env`, so its values are exactly what an unedited deployment runs on.
+PUBLISHED_PLACEHOLDERS = {
+    "JWT_SECRET_KEY": {INSECURE_DEFAULT_JWT_SECRET, "change-me-to-a-long-random-value"},
+    "WEBHOOK_TOKEN": {INSECURE_DEFAULT_WEBHOOK_TOKEN, "change-me-webhook-shared-secret"},
+}
+
+# RFC 7518 section 3.2: an HS256 key must be at least as long as the hash
+# output (32 bytes); a shorter one is open to offline brute force.
+MIN_JWT_SECRET_BYTES = 32
 
 
 class Settings(BaseSettings):
@@ -27,7 +40,11 @@ class Settings(BaseSettings):
     allow_non_eu_llm: bool = False
     llm_provider_region: str = "non-eu"
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-opus-5"
+    anthropic_model: str = "claude-opus-5-5"
+    # low | medium | high | xhigh | max. Polishing prose is light work, so
+    # "medium" (the model's own default) is the starting point; raise it only
+    # where a measured quality gain justifies the extra tokens.
+    anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
 
     default_timezone: str = "Europe/Brussels"
     hosting_region: str = "EU"
@@ -36,13 +53,15 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"
 
-    def insecure_defaults_in_use(self) -> list[str]:
-        """Names of secrets still set to their shipped placeholder values."""
+    def weak_secrets(self) -> list[str]:
+        """Secrets that must not reach production, each with the reason."""
         found = []
-        if self.jwt_secret_key == INSECURE_DEFAULT_JWT_SECRET:
-            found.append("JWT_SECRET_KEY")
-        if self.webhook_token == INSECURE_DEFAULT_WEBHOOK_TOKEN:
-            found.append("WEBHOOK_TOKEN")
+        if self.jwt_secret_key in PUBLISHED_PLACEHOLDERS["JWT_SECRET_KEY"]:
+            found.append("JWT_SECRET_KEY (a placeholder published in this repository)")
+        elif len(self.jwt_secret_key.encode()) < MIN_JWT_SECRET_BYTES:
+            found.append(f"JWT_SECRET_KEY (shorter than {MIN_JWT_SECRET_BYTES} bytes)")
+        if self.webhook_token in PUBLISHED_PLACEHOLDERS["WEBHOOK_TOKEN"]:
+            found.append("WEBHOOK_TOKEN (a placeholder published in this repository)")
         return found
 
 
