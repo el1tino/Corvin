@@ -186,9 +186,92 @@ def test_api_rejects_an_unknown_timezone_too(app_client):
     assert resp.status_code == 422
 
 
-def test_settings_shows_the_enforced_residency_read_only(app_client):
+def test_settings_shows_residency_and_the_admin_key(app_client):
     login(app_client, "admin")
     html = app_client.get("/settings").text
-    assert "Data residency" in html and "Non-EU LLM allowed" in html
-    assert "off: no API key" in html
-    assert 'name="allow_non_eu_llm"' not in html
+    assert "Data residency" in html and "off: no API key" in html
+    assert 'name="allow_non_eu_llm"' in html and "checked" not in html
+    # Defaults: non-EU provider, neither key turned: both are named as missing.
+    result = re.search(r'id="residency-result">(.*?)</dd>', html, re.S).group(1)
+    assert "blocked" in result and "ALLOW_NON_EU_LLM" in result and "no admin has confirmed" in result
+
+
+def test_admin_confirming_non_eu_drafting_is_audited_but_not_enough_alone(app_client):
+    login(app_client, "admin")
+    form = {"default_timezone": "Europe/Brussels"}  # as stored; a browser sends every field
+    resp = app_client.post("/settings", data={**form, "allow_non_eu_llm": "true"}, follow_redirects=False)
+    assert resp.status_code == 303 and "Saved%201%20change" in resp.headers["location"]
+
+    html = app_client.get("/settings").text
+    assert re.search(r'name="allow_non_eu_llm"[^>]*checked', html, re.S)
+    result = re.search(r'id="residency-result">(.*?)</dd>', html, re.S).group(1)
+    assert "blocked" in result and "ALLOW_NON_EU_LLM" in result and "no admin" not in result
+
+    residency = app_client.get("/api/config", headers=bearer(app_client, "admin")).json()["llm_residency"]
+    assert residency["admin_allows_non_eu"] is True and residency["allowed"] is False
+
+    # Unticking (the box is simply absent from the form) turns it back off.
+    resp = app_client.post("/settings", data=form, follow_redirects=False)
+    assert "Saved%201%20change" in resp.headers["location"]
+
+    from app.audit.service import list_all_events
+    from app.database import get_session_factory
+
+    db = get_session_factory()()
+    try:
+        changes = [e.payload["changes"] for e in list_all_events(db) if e.event_type == "config.updated"]
+    finally:
+        db.close()
+    assert changes == [
+        {"allow_non_eu_llm": {"from": False, "to": True}},
+        {"allow_non_eu_llm": {"from": True, "to": False}},
+    ]
+
+
+def test_drafting_sends_data_off_region_only_when_both_keys_agree(app_client, monkeypatch):
+    """End to end: the stored admin setting really reaches the drafting guard."""
+    from app.config import get_settings
+    from app.drafting import llm_client
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("LLM_PROVIDER_REGION", "non-eu")
+    monkeypatch.setenv("ALLOW_NON_EU_LLM", "true")
+    get_settings.cache_clear()
+    sent = []
+
+    def fake_complete(self, *, system, user):
+        sent.append(user)
+        return llm_client.Completion(text=user, served_by=self.model)
+
+    monkeypatch.setattr(llm_client.AnthropicLLMClient, "__post_init__", lambda self: None)
+    monkeypatch.setattr(llm_client.AnthropicLLMClient, "complete", fake_complete)
+
+    compliance = bearer(app_client, "compliance")
+    admin = bearer(app_client, "admin")
+    incident = post_webhook(app_client)
+    classify_and_confirm(app_client, incident["id"], compliance)
+    body = {"framework": "dora", "stage": "dora_initial"}
+    url = f"/api/incidents/{incident['id']}/drafts"
+
+    # The environment allows it, but no admin has confirmed: nothing leaves.
+    first = app_client.post(url, json=body, headers=compliance).json()
+    assert sent == [] and first["model_used"] != "claude-opus-5-5"
+
+    stored = app_client.get("/api/config", headers=admin).json()
+    editable = {k: v for k, v in stored.items() if k not in ("hosting_region", "llm_residency")}
+    resp = app_client.put("/api/config", json={**editable, "allow_non_eu_llm": True}, headers=admin)
+    assert resp.status_code == 200 and resp.json()["llm_residency"]["allowed"] is True
+
+    second = app_client.post(url, json=body, headers=compliance).json()
+    assert len(sent) == 1 and second["model_used"] == "claude-opus-5-5"
+
+    from app.audit.service import list_all_events
+    from app.database import get_session_factory
+
+    db = get_session_factory()()
+    try:
+        notes = [e.payload["llm_note"] for e in list_all_events(db) if e.event_type == "draft.generated"]
+    finally:
+        db.close()
+    assert "no admin has confirmed non-EU drafting" in notes[0]
+    assert notes[1].startswith("Prose polished by claude-opus-5-5")

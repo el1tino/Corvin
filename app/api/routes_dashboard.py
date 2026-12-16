@@ -23,6 +23,7 @@ from ..auth.security import SESSION_COOKIE, authenticate_user, create_access_tok
 from ..clocks.utils import to_local
 from ..config import get_settings
 from ..database import get_db
+from ..drafting.llm_client import residency_status
 from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
 from ..models.audit_event import AuditEvent
 from ..schemas.config import CustomerConfigIn
@@ -216,7 +217,9 @@ def _render_settings(request, user, config, values, errors, status_code=200):
         residency={
             "hosting_region": config.hosting_region,
             "llm_region": settings.llm_provider_region,
-            "allow_non_eu_llm": settings.allow_non_eu_llm,
+            "environment_allows_non_eu": settings.allow_non_eu_llm,
+            # Judged on the form's value so a re-rendered form stays consistent.
+            "status": residency_status(settings, admin_allows_non_eu=values["allow_non_eu_llm"]),
             "drafting": (
                 f"{settings.anthropic_model}, effort {settings.anthropic_effort}"
                 if settings.anthropic_api_key
@@ -237,6 +240,7 @@ def settings_page(
     if user.role is not Role.ADMIN:
         return _redirect("/dashboard", err="Only an admin can change settings")
     values = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
+    values["allow_non_eu_llm"] = config.allow_non_eu_llm
     return _render_settings(request, user, config, values, errors={})
 
 
@@ -251,14 +255,14 @@ async def settings_submit(
         return _redirect("/dashboard", err="Only an admin can change settings")
     form = await request.form()
     values = {field: (form.get(field) or "").strip() for field in _SETTINGS_FIELDS}
+    # An unticked checkbox is simply absent from the form.
+    values["allow_non_eu_llm"] = form.get("allow_non_eu_llm") == "true"
     try:
-        # allow_non_eu_llm is not on this form: the environment setting is
-        # what the residency guard enforces, so it stays as stored.
-        validated = CustomerConfigIn(**values, allow_non_eu_llm=config.allow_non_eu_llm)
+        validated = CustomerConfigIn(**values)
     except ValidationError as exc:
         errors = {str(err["loc"][0]): err["msg"].removeprefix("Value error, ") for err in exc.errors()}
         return _render_settings(request, user, config, values, errors, status_code=422)
-    changes = update_customer_config(db, config, validated.model_dump(include=set(_SETTINGS_FIELDS)), user)
+    changes = update_customer_config(db, config, validated.model_dump(), user)
     if not changes:
         return _redirect("/settings", msg="No changes to save")
     return _redirect("/settings", msg=f"Saved {len(changes)} change(s); recorded in the audit trail")

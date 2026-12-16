@@ -115,7 +115,7 @@ def generate_incident_draft(
     llm_client = None
     llm_note = None
     try:
-        llm_client = build_llm_client(get_settings())
+        llm_client = build_llm_client(get_settings(), admin_allows_non_eu=customer.allow_non_eu_llm)
     except NonEuLlmBlocked as exc:
         llm_note = f"LLM blocked by EU data-residency guard: {exc}"
 
