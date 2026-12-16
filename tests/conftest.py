@@ -84,6 +84,7 @@ def app_client(app_env):
     """The FastAPI app on a fresh schema with one user per role seeded."""
     from app.api import webhook_auth
     from app.auth.security import hash_password
+    from app.auth.throttle import login_throttle
     from app.database import get_engine, get_session_factory
     from app.main import app
 
@@ -94,6 +95,7 @@ def app_client(app_env):
     session.commit()
     session.close()
     webhook_auth._request_log.clear()
+    login_throttle.clear()
 
     with TestClient(app) as client:
         yield client

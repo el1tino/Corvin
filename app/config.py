@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     webhook_token: str = INSECURE_DEFAULT_WEBHOOK_TOKEN
     webhook_rate_limit_per_minute: int = 30
 
+    # Sign-in brute-force protection: failed attempts per account and per
+    # client IP within the window. The IP limit is generous because users
+    # behind one office NAT or proxy share an address.
+    login_max_failures_per_account: int = 5
+    login_max_failures_per_ip: int = 50
+    login_lockout_minutes: int = 15
+
     # Data-residency guard: the build spec requires that incident data is
     # never sent to a non-EU-hosted LLM provider unless this is explicitly
     # flipped on. Default is the safe, restrictive choice.

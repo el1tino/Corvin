@@ -19,7 +19,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from ..auth.deps import get_dashboard_user
-from ..auth.security import SESSION_COOKIE, authenticate_user, create_access_token, set_session_cookie
+from ..auth.security import SESSION_COOKIE, create_access_token, set_session_cookie
+from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
 from ..config import get_settings
 from ..database import get_db
@@ -105,8 +106,13 @@ def login_page(request: Request, config: CustomerConfig = Depends(get_customer_c
 
 
 @router.post("/login")
-def login_submit(username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)):
-    user = authenticate_user(db, username, password)
+def login_submit(
+    request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)
+):
+    try:
+        user = sign_in(db, username, password, request.client.host if request.client else None)
+    except SignInThrottled as exc:
+        return _redirect("/login", err=str(exc))
     if user is None:
         return _redirect("/login", err="Incorrect email or password")
     response = _redirect("/dashboard")
