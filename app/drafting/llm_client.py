@@ -31,29 +31,50 @@ class LLMUnavailable(Exception):
     back to the deterministic renderer and record the reason."""
 
 
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    # The model that actually wrote the text. With server-side fallbacks this
+    # can differ from the one requested, and the audit trail must say which.
+    served_by: str
+
+
 class LLMClient(Protocol):
     model: str
 
-    def complete(self, *, system: str, user: str) -> str: ...
+    def complete(self, *, system: str, user: str) -> Completion: ...
+
+
+# On a safety-classifier refusal the API re-runs the request on the model
+# Anthropic recommends for that refusal category, inside the same call, so a
+# false positive yields a polished draft instead of the plain template.
+SERVER_SIDE_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 @dataclass
 class AnthropicLLMClient:
     api_key: str
     model: str
+    # Effort is the only control for how much the model thinks (it cannot be
+    # turned off). Set explicitly: Claude Opus 5.5 defaults to "medium" while
+    # earlier Opus models defaulted to "high", so leaving it out shifts quietly.
+    effort: str = "medium"
     max_tokens: int = 16000
     _client: anthropic.Anthropic = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._client = anthropic.Anthropic(api_key=self.api_key, timeout=120.0, max_retries=2)
 
-    def complete(self, *, system: str, user: str) -> str:
+    def complete(self, *, system: str, user: str) -> Completion:
         try:
-            response = self._client.messages.create(
+            response = self._client.beta.messages.create(
                 model=self.model,
                 max_tokens=self.max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": user}],
+                output_config={"effort": self.effort},
+                betas=[SERVER_SIDE_FALLBACK_BETA],
+                fallbacks="default",
             )
         except anthropic.RateLimitError as exc:
             raise LLMUnavailable("provider rate limit") from exc
@@ -63,11 +84,13 @@ class AnthropicLLMClient:
             raise LLMUnavailable("could not reach provider") from exc
 
         if response.stop_reason == "refusal":
+            # With fallbacks on, this means every model in the chain declined.
             raise LLMUnavailable("model declined the request")
         if response.stop_reason == "max_tokens":
             # A truncated notification is worse than a plain one.
             raise LLMUnavailable("response was truncated")
-        return "".join(block.text for block in response.content if block.type == "text")
+        text = "".join(block.text for block in response.content if block.type == "text")
+        return Completion(text=text, served_by=response.model)
 
 
 def build_llm_client(settings: Settings) -> LLMClient | None:
@@ -99,4 +122,8 @@ def build_llm_client(settings: Settings) -> LLMClient | None:
             settings.llm_provider_region,
         )
 
-    return AnthropicLLMClient(api_key=settings.anthropic_api_key, model=settings.anthropic_model)
+    return AnthropicLLMClient(
+        api_key=settings.anthropic_api_key,
+        model=settings.anthropic_model,
+        effort=settings.anthropic_effort,
+    )

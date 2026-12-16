@@ -8,7 +8,7 @@ import pytest
 
 from app.config import Settings
 from app.drafting.generator import DETERMINISTIC_MODEL_LABEL, generate_draft
-from app.drafting.llm_client import LLMUnavailable, NonEuLlmBlocked, build_llm_client
+from app.drafting.llm_client import Completion, LLMUnavailable, NonEuLlmBlocked, build_llm_client
 
 CONTEXT = {
     "incident": {"id": "i-1", "title": "Test", "description": "Something happened"},
@@ -40,22 +40,34 @@ CONTEXT = {
 class FakeClient:
     model: str = "fake-model"
     behaviour: str = "polish"
+    served_by: str | None = None  # set to simulate a server-side fallback
 
-    def complete(self, *, system: str, user: str) -> str:
+    def complete(self, *, system: str, user: str) -> Completion:
         if self.behaviour == "polish":
-            return user.replace("Something happened", "An incident occurred")
-        if self.behaviour == "fill_placeholder":
-            return user.replace("[PLACEHOLDER: downtime in minutes]", "45")
-        if self.behaviour == "unavailable":
+            text = user.replace("Something happened", "An incident occurred")
+        elif self.behaviour == "fill_placeholder":
+            text = user.replace("[PLACEHOLDER: downtime in minutes]", "45")
+        elif self.behaviour == "unavailable":
             raise LLMUnavailable("provider rate limit")
-        raise AssertionError(self.behaviour)
+        else:
+            raise AssertionError(self.behaviour)
+        return Completion(text=text, served_by=self.served_by or self.model)
 
 
 def test_polished_output_is_used_when_placeholders_survive():
     result = generate_draft(stage="dora_initial", context=CONTEXT, llm_client=FakeClient())
     assert result.model_used == "fake-model"
     assert "An incident occurred" in result.content
-    assert "polished" in result.llm_note
+    assert "polished" in result.llm_note and "fallback" not in result.llm_note
+
+
+def test_draft_provenance_names_the_fallback_model_that_wrote_it():
+    # An audit trail must say who actually wrote the text, not who was asked.
+    client = FakeClient(model="claude-opus-5-5", served_by="claude-opus-5")
+    result = generate_draft(stage="dora_initial", context=CONTEXT, llm_client=client)
+    assert result.model_used == "claude-opus-5"
+    assert "claude-opus-5-5 declined" in result.llm_note
+    assert "fallback model claude-opus-5" in result.llm_note
 
 
 def test_output_that_resolves_a_placeholder_is_rejected():
@@ -92,7 +104,8 @@ def test_eu_residency_guard_can_be_explicitly_overridden():
     settings = Settings(anthropic_api_key="sk-test", llm_provider_region="non-eu", allow_non_eu_llm=True)
     client = build_llm_client(settings)
     assert client is not None
-    assert client.model == "claude-opus-5"
+    assert client.model == "claude-opus-5-5"
+    assert client.effort == "medium"
 
 
 def test_no_api_key_means_no_client_not_an_error():

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -39,7 +40,11 @@ class Settings(BaseSettings):
     allow_non_eu_llm: bool = False
     llm_provider_region: str = "non-eu"
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-opus-5"
+    anthropic_model: str = "claude-opus-5-5"
+    # low | medium | high | xhigh | max. Polishing prose is light work, so
+    # "medium" (the model's own default) is the starting point; raise it only
+    # where a measured quality gain justifies the extra tokens.
+    anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
 
     default_timezone: str = "Europe/Brussels"
     hosting_region: str = "EU"

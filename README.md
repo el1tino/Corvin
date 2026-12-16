@@ -82,7 +82,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  108 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  112 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -185,7 +185,7 @@ the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 |---|---|---|
 | `DATABASE_URL` | SQLAlchemy URL (Postgres in prod, SQLite works for local/tests) | compose-internal Postgres |
 | `JWT_SECRET_KEY`, `WEBHOOK_TOKEN` | Session signing (HS256, at least 32 bytes) / webhook shared secret | placeholders (refused in production) |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional prose polish for drafts | unset (templates only) · `claude-opus-5` |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` | Optional prose polish for drafts; a classifier refusal is retried server-side on a fallback model, and the draft records which model wrote it | unset (templates only) · `claude-opus-5-5` · `medium` |
 | `LLM_PROVIDER_REGION`, `ALLOW_NON_EU_LLM` | Data-residency gate | `non-eu`, `false` |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
 | `APP_ENV` | `production` enables the secret check and secure cookies | `development` |

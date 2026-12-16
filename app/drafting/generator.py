@@ -123,21 +123,28 @@ def generate_draft(
         return fallback(llm_note or "No LLM configured; deterministic template only.")
 
     try:
-        polished = llm_client.complete(system=POLISH_SYSTEM_PROMPT, user=deterministic)
+        completion = llm_client.complete(system=POLISH_SYSTEM_PROMPT, user=deterministic)
     except NonEuLlmBlocked as exc:
         return fallback(f"LLM blocked by EU data-residency guard: {exc}")
     except LLMUnavailable as exc:
         return fallback(f"LLM unavailable ({exc}); deterministic template only.")
 
-    if extract_placeholders(polished) != placeholders:
+    if extract_placeholders(completion.text) != placeholders:
         # The model resolved, dropped, or altered a placeholder, exactly
         # what the grounding rule forbids. Fail safe to the deterministic text.
         return fallback("LLM output rejected: placeholder set changed; deterministic template only.")
 
+    served_by = completion.served_by
+    note = f"Prose polished by {served_by}; all placeholders preserved."
+    if served_by != llm_client.model:
+        note = (
+            f"{llm_client.model} declined; prose polished by fallback model {served_by}; "
+            "all placeholders preserved."
+        )
     return DraftResult(
-        content=polished,
+        content=completion.text,
         placeholders=placeholders,
-        model_used=llm_client.model,
+        model_used=served_by,
         prompt_used=POLISH_SYSTEM_PROMPT,
-        llm_note=f"Prose polished by {llm_client.model}; all placeholders preserved.",
+        llm_note=note,
     )

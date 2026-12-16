@@ -32,6 +32,14 @@ def test_every_secret_published_in_env_example_is_rejected():
     assert [w.split()[0] for w in settings.weak_secrets()] == ["JWT_SECRET_KEY", "WEBHOOK_TOKEN"]
 
 
+def test_misspelled_effort_fails_at_startup_not_on_every_draft():
+    from pydantic import ValidationError
+
+    assert Settings(anthropic_effort="high").anthropic_effort == "high"
+    with pytest.raises(ValidationError, match="anthropic_effort"):
+        Settings(anthropic_effort="hgih")
+
+
 def test_short_jwt_secret_is_rejected():
     weak = Settings(jwt_secret_key="a" * 31, webhook_token="real").weak_secrets()
     assert weak == ["JWT_SECRET_KEY (shorter than 32 bytes)"]
