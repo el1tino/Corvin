@@ -27,6 +27,7 @@ from ..database import get_db
 from ..drafting.llm_client import residency_status
 from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
 from ..models.audit_event import AuditEvent
+from ..notifications import build_notifiers
 from ..schemas.config import CustomerConfigIn
 from ..schemas.facts import IncidentFacts
 from ..services import clock_service, dashboard_service, draft_service, incident_service
@@ -237,6 +238,12 @@ def _render_settings(request, user, config, values, errors, status_code=200):
         sections=SETTINGS_SECTIONS,
         values=values,
         errors=errors,
+        reminders={
+            "channels": [n.name for n in build_notifiers(settings)],
+            "lead_minutes": settings.reminder_lead_minutes,
+            "include_title": settings.reminder_include_title,
+            "scheduled": settings.reminder_interval_seconds > 0,
+        },
         residency={
             "hosting_region": config.hosting_region,
             "llm_region": settings.llm_provider_region,

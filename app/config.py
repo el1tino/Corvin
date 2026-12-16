@@ -46,6 +46,23 @@ class Settings(BaseSettings):
     # Host header; same-host requests are always accepted.
     trusted_origins: str = ""
 
+    # Deadline reminders. Off until a channel is configured. Messages leave
+    # out the incident title unless REMINDER_INCLUDE_TITLE is set, because a
+    # chat or mail provider may sit outside the EU.
+    reminder_lead_minutes: int = 120
+    reminder_interval_seconds: int = 300  # 0: no in-app loop (use the CLI from cron)
+    reminder_include_title: bool = False
+    reminder_webhook_url: str = ""  # Slack-compatible incoming webhook
+    reminder_email_to: str = ""  # comma-separated
+    reminder_email_from: str = "corvin@localhost"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = True
+    # Used to put a full link in reminders, e.g. https://corvin.example.eu
+    app_base_url: str = ""
+
     @property
     def trusted_origin_list(self) -> list[str]:
         return [o.strip() for o in self.trusted_origins.split(",") if o.strip()]

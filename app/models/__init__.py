@@ -3,12 +3,14 @@ from .classification import ClassificationRun
 from .customer_config import CustomerConfig
 from .draft import Draft, DraftStage, DraftStatus
 from .incident import Incident, IncidentSource, IncidentStatus
+from .reminder import DeadlineReminder
 from .user import Role, User
 
 __all__ = [
     "AuditEvent",
     "ClassificationRun",
     "CustomerConfig",
+    "DeadlineReminder",
     "Draft",
     "DraftStage",
     "DraftStatus",

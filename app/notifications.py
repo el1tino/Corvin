@@ -1,0 +1,113 @@
+"""Delivery channels for deadline reminders: a Slack-compatible incoming
+webhook and SMTP email. Standard library only.
+
+A channel raises NotificationFailed instead of letting transport errors
+escape, and never puts its secret (the webhook URL, the SMTP password) in an
+error message, since those end up in logs.
+"""
+
+from __future__ import annotations
+
+import json
+import smtplib
+import ssl
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from email.message import EmailMessage
+from typing import Protocol
+from urllib.parse import urlsplit
+
+from .config import Settings
+
+
+class NotificationFailed(Exception):
+    """A channel could not deliver a message."""
+
+
+class Notifier(Protocol):
+    name: str
+
+    def send(self, subject: str, text: str) -> None: ...
+
+
+@dataclass
+class WebhookNotifier:
+    """POSTs {"text": ...}, the format Slack, Mattermost and Rocket.Chat accept."""
+
+    url: str
+    timeout: float = 10.0
+    name: str = "webhook"
+
+    def __post_init__(self) -> None:
+        # urllib would also open file:// and other schemes; a webhook is HTTP(S).
+        if urlsplit(self.url).scheme not in ("https", "http"):
+            raise ValueError("REMINDER_WEBHOOK_URL must be an http(s) URL")
+
+    def send(self, subject: str, text: str) -> None:
+        body = json.dumps({"text": f"*{subject}*\n{text}"}).encode()
+        request = urllib.request.Request(
+            self.url, data=body, headers={"Content-Type": "application/json"}, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                status = response.status
+        except urllib.error.HTTPError as exc:
+            exc.close()  # an HTTPError holds the open response; don't leak its socket
+            raise NotificationFailed(f"webhook answered HTTP {exc.code}") from None
+        except (urllib.error.URLError, OSError) as exc:
+            raise NotificationFailed(f"webhook unreachable ({type(exc).__name__})") from None
+        if status >= 300:
+            raise NotificationFailed(f"webhook answered HTTP {status}")
+
+
+@dataclass
+class EmailNotifier:
+    host: str
+    recipients: list[str]
+    sender: str
+    port: int = 587
+    username: str = ""
+    password: str = field(default="", repr=False)
+    starttls: bool = True
+    timeout: float = 15.0
+    name: str = "email"
+
+    def send(self, subject: str, text: str) -> None:
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = self.sender
+        message["To"] = ", ".join(self.recipients)
+        message.set_content(text)
+        try:
+            with smtplib.SMTP(self.host, self.port, timeout=self.timeout) as smtp:
+                if self.starttls:
+                    smtp.starttls(context=ssl.create_default_context())
+                if self.username:
+                    smtp.login(self.username, self.password)
+                smtp.send_message(message)
+        except smtplib.SMTPException as exc:
+            raise NotificationFailed(f"SMTP error ({type(exc).__name__})") from None
+        except OSError as exc:
+            raise NotificationFailed(f"SMTP server unreachable ({type(exc).__name__})") from None
+
+
+def build_notifiers(settings: Settings) -> list[Notifier]:
+    """The channels the environment configures; empty means reminders are off."""
+    notifiers: list[Notifier] = []
+    if settings.reminder_webhook_url:
+        notifiers.append(WebhookNotifier(settings.reminder_webhook_url))
+    recipients = [r.strip() for r in settings.reminder_email_to.split(",") if r.strip()]
+    if settings.smtp_host and recipients:
+        notifiers.append(
+            EmailNotifier(
+                host=settings.smtp_host,
+                port=settings.smtp_port,
+                username=settings.smtp_username,
+                password=settings.smtp_password,
+                starttls=settings.smtp_starttls,
+                sender=settings.reminder_email_from,
+                recipients=recipients,
+            )
+        )
+    return notifiers
