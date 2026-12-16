@@ -34,21 +34,33 @@
     </div>
   </fieldset>
   {% endfor %}
+  <fieldset class="card">
+    <legend>Data residency</legend>
+    <p class="muted">Incident data goes to a non-EU LLM provider only when two keys agree: the server environment
+      sets <code>ALLOW_NON_EU_LLM=true</code> as a deployment decision, and an admin confirms it here.
+      Either one alone keeps drafting on the deterministic templates.</p>
+    <div class="field field-check">
+      <input type="checkbox" id="allow_non_eu_llm" name="allow_non_eu_llm" value="true"
+             aria-describedby="allow_non_eu_llm-help"{{ ' checked' if values.allow_non_eu_llm }}>
+      <label for="allow_non_eu_llm">I confirm draft polishing may send incident data to a non-EU LLM provider</label>
+      <p class="field-msg" id="allow_non_eu_llm-help">Recorded in the audit trail with your name. Untick to stop it
+        immediately, whatever the server allows.</p>
+    </div>
+    {% set st = residency.status %}
+    <dl class="kv">
+      <dt>Hosting region</dt><dd>{{ residency.hosting_region }}</dd>
+      <dt>LLM provider region</dt><dd>{{ residency.llm_region }}</dd>
+      <dt>Server environment</dt><dd>{{ 'permits non-EU providers' if residency.environment_allows_non_eu else 'does not permit non-EU providers' }}</dd>
+      <dt>Draft polishing</dt><dd>{{ residency.drafting }}</dd>
+      <dt>Result</dt>
+      <dd id="residency-result"><span class="action {{ 'action-done' if st.allowed else 'action-urgent' }}">{{ 'allowed' if st.allowed else 'blocked' }}</span>
+        {{ st.detail }}</dd>
+    </dl>
+  </fieldset>
+
   <div class="form-actions">
     <button class="btn" type="submit">Save settings</button>
     <a class="btn-ghost-dark" href="/dashboard">Cancel</a>
   </div>
 </form>
-
-<section class="card">
-  <h2>Data residency <span class="muted">(read-only)</span></h2>
-  <p class="muted">Set in the server environment, not here, so that changing where incident data may go is a
-    deployment decision rather than a click.</p>
-  <dl class="kv">
-    <dt>Hosting region</dt><dd>{{ residency.hosting_region }}</dd>
-    <dt>LLM provider region</dt><dd>{{ residency.llm_region }}</dd>
-    <dt>Non-EU LLM allowed</dt><dd>{{ 'yes (ALLOW_NON_EU_LLM=true)' if residency.allow_non_eu_llm else 'no' }}</dd>
-    <dt>Draft polishing</dt><dd>{{ residency.drafting }}</dd>
-  </dl>
-</section>
 {% endblock %}

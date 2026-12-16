@@ -8,7 +8,13 @@ import pytest
 
 from app.config import Settings
 from app.drafting.generator import DETERMINISTIC_MODEL_LABEL, generate_draft
-from app.drafting.llm_client import Completion, LLMUnavailable, NonEuLlmBlocked, build_llm_client
+from app.drafting.llm_client import (
+    Completion,
+    LLMUnavailable,
+    NonEuLlmBlocked,
+    build_llm_client,
+    residency_status,
+)
 
 CONTEXT = {
     "incident": {"id": "i-1", "title": "Test", "description": "Something happened"},
@@ -94,19 +100,59 @@ def test_caller_supplied_note_is_preserved_when_no_client():
     assert result.llm_note == "blocked: non-EU"
 
 
+def _non_eu(env_allows: bool) -> Settings:
+    return Settings(anthropic_api_key="sk-test", llm_provider_region="non-eu", allow_non_eu_llm=env_allows)
+
+
 def test_eu_residency_guard_blocks_non_eu_provider_by_default():
-    settings = Settings(anthropic_api_key="sk-test", llm_provider_region="non-eu", allow_non_eu_llm=False)
-    with pytest.raises(NonEuLlmBlocked):
-        build_llm_client(settings)
+    with pytest.raises(NonEuLlmBlocked) as exc:
+        build_llm_client(_non_eu(False), admin_allows_non_eu=False)
+    assert "ALLOW_NON_EU_LLM" in str(exc.value) and "Settings" in str(exc.value)
 
 
-def test_eu_residency_guard_can_be_explicitly_overridden():
-    settings = Settings(anthropic_api_key="sk-test", llm_provider_region="non-eu", allow_non_eu_llm=True)
-    client = build_llm_client(settings)
+@pytest.mark.parametrize(
+    ("env_allows", "admin_allows", "blamed", "not_blamed"),
+    [
+        # The environment alone is not enough...
+        (True, False, "no admin has confirmed", "ALLOW_NON_EU_LLM"),
+        # ...and neither is the admin setting alone.
+        (False, True, "ALLOW_NON_EU_LLM", "no admin has confirmed"),
+    ],
+)
+def test_eu_residency_guard_needs_both_keys(env_allows, admin_allows, blamed, not_blamed):
+    with pytest.raises(NonEuLlmBlocked) as exc:
+        build_llm_client(_non_eu(env_allows), admin_allows_non_eu=admin_allows)
+    assert blamed in str(exc.value) and not_blamed not in str(exc.value)
+
+
+def test_eu_residency_guard_opens_only_when_environment_and_admin_agree():
+    client = build_llm_client(_non_eu(True), admin_allows_non_eu=True)
     assert client is not None
     assert client.model == "claude-opus-5-5"
     assert client.effort == "medium"
 
 
+def test_eu_hosted_provider_needs_no_opt_in():
+    settings = Settings(anthropic_api_key="sk-test", llm_provider_region="EU", allow_non_eu_llm=False)
+    assert build_llm_client(settings, admin_allows_non_eu=False) is not None
+
+
+def test_residency_status_explains_itself():
+    blocked = residency_status(_non_eu(False), admin_allows_non_eu=False)
+    assert not blocked.allowed and len(blocked.missing) == 2
+    assert blocked.reason.startswith("Blocked: the server environment") and blocked.reason.endswith(".")
+    assert blocked.detail.startswith("The server environment does not set")
+
+    allowed = residency_status(_non_eu(True), admin_allows_non_eu=True)
+    assert allowed.allowed and allowed.missing == []
+    assert (
+        allowed.reason
+        == "Allowed: the server environment permits non-EU providers and an admin confirmed it."
+    )
+
+    eu = residency_status(Settings(llm_provider_region="eu"), admin_allows_non_eu=False)
+    assert eu.allowed and eu.reason == "The LLM provider is EU-hosted."
+
+
 def test_no_api_key_means_no_client_not_an_error():
-    assert build_llm_client(Settings(anthropic_api_key="")) is None
+    assert build_llm_client(Settings(anthropic_api_key=""), admin_allows_non_eu=True) is None

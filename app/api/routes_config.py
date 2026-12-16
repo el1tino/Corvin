@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..auth.deps import require_admin
+from ..config import get_settings
 from ..database import get_db
+from ..drafting.llm_client import residency_status
 from ..models import CustomerConfig, User
 from ..schemas.config import CustomerConfigIn
 from ..services.config_service import update_customer_config
@@ -27,6 +29,21 @@ def get_config(config: CustomerConfig = Depends(get_customer_config)) -> dict:
         "gdpr_supervisory_authority_contact": config.gdpr_supervisory_authority_contact,
         "hosting_region": config.hosting_region,
         "allow_non_eu_llm": config.allow_non_eu_llm,
+        "llm_residency": _llm_residency(config),
+    }
+
+
+def _llm_residency(config: CustomerConfig) -> dict:
+    """What the drafting guard will actually do, so an API client never has to
+    guess whether allow_non_eu_llm on its own is enough (it is not)."""
+    settings = get_settings()
+    status = residency_status(settings, admin_allows_non_eu=config.allow_non_eu_llm)
+    return {
+        "provider_region": settings.llm_provider_region,
+        "environment_allows_non_eu": status.environment_allows_non_eu,
+        "admin_allows_non_eu": status.admin_allows_non_eu,
+        "allowed": status.allowed,
+        "reason": status.reason,
     }
 
 

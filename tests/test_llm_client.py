@@ -103,6 +103,6 @@ def test_build_uses_configured_model_and_key(monkeypatch):
         anthropic_effort="low",
         llm_provider_region="eu",
     )
-    client = build_llm_client(settings)
+    client = build_llm_client(settings, admin_allows_non_eu=False)
     assert client.model == "claude-sonnet-5-5" and client.effort == "low"
     assert client._client.kwargs["api_key"] == "sk-live"

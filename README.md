@@ -58,8 +58,9 @@ the tool drafts and exports, and a person submits.
    become cards with the deadline and the action first.
 8. **Settings for admins.** Authorities, entity and display timezone are edited
    in the app, validated (an unknown timezone is rejected instead of breaking
-   every page) and audited field by field. Data residency is shown read-only,
-   because the environment setting is what's enforced.
+   every page) and audited field by field. The admin's half of the
+   data-residency control lives here too, with a plain-language result
+   ("Blocked: no admin has confirmed non-EU drafting").
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -97,7 +98,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  135 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  141 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -125,9 +126,13 @@ Everything else is a thin layer around them.
   the model may only polish prose, and its output is rejected if the placeholder
   set changes ([`app/drafting/generator.py`](app/drafting/generator.py)). No API
   key configured? Drafting still works. That is a supported mode, not a fallback.
-- **EU data residency is a hard gate.** Incident data is not sent to a non-EU
-  LLM region unless `ALLOW_NON_EU_LLM=true` is set explicitly; the refusal is
-  logged and recorded in the draft's provenance ([`app/drafting/llm_client.py`](app/drafting/llm_client.py)).
+- **EU data residency is a two-key gate.** Incident data goes to a non-EU LLM
+  region only when the deployment permits it (`ALLOW_NON_EU_LLM=true`) *and* an
+  admin confirms it in Settings, a change recorded in the audit trail. Either
+  key alone keeps drafting on the templates, so the in-app setting can only
+  narrow what the server allows, never widen it. A refusal is logged and
+  recorded in the draft's provenance, naming the missing key
+  ([`app/drafting/llm_client.py`](app/drafting/llm_client.py)).
 - **Tamper evidence in two layers.** Each audit event hashes the previous one
   (`SHA-256` over a canonical JSON body), and the Postgres migration adds
   `DO INSTEAD NOTHING` rules on `UPDATE`/`DELETE` for the table. The per-incident
@@ -201,7 +206,7 @@ the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 | `DATABASE_URL` | SQLAlchemy URL (Postgres in prod, SQLite works for local/tests) | compose-internal Postgres |
 | `JWT_SECRET_KEY`, `WEBHOOK_TOKEN` | Session signing (HS256, at least 32 bytes) / webhook shared secret | placeholders (refused in production) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` | Optional prose polish for drafts; a classifier refusal is retried server-side on a fallback model, and the draft records which model wrote it | unset (templates only) · `claude-opus-5-5` · `medium` |
-| `LLM_PROVIDER_REGION`, `ALLOW_NON_EU_LLM` | Data-residency gate | `non-eu`, `false` |
+| `LLM_PROVIDER_REGION`, `ALLOW_NON_EU_LLM` | Data-residency gate (the environment key; an admin must also confirm in Settings) | `non-eu`, `false` |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
 | `APP_ENV` | `production` enables the secret check and secure cookies | `development` |
 
@@ -221,7 +226,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_rules_engine.py`, `test_rules_engine_conditions.py`, `test_fixtures.py` | Every operator and combinator, YAML loading and version precedence, and six realistic incidents: DORA-only, GDPR-only, NIS2-only, all three, none, needs-human-input |
 | `test_clocks.py` | 24h cap, calendar-month arithmetic, DST-spanning windows, backdated awareness, naive-timestamp rejection |
 | `test_audit_trail.py`, `test_audit_service_db.py`, `test_postgres_immutability.py` | Chain verification; edit/delete/reorder detection; raw SQL `UPDATE`/`DELETE` bouncing off the Postgres rules |
-| `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
+| `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key EU residency gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
 | `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed) |
