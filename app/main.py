@@ -15,6 +15,7 @@ from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
 from .api.routes_webhook import router as webhook_router
 from .auth.deps import LoginRequired
+from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
 from .config import get_settings
 
@@ -43,6 +44,20 @@ app = FastAPI(
 )
 
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+
+@app.middleware("http")
+async def _refuse_cross_site_requests(request: Request, call_next):
+    if is_cross_site(request, get_settings().trusted_origin_list):
+        logger.warning(
+            "Refused cross-site %s %s from %s",
+            request.method,
+            request.url.path,
+            request.headers.get("origin") or request.headers.get("referer"),
+        )
+        return cross_site_refusal()
+    return await call_next(request)
+
 
 app.include_router(auth_router)
 app.include_router(webhook_router)
