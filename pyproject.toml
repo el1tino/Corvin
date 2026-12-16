@@ -19,5 +19,6 @@ ignore = ["B008"]  # FastAPI's Depends()/Form() in argument defaults is the fram
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]

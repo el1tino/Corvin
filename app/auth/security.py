@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import bcrypt
-from jose import JWTError, jwt
+import jwt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -40,10 +40,17 @@ def create_access_token(subject: str, extra_claims: dict[str, Any] | None = None
 
 
 def decode_access_token(token: str) -> dict[str, Any] | None:
+    """Claims of a valid token, or None for anything else.
+
+    `algorithms` is pinned to the one configured algorithm, so a token
+    signed with any other (including `none`) is rejected rather than
+    trusted. InvalidTokenError covers expiry, bad signatures, a wrong
+    algorithm and malformed input alike.
+    """
     settings = get_settings()
     try:
         return jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
-    except JWTError:
+    except jwt.InvalidTokenError:
         return None
 
 
@@ -54,6 +61,6 @@ def set_session_cookie(response, token: str) -> None:
         value=token,
         httponly=True,
         samesite="lax",
-        secure=settings.app_env == "production",
+        secure=settings.is_production,
         max_age=settings.access_token_expire_minutes * 60,
     )

@@ -7,7 +7,7 @@ hash-chained audit trail that proves what the team knew and when.
 
 [![CI](https://github.com/el1tino/Corvin/actions/workflows/ci.yml/badge.svg)](https://github.com/el1tino/Corvin/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688)
 ![Ruff](https://img.shields.io/badge/lint-ruff-261230)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -82,7 +82,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  93 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  108 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -136,7 +136,7 @@ Open <http://localhost:8000> and log in with one of the seeded demo accounts:
 | `compliance@corvin.demo` | `CorvinDemo!2026` | compliance: drafts, exports, records submissions |
 | `admin@corvin.demo` | `CorvinDemo!2026` | admin: customer config (authorities, timezone) |
 
-With `APP_ENV=production` the app refuses to start on placeholder secrets, and the demo accounts are never created: the container skips the seed and the seed script itself refuses to run, since their password is public.
+With `APP_ENV=production` the app refuses to start on weak secrets: any placeholder the repository publishes (the built-in defaults and every value in `.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the 32 bytes RFC 7518 requires for HS256. Generate real ones with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`. The demo accounts are never created there either: the container skips the seed and the seed script itself refuses to run, since their password is public.
 
 ### Ten-minute demo
 
@@ -184,7 +184,7 @@ the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 | Variable | Purpose | Default |
 |---|---|---|
 | `DATABASE_URL` | SQLAlchemy URL (Postgres in prod, SQLite works for local/tests) | compose-internal Postgres |
-| `JWT_SECRET_KEY`, `WEBHOOK_TOKEN` | Session signing / webhook shared secret | placeholders (refused in production) |
+| `JWT_SECRET_KEY`, `WEBHOOK_TOKEN` | Session signing (HS256, at least 32 bytes) / webhook shared secret | placeholders (refused in production) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional prose polish for drafts | unset (templates only) · `claude-opus-5` |
 | `LLM_PROVIDER_REGION`, `ALLOW_NON_EU_LLM` | Data-residency gate | `non-eu`, `false` |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
@@ -209,10 +209,11 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
-| `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses placeholder secrets; UTC normalisation at the DB boundary |
+| `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
+| `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 
-CI runs lint, the suite on SQLite with coverage, the suite again on Postgres 16,
-and a Docker image build.
+CI runs lint, a `pip-audit` scan of every pinned dependency, the suite on SQLite
+with coverage, the suite again on Postgres 16, and a Docker image build.
 
 Screenshots in `docs/screenshots/` are regenerated with
 `python -m scripts.capture_screenshots` (needs `playwright` and a Chromium).

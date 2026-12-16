@@ -24,14 +24,14 @@ logger = logging.getLogger("corvin")
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
-    insecure = settings.insecure_defaults_in_use()
-    if insecure and settings.is_production:
+    weak = settings.weak_secrets()
+    if weak and settings.is_production:
         raise RuntimeError(
-            f"Refusing to start with placeholder secrets in production: {', '.join(insecure)}. "
-            "Set them in the environment (see .env.example)."
+            f"Refusing to start in production with weak secrets: {'; '.join(weak)}. "
+            "Generate real ones, e.g. `python -c 'import secrets; print(secrets.token_urlsafe(48))'`."
         )
-    if insecure:
-        logger.warning("Running with placeholder secrets (%s). Fine for a demo, not for real use.", insecure)
+    if weak:
+        logger.warning("Weak secrets in use (%s). Fine for a demo, not for real use.", "; ".join(weak))
     yield
 
 

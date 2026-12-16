@@ -130,7 +130,7 @@ def main() -> None:
             **os.environ,
             "DATABASE_URL": f"sqlite:///{tmp}/screenshots.db",
             "WEBHOOK_TOKEN": WEBHOOK_TOKEN,
-            "JWT_SECRET_KEY": "screenshot-secret",
+            "JWT_SECRET_KEY": "screenshot-only-jwt-secret-at-least-32-bytes",
             "DEFAULT_TIMEZONE": "Europe/Amsterdam",
         }
         subprocess.run([sys.executable, "-m", "scripts.demo_seed"], env=env, check=True, capture_output=True)
