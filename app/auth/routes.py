@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import User
-from .deps import get_current_user
-from .security import SESSION_COOKIE, create_access_token, set_session_cookie
+from ..services.user_service import UserError, change_own_password, end_sessions
+from .deps import get_current_user, resolve_user
+from .security import SESSION_COOKIE, issue_token, set_session_cookie
 from .throttle import SignInThrottled, sign_in
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -32,13 +34,21 @@ def login(
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
 
-    token = create_access_token(subject=user.id, extra_claims={"role": user.role.value})
+    token = issue_token(user)
     set_session_cookie(response, token)
     return {"access_token": token, "token_type": "bearer", "role": user.role.value}
 
 
 @router.post("/logout")
-def logout(response: Response) -> dict:
+def logout(request: Request, response: Response, db: Session = Depends(get_db)) -> dict:
+    """Ends every session of the caller, browser and API tokens alike.
+    Always succeeds, so an expired session can still clear its cookie."""
+    scheme, _, bearer = request.headers.get("authorization", "").partition(" ")
+    token = bearer if scheme.lower() == "bearer" else request.cookies.get(SESSION_COOKIE)
+    user = resolve_user(db, token)
+    if user is not None:
+        end_sessions(db, user)
+        db.commit()
     response.delete_cookie(SESSION_COOKIE)
     return {"ok": True}
 
@@ -46,3 +56,26 @@ def logout(response: Response) -> dict:
 @router.get("/me")
 def me(user: User = Depends(get_current_user)) -> dict:
     return {"id": user.id, "email": user.email, "full_name": user.full_name, "role": user.role.value}
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=200)
+    new_password: str = Field(max_length=200)
+
+
+@router.post("/password")
+def change_password(
+    payload: PasswordChangeIn,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Change your own password. Every existing token (this one included)
+    stops working; the response carries a fresh one."""
+    try:
+        change_own_password(db, user, payload.current_password, payload.new_password)
+    except UserError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    token = issue_token(user)
+    set_session_cookie(response, token)
+    return {"access_token": token, "token_type": "bearer"}

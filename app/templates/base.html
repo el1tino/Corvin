@@ -19,18 +19,19 @@
         <nav class="mainnav" aria-label="Main">
           <a href="/dashboard"{% if on_incidents %} aria-current="page"{% endif %}>Dashboard</a>
           {% if user.role.value == 'admin' %}
+            <a href="/users"{% if path == '/users' or path.startswith('/users/') %} aria-current="page"{% endif %}>Users</a>
             <a href="/settings"{% if path == '/settings' %} aria-current="page"{% endif %}>Settings</a>
           {% endif %}
         </nav>
         <div class="usermenu">
           <a class="btn btn-sm" href="/incidents/new"{% if path == '/incidents/new' %} aria-current="page"{% endif %}>+ New incident</a>
-          <span class="user-chip" title="Signed in as {{ user.email }}">
+          <a class="user-chip" href="/account" title="Your account ({{ user.email }})"{% if path == '/account' %} aria-current="page"{% endif %}>
             <span class="avatar" aria-hidden="true">{{ user.full_name.split()[:2]|map('first')|join|upper }}</span>
             <span class="user-text">
               <span class="user-name">{{ user.full_name }}</span>
               <span class="role-tag">{{ user.role.value }}</span>
             </span>
-          </span>
+          </a>
           <form method="post" action="/logout">
             <button type="submit" class="btn-ghost">Log out</button>
           </form>

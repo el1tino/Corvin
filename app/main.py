@@ -15,6 +15,8 @@ from .api.routes_config import router as config_router
 from .api.routes_dashboard import router as dashboard_router
 from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
+from .api.routes_user_pages import router as user_pages_router
+from .api.routes_users import router as users_router
 from .api.routes_webhook import router as webhook_router
 from .auth.deps import LoginRequired
 from .auth.origin import cross_site_refusal, is_cross_site
@@ -95,6 +97,8 @@ app.include_router(incidents_router)
 app.include_router(drafts_router)
 app.include_router(audit_router)
 app.include_router(config_router)
+app.include_router(users_router)
+app.include_router(user_pages_router)
 app.include_router(dashboard_router)
 
 

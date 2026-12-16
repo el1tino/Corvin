@@ -22,7 +22,7 @@ class LoginRequired(Exception):
     """
 
 
-def _resolve_user(db: Session, token: str | None) -> User | None:
+def resolve_user(db: Session, token: str | None) -> User | None:
     if not token:
         return None
     claims = decode_access_token(token)
@@ -30,6 +30,11 @@ def _resolve_user(db: Session, token: str | None) -> User | None:
         return None
     user = db.get(User, claims["sub"])
     if user is None or not user.is_active:
+        return None
+    # A token from before the user's last logout, password change, role
+    # change or deactivation is no longer honoured. Tokens minted before
+    # versions existed carry none and count as 0.
+    if claims.get("sv", 0) != user.session_version:
         return None
     return user
 
@@ -41,7 +46,7 @@ def get_current_user(
 ) -> User:
     """Auth for JSON routes: accepts an API bearer token or the dashboard's
     session cookie, both issued by the same /auth/token endpoint."""
-    user = _resolve_user(db, bearer_token or session_cookie)
+    user = resolve_user(db, bearer_token or session_cookie)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -54,7 +59,7 @@ def get_current_user(
 def get_dashboard_user(request: Request, db: Session = Depends(get_db)) -> User:
     """Auth for HTML routes: same resolution, but a missing session becomes
     a redirect to /login instead of a JSON 401."""
-    user = _resolve_user(db, request.cookies.get(SESSION_COOKIE))
+    user = resolve_user(db, request.cookies.get(SESSION_COOKIE))
     if user is None:
         raise LoginRequired
     return user
