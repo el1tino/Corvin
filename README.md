@@ -70,6 +70,12 @@ the tool drafts and exports, and a person submits.
    and records each reminder in the audit trail. A failed delivery is retried
    on the next pass. Messages leave out the incident title by default, since a
    chat or mail provider may sit outside the EU.
+10. **Accounts managed in the app.** Admins add people, change roles, reset
+    passwords and deactivate accounts from a Users page, every change audited
+    (never the password itself). Everyone can change their own password. The
+    last active admin can't be demoted or deactivated, so an organisation can't
+    lock itself out, and a production deployment gets its first admin from
+    `scripts/create_admin.py`.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -107,7 +113,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  188 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  216 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -156,6 +162,11 @@ Everything else is a thin layer around them.
   another site is rejected before a handler runs, the login form included
   ([`app/auth/origin.py`](app/auth/origin.py)). Bearer-token API calls and the
   SIEM webhook are unaffected.
+- **Signing out means everywhere.** Each token carries the user's session
+  version; logging out, changing or resetting a password, a role change and a
+  deactivation all bump it, so every earlier token stops working at once,
+  copied ones included. The browser that changed its own password gets a fresh
+  session and stays signed in ([`app/auth/deps.py`](app/auth/deps.py)).
 - **One service layer, two front doors.** The JSON API and the HTML dashboard
   call identical `services.*` functions, so a webhook and a human click produce
   the same audit events.
@@ -173,9 +184,15 @@ Open <http://localhost:8000> and log in with one of the seeded demo accounts:
 |---|---|---|
 | `analyst@corvin.demo` | `CorvinDemo!2026` | analyst: confirms classifications |
 | `compliance@corvin.demo` | `CorvinDemo!2026` | compliance: drafts, exports, records submissions |
-| `admin@corvin.demo` | `CorvinDemo!2026` | admin: customer config (authorities, timezone) |
+| `admin@corvin.demo` | `CorvinDemo!2026` | admin: users and customer config (authorities, timezone) |
 
-With `APP_ENV=production` the app refuses to start on weak secrets: any placeholder the repository publishes (the built-in defaults and every value in `.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the 32 bytes RFC 7518 requires for HS256. Generate real ones with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`. The demo accounts are never created there either: the container skips the seed and the seed script itself refuses to run, since their password is public.
+With `APP_ENV=production` the app refuses to start on weak secrets: any placeholder the repository publishes (the built-in defaults and every value in `.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the 32 bytes RFC 7518 requires for HS256. Generate real ones with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`. The demo accounts are never created there either: the container skips the seed and the seed script itself refuses to run, since their password is public. Create the first admin instead, then add everyone else under **Users**:
+
+```bash
+docker compose exec web python -m scripts.create_admin --email you@example.eu --name "Your Name"
+```
+
+It asks for the password twice without echoing it (or reads `CORVIN_ADMIN_PASSWORD`, for automation). The container runs as an unprivileged user that can't modify the application code.
 
 ### Ten-minute demo
 
@@ -222,6 +239,12 @@ the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
 (`open` or `closed`), `limit` (default 100, at most 500) and `offset`; the total
 number of matches is in the `X-Total-Count` header.
 
+Admins manage accounts with `GET`/`POST /api/users`, `PATCH /api/users/{id}`
+(any of `full_name`, `role`, `is_active`; all or nothing) and
+`POST /api/users/{id}/password`. Anyone can change their own password with
+`POST /auth/password`, which returns a fresh token, and `POST /auth/logout`
+ends every session of the caller.
+
 ## Configuration
 
 | Variable | Purpose | Default |
@@ -264,11 +287,14 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
 | `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
 | `test_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met, closed or unconfirmed deadlines; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
+| `test_users.py` | Users pages and API for admins only; creating, editing, resetting and deactivating accounts; duplicates (any letter case) and weak passwords refused with the form kept but the password never echoed; the last active admin protected; a refused change saving nothing; every change audited without passwords and the chain still verifying; the `create_admin` command |
+| `test_sessions.py` | Logout through the API or the dashboard ends every token of that user, copied cookies included; a dead session can still log out; changing your password keeps you signed in and signs out everything else; role changes, resets and deactivation end the target's sessions, and reactivating doesn't revive old tokens |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
 | `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 
 CI runs lint, a `pip-audit` scan of every pinned dependency, the suite on SQLite
-with coverage, the suite again on Postgres 16, and a Docker image build.
+with coverage, the suite again on Postgres 16, and a Docker image build that
+must run as a non-root user.
 
 Screenshots in `docs/screenshots/` are regenerated with
 `python -m scripts.capture_screenshots` (needs `playwright` and a Chromium).
@@ -283,6 +309,8 @@ Screenshots in `docs/screenshots/` are regenerated with
 - Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
   the DORA Register of Information (xBRL-CSV), and any direct submission to an
   authority portal are out of scope.
+- Sign-in is email and password only; there is no two-factor
+  authentication or single sign-on yet.
 - Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens; the
   webhook rate limiter is in-process. Both are adequate for a single-instance
   MVP and called out in code where they'd need replacing.
