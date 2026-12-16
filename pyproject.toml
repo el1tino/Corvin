@@ -21,4 +21,9 @@ ignore = ["B008"]  # FastAPI's Depends()/Form() in argument defaults is the fram
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
-filterwarnings = ["ignore::DeprecationWarning"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    # A leaked connection or file fails the suite instead of printing a warning.
+    "error::ResourceWarning",
+    "error::pytest.PytestUnraisableExceptionWarning",
+]

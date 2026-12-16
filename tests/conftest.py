@@ -39,6 +39,11 @@ def reset_runtime_caches() -> None:
     from app.config import get_settings
     from app.database import get_engine, get_session_factory
 
+    # Close the cached engine's pooled connections before forgetting it;
+    # otherwise they are only closed when garbage-collected, which surfaces
+    # as an "unclosed database" ResourceWarning in some later test.
+    if get_engine.cache_info().currsize:
+        get_engine().dispose()
     get_settings.cache_clear()
     get_engine.cache_clear()
     get_session_factory.cache_clear()
