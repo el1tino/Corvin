@@ -148,12 +148,13 @@
     <thead><tr><th>Milestone</th><th>Due ({{ tz }})</th><th>Remaining</th><th>Basis</th></tr></thead>
     <tbody>
       {% for d in clock.deadlines %}
-      {% set remaining = d.due_at - now %}
+      {% set is_met = (fw, d.label) in met %}
+      {% set late = d.due_at < now and not is_met %}
       <tr>
-        <td>{{ d.label }}{% if d.provisional %} <em class="muted">(provisional)</em>{% endif %}</td>
-        <td class="deadline {{ 'overdue' if d.due_at < now }}">{{ d.due_at|localtime(tz) }}</td>
-        <td class="deadline {{ 'overdue' if d.due_at < now }}">
-          {% if d.due_at < now %}overdue{% else %}{{ (remaining.total_seconds() // 3600)|int }}h {{ ((remaining.total_seconds() % 3600) // 60)|int }}m{% endif %}
+        <td>{{ d.label }}{% if d.provisional and not is_met %} <em class="muted">(provisional)</em>{% endif %}</td>
+        <td class="deadline {{ 'overdue' if late }}">{{ d.due_at|localtime(tz) }}</td>
+        <td class="deadline {{ 'overdue' if late }}">
+          {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}{% endif %}
         </td>
         <td class="muted" style="font-size:0.82rem">{{ d.basis }}</td>
       </tr>

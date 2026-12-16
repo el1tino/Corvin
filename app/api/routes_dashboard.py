@@ -14,17 +14,21 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..auth.deps import get_dashboard_user
 from ..auth.security import SESSION_COOKIE, authenticate_user, create_access_token, set_session_cookie
 from ..clocks.utils import to_local
+from ..config import get_settings
 from ..database import get_db
-from ..models import CustomerConfig, Draft, Incident, IncidentSource, IncidentStatus, User
+from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
 from ..models.audit_event import AuditEvent
+from ..schemas.config import CustomerConfigIn
 from ..schemas.facts import IncidentFacts
-from ..services import clock_service, draft_service, incident_service
+from ..services import clock_service, dashboard_service, draft_service, incident_service
+from ..services.config_service import update_customer_config
 from .deps import get_customer_config
 
 router = APIRouter(tags=["dashboard"])
@@ -39,6 +43,7 @@ def _localtime(dt: datetime | None, tz_name: str, fmt: str = "%Y-%m-%d %H:%M %Z"
 
 
 templates.env.filters["localtime"] = _localtime
+templates.env.globals["relative_due"] = dashboard_service.relative_due
 
 _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
@@ -126,31 +131,137 @@ def index():
 @router.get("/dashboard")
 def dashboard(
     request: Request,
+    view: str = dashboard_service.DEFAULT_VIEW,
     db: Session = Depends(get_db),
     user: User = Depends(get_dashboard_user),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    incidents = db.execute(select(Incident).order_by(Incident.created_at.desc())).scalars().all()
-    now = datetime.now(UTC)
-    open_rows, closed_rows = [], []
-    for incident in incidents:
-        confirmed_run = incident_service.latest_confirmed_run(incident)
-        source_run = confirmed_run or incident_service.latest_classification_run(incident)
-        frameworks = (
-            {fw: r for fw, r in source_run.results.items() if r["result"] != "not_reportable"}
-            if source_run
-            else {}
+    if view not in dashboard_service.VIEWS:
+        view = dashboard_service.DEFAULT_VIEW
+    incidents = (
+        db.execute(
+            select(Incident).options(
+                selectinload(Incident.classification_runs), selectinload(Incident.drafts)
+            )
         )
-        clocks = clock_service.compute_incident_clocks(incident, confirmed_run)
-        nearest = clock_service.nearest_deadline(clocks)
-        row = {
-            "incident": incident,
-            "frameworks": frameworks,
-            "nearest_deadline": nearest,
-            "is_overdue": nearest is not None and nearest.due_at < now,
-        }
-        (closed_rows if incident.status is IncidentStatus.CLOSED else open_rows).append(row)
-    return _render(request, "dashboard.html", user, config, open_rows=open_rows, closed_rows=closed_rows)
+        .scalars()
+        .all()
+    )
+    now = datetime.now(UTC)
+    rows = [dashboard_service.build_row(incident, now) for incident in incidents]
+    return _render(
+        request,
+        "dashboard.html",
+        user,
+        config,
+        rows=dashboard_service.filter_rows(rows, view),
+        summary=dashboard_service.summarize(rows),
+        view=view,
+        views=dashboard_service.VIEWS,
+        has_any=bool(rows),
+        now=now,
+    )
+
+
+# --- settings (admin) --------------------------------------------------------
+
+SETTINGS_SECTIONS = [
+    (
+        "Organisation",
+        [
+            ("entity_name", "Legal entity name", "Appears on every notification draft."),
+            ("member_state", "Member state", "Two-letter ISO code, e.g. NL."),
+            (
+                "default_timezone",
+                "Display timezone",
+                "IANA name, e.g. Europe/Amsterdam. Storage is always UTC.",
+            ),
+        ],
+    ),
+    (
+        "DORA competent authority",
+        [
+            ("dora_authority_name", "Name", ""),
+            ("dora_authority_contact", "Contact", ""),
+        ],
+    ),
+    (
+        "NIS2 CSIRT or competent authority",
+        [
+            ("nis2_csirt_or_authority_name", "Name", ""),
+            ("nis2_csirt_or_authority_contact", "Contact", ""),
+        ],
+    ),
+    (
+        "GDPR supervisory authority",
+        [
+            ("gdpr_supervisory_authority_name", "Name", ""),
+            ("gdpr_supervisory_authority_contact", "Contact", ""),
+        ],
+    ),
+]
+_SETTINGS_FIELDS = [field for _, fields in SETTINGS_SECTIONS for field, _, _ in fields]
+
+
+def _render_settings(request, user, config, values, errors, status_code=200):
+    settings = get_settings()
+    response = _render(
+        request,
+        "settings.html",
+        user,
+        config,
+        sections=SETTINGS_SECTIONS,
+        values=values,
+        errors=errors,
+        residency={
+            "hosting_region": config.hosting_region,
+            "llm_region": settings.llm_provider_region,
+            "allow_non_eu_llm": settings.allow_non_eu_llm,
+            "drafting": (
+                f"{settings.anthropic_model}, effort {settings.anthropic_effort}"
+                if settings.anthropic_api_key
+                else "off: no API key, deterministic templates only"
+            ),
+        },
+    )
+    response.status_code = status_code
+    return response
+
+
+@router.get("/settings")
+def settings_page(
+    request: Request,
+    user: User = Depends(get_dashboard_user),
+    config: CustomerConfig = Depends(get_customer_config),
+):
+    if user.role is not Role.ADMIN:
+        return _redirect("/dashboard", err="Only an admin can change settings")
+    values = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
+    return _render_settings(request, user, config, values, errors={})
+
+
+@router.post("/settings")
+async def settings_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_dashboard_user),
+    config: CustomerConfig = Depends(get_customer_config),
+):
+    if user.role is not Role.ADMIN:
+        return _redirect("/dashboard", err="Only an admin can change settings")
+    form = await request.form()
+    values = {field: (form.get(field) or "").strip() for field in _SETTINGS_FIELDS}
+    try:
+        # allow_non_eu_llm is not on this form: the environment setting is
+        # what the residency guard enforces, so it stays as stored.
+        validated = CustomerConfigIn(**values, allow_non_eu_llm=config.allow_non_eu_llm)
+    except ValidationError as exc:
+        errors = {str(err["loc"][0]): err["msg"].removeprefix("Value error, ") for err in exc.errors()}
+        return _render_settings(request, user, config, values, errors, status_code=422)
+    changes = update_customer_config(db, config, validated.model_dump(include=set(_SETTINGS_FIELDS)), user)
+    if not changes:
+        return _redirect("/settings", msg="No changes to save")
+    return _redirect("/settings", msg=f"Saved {len(changes)} change(s); recorded in the audit trail")
 
 
 @router.get("/incidents/new")
@@ -214,7 +325,8 @@ def incident_detail(
         confirmed_run=confirmed_run,
         facts_changed_since_run=bool(latest_run and latest_run.facts_snapshot != incident.facts),
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
-        available_stages={fw: s for fw, s in draft_service.FRAMEWORK_STAGES.items() if fw in reportable},
+        met=clock_service.met_milestones(incident),
+        available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
         events=events,
         now=datetime.now(UTC),
     )

@@ -49,10 +49,25 @@ the tool drafts and exports, and a person submits.
 6. **Audit trail.** Every write, run, sign-off, draft, export and submission is
    an append-only, hash-chained event, verifiable offline and enforced
    immutable at the database level.
+7. **A dashboard that answers "what needs me?"** Summary tiles count what's
+   overdue, due within 24 hours, awaiting sign-off and not yet classified, and
+   each one filters the list. Incidents are ordered by urgency, each shows the
+   next deadline as "overdue by 3h" or "in 3h 59m", and each names the one
+   next action ("Confirm classification", "Submit DORA initial notification").
+   A deadline met by a recorded submission stops counting. On a phone, rows
+   become cards with the deadline and the action first.
+8. **Settings for admins.** Authorities, entity and display timezone are edited
+   in the app, validated (an unknown timezone is rejected instead of breaking
+   every page) and audited field by field. Data residency is shown read-only,
+   because the environment setting is what's enforced.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
   <img src="docs/screenshots/clocks.png" width="49%" alt="Deadline clocks">
+</p>
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="62%" alt="Admin settings page">
+  <img src="docs/screenshots/dashboard-phone.png" width="22%" alt="Dashboard on a phone">
 </p>
 
 ## Architecture
@@ -82,7 +97,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  112 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  135 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -209,6 +224,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
+| `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed) |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
 | `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 

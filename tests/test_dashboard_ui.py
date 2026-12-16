@@ -108,8 +108,9 @@ def test_full_walkthrough_through_the_html_forms(app_client):
 
     resp = app_client.post(f"{url}/close", follow_redirects=False)
     assert "Incident%20closed" in resp.headers["location"]
-    dashboard = app_client.get("/dashboard").text
-    assert "Closed incidents" in dashboard and "Open incidents" in dashboard
+    # A closed incident leaves the default (open) view and lives under Closed.
+    assert "Ransomware on file server" not in app_client.get("/dashboard").text
+    assert "Ransomware on file server" in app_client.get("/dashboard?view=closed").text
 
     resp = app_client.post("/logout", follow_redirects=False)
     assert resp.headers["location"] == "/login"

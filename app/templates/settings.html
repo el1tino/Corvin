@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="muted">Who notifications go to, and how times are shown. Every saved change is recorded in the audit trail.</p>
+  </div>
+</div>
+
+{% if errors %}
+  <div class="flash flash-error" role="alert">Nothing was saved. Fix the {{ errors|length }} highlighted field(s) below.</div>
+{% endif %}
+
+<form method="post" action="/settings" class="settings-form" novalidate>
+  {% for title, fields in sections %}
+  <fieldset class="card">
+    <legend>{{ title }}</legend>
+    <div class="grid">
+      {% for name, label, hint in fields %}
+      <div class="field{{ ' field-error' if name in errors }}">
+        <label for="{{ name }}">{{ label }}</label>
+        <input type="text" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}"
+               {% if name == 'member_state' %}maxlength="2" autocapitalize="characters"{% else %}maxlength="200"{% endif %}
+               {% if name in errors or hint %}aria-describedby="{{ name }}-help"{% endif %}
+               {% if name in errors %}aria-invalid="true"{% endif %}>
+        {% if name in errors %}
+          <p class="field-msg error" id="{{ name }}-help">{{ errors[name] }}</p>
+        {% elif hint %}
+          <p class="field-msg" id="{{ name }}-help">{{ hint }}</p>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% endfor %}
+  <div class="form-actions">
+    <button class="btn" type="submit">Save settings</button>
+    <a class="btn-ghost-dark" href="/dashboard">Cancel</a>
+  </div>
+</form>
+
+<section class="card">
+  <h2>Data residency <span class="muted">(read-only)</span></h2>
+  <p class="muted">Set in the server environment, not here, so that changing where incident data may go is a
+    deployment decision rather than a click.</p>
+  <dl class="kv">
+    <dt>Hosting region</dt><dd>{{ residency.hosting_region }}</dd>
+    <dt>LLM provider region</dt><dd>{{ residency.llm_region }}</dd>
+    <dt>Non-EU LLM allowed</dt><dd>{{ 'yes (ALLOW_NON_EU_LLM=true)' if residency.allow_non_eu_llm else 'no' }}</dd>
+    <dt>Draft polishing</dt><dd>{{ residency.drafting }}</dd>
+  </dl>
+</section>
+{% endblock %}

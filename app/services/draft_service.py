@@ -22,22 +22,7 @@ from ..drafting.generator import extract_placeholders
 from ..drafting.llm_client import NonEuLlmBlocked, build_llm_client
 from ..models import ClassificationRun, CustomerConfig, Draft, DraftStage, DraftStatus, Incident, User
 from . import clock_service
-
-FRAMEWORK_STAGES = {
-    "dora": ["dora_initial", "dora_intermediate", "dora_final"],
-    "nis2": ["nis2_early_warning", "nis2_notification", "nis2_final"],
-    "gdpr": ["gdpr_article_33"],
-}
-
-STAGE_DEADLINE_LABEL = {
-    "dora_initial": "Initial notification",
-    "dora_intermediate": "Intermediate report",
-    "dora_final": "Final report",
-    "nis2_early_warning": "Early warning",
-    "nis2_notification": "Incident notification",
-    "nis2_final": "Final report",
-    "gdpr_article_33": "Supervisory authority notification",
-}
+from .clock_service import FRAMEWORK_STAGES, STAGE_DEADLINE_LABEL
 
 MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

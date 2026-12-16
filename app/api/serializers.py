@@ -11,17 +11,27 @@ def serialize_deadline(d: Deadline) -> dict[str, Any]:
     return {"label": d.label, "due_at": d.due_at.isoformat(), "basis": d.basis, "provisional": d.provisional}
 
 
-def serialize_clocks(clocks: dict[str, clock_service.FrameworkClock]) -> dict[str, Any]:
+def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.FrameworkClock]) -> dict[str, Any]:
+    met = clock_service.met_milestones(incident)
     frameworks: dict[str, Any] = {}
     for framework, clock in clocks.items():
-        entry: dict[str, Any] = {"deadlines": [serialize_deadline(d) for d in clock.deadlines]}
+        entry: dict[str, Any] = {
+            "deadlines": [
+                {**serialize_deadline(d), "met": (framework, d.label) in met} for d in clock.deadlines
+            ]
+        }
         if isinstance(clock, DoraClock):
             entry["capped_by_24h_rule"] = clock.capped_by_24h_rule
         if isinstance(clock, GdprClock):
             entry["data_subject_notification_required"] = clock.data_subject_notification_required
         frameworks[framework] = entry
-    nearest = clock_service.nearest_deadline(clocks)
-    return {"frameworks": frameworks, "nearest_deadline": serialize_deadline(nearest) if nearest else None}
+    nearest = clock_service.nearest_deadline(incident, clocks)
+    return {
+        "frameworks": frameworks,
+        "nearest_deadline": (
+            {**serialize_deadline(nearest.deadline), "framework": nearest.framework} if nearest else None
+        ),
+    }
 
 
 def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
@@ -77,5 +87,5 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "latest_classification": serialize_classification_run(latest_run) if latest_run else None,
         "confirmed_classification": serialize_classification_run(confirmed_run) if confirmed_run else None,
         "drafts": [serialize_draft(d) for d in incident.drafts],
-        "clocks": serialize_clocks(clock_service.compute_incident_clocks(incident, confirmed_run)),
+        "clocks": serialize_clocks(incident, clock_service.compute_incident_clocks(incident, confirmed_run)),
     }

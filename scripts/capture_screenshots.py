@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import requests
@@ -53,6 +54,7 @@ def _seed_demo_incident(base: str) -> str:
     ).json()["access_token"]
     auth = {"Authorization": f"Bearer {token}"}
 
+    now = datetime.now(UTC)
     incident = requests.post(
         f"{base}/webhook/incidents",
         headers={"X-Webhook-Token": WEBHOOK_TOKEN},
@@ -64,8 +66,8 @@ def _seed_demo_incident(base: str) -> str:
             ),
             "source_system": "phishing-scanner",
             "source_reference": "PS-2026-0913-0042",
-            "detected_at": "2026-09-13T06:52:00Z",
-            "awareness_at": "2026-09-13T07:10:00Z",
+            "detected_at": (now - timedelta(minutes=80)).isoformat(),
+            "awareness_at": (now - timedelta(minutes=62)).isoformat(),
             "facts": {
                 "affected_clients_pct": 12,
                 "critical_services_affected": True,
@@ -89,19 +91,41 @@ def _seed_demo_incident(base: str) -> str:
     ).json()
     incident_id = incident["id"]
 
-    # A second, quieter incident so the dashboard shows more than one row.
-    requests.post(
-        f"{base}/webhook/incidents",
-        headers={"X-Webhook-Token": WEBHOOK_TOKEN},
-        json={
-            "title": "Unusual outbound traffic spike from reporting database",
-            "source_system": "wazuh",
-            "source_reference": "WZ-118823",
-            "detected_at": "2026-09-13T02:14:00Z",
-            "facts": {},
-        },
-        timeout=5,
+    # One incident per dashboard state, so every tile and tab has something in it.
+    def hook(title: str, system: str, ref: str, aware_hours_ago: float | None = None, facts=None) -> str:
+        body = {"title": title, "source_system": system, "source_reference": ref, "facts": facts or {}}
+        if aware_hours_ago is not None:
+            body["awareness_at"] = (now - timedelta(hours=aware_hours_ago)).isoformat()
+        resp = requests.post(
+            f"{base}/webhook/incidents", headers={"X-Webhook-Token": WEBHOOK_TOKEN}, json=body, timeout=5
+        )
+        return resp.json()["id"]
+
+    def classify(i: str, confirm: bool = True) -> None:
+        run = requests.post(f"{base}/api/incidents/{i}/classify", headers=auth, timeout=5).json()
+        if confirm:
+            requests.post(
+                f"{base}/api/incidents/{i}/classify/confirm",
+                headers=auth,
+                json={"classification_run_id": run["latest_classification"]["id"]},
+                timeout=5,
+            )
+
+    outage = {
+        "affected_clients_pct": 18, "critical_services_affected": True, "downtime_minutes": 210,
+        "member_states_affected_count": 2, "data_loss_confidentiality": False, "data_loss_integrity": False,
+        "data_loss_availability": True, "data_loss_authenticity": False, "economic_impact_amount_eur": 340000,
+        "severe_operational_disruption": True, "significant_financial_loss": False,
+        "affects_other_persons_considerable_damage": False, "personal_data_involved": False,
+        "breach_likely_risk_to_individuals": False,
+    }  # fmt: skip
+    classify(hook("Payments API outage after failed database migration", "datadog", "DD-77120", 27, outage))
+    classify(
+        hook("Credential stuffing against the customer portal", "cloudflare", "CF-5531", 3, outage), False
     )
+    hook("Unusual outbound traffic spike from reporting database", "wazuh", "WZ-118823")
+    closed = hook("Single laptop briefly off VPN", "intune", "IN-2210")
+    requests.post(f"{base}/api/incidents/{closed}/close", headers=auth, timeout=5)
 
     run = requests.post(f"{base}/api/incidents/{incident_id}/classify", headers=auth, timeout=5).json()
     requests.post(
@@ -162,6 +186,20 @@ def main() -> None:
                 )
                 cards.filter(has_text="Deadline clocks").screenshot(path=str(OUT_DIR / "clocks.png"))
                 cards.filter(has_text="Audit trail").screenshot(path=str(OUT_DIR / "audit.png"))
+
+                page.context.clear_cookies()
+                page.goto(f"{base}/login")
+                page.fill("input[name=username]", "admin@corvin.demo")
+                page.fill("input[name=password]", PASSWORD)
+                page.click("button[type=submit]")
+                page.wait_for_url(f"{base}/dashboard")
+                page.goto(f"{base}/settings")
+                page.screenshot(path=str(OUT_DIR / "settings.png"), full_page=True)
+
+                phone = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
+                phone.context.add_cookies(page.context.cookies())
+                phone.goto(f"{base}/dashboard")
+                phone.screenshot(path=str(OUT_DIR / "dashboard-phone.png"))
                 browser.close()
         finally:
             server.terminate()

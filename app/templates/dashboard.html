@@ -1,61 +1,106 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-{% macro incident_table(rows) %}
-  <table>
-    <thead>
-      <tr>
-        <th>Incident</th>
-        <th>Status</th>
-        <th>Frameworks</th>
-        <th>Nearest deadline</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr onclick="window.location='/incidents/{{ row.incident.id }}'" style="cursor:pointer">
-        <td>
-          <strong>{{ row.incident.title }}</strong><br>
-          <span class="muted">{{ row.incident.source_system or row.incident.source.value }}
-            &middot; {{ row.incident.created_at|localtime(tz) }}</span>
-        </td>
-        <td><span class="badge badge-{{ row.incident.status.value }}">{{ row.incident.status.value.replace('_', ' ') }}</span></td>
-        <td>
-          {% for fw, r in row.frameworks.items() %}
-            <span class="badge badge-{{ r.result }}" title="{{ r.label }}">{{ fw.upper() }}</span>
-          {% else %}
-            <span class="muted">not classified</span>
-          {% endfor %}
-        </td>
-        <td>
-          {% if row.nearest_deadline %}
-            <span class="deadline {{ 'overdue' if row.is_overdue }}">
-              {{ row.nearest_deadline.label }}: {{ row.nearest_deadline.due_at|localtime(tz) }}
-              {% if row.is_overdue %}&middot; OVERDUE{% endif %}
-            </span>
-          {% else %}
-            <span class="muted">none yet</span>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+
+{% macro tile(key, count, label, hint, tone) %}
+  <a class="tile tile-{{ tone if count else 'quiet' }}" href="/dashboard?view={{ key }}"
+     {% if view == key %}aria-current="true"{% endif %}>
+    <span class="tile-count">{{ count }}</span>
+    <span class="tile-label">{{ label }}</span>
+    <span class="tile-hint">{{ hint }}</span>
+  </a>
 {% endmacro %}
 
-<div class="card">
-  <h2>Open incidents <span class="muted" style="font-weight:normal">({{ open_rows|length }})</span></h2>
-  {% if not open_rows %}
-    <p>No incidents yet. <a href="/incidents/new">Create one</a> or send a test webhook (see README).</p>
-  {% else %}
-    {{ incident_table(open_rows) }}
-  {% endif %}
+<div class="page-head">
+  <div>
+    <h1>Incidents</h1>
+    <p class="muted">Most urgent first: overdue, then the nearest statutory deadline, then anything waiting on a person.</p>
+  </div>
 </div>
 
-{% if closed_rows %}
-<details class="card">
-  <summary style="cursor:pointer"><strong>Closed incidents</strong> <span class="muted">({{ closed_rows|length }})</span></summary>
-  <div style="margin-top:12px">{{ incident_table(closed_rows) }}</div>
-</details>
+{% if not has_any %}
+  <div class="card empty">
+    <h2>No incidents yet</h2>
+    <p>Incidents arrive from your SIEM or EDR through the webhook, or you can enter one by hand.</p>
+    <a class="btn" href="/incidents/new">+ New incident</a>
+    <p class="muted">To try the demo, send a test event with <code>scripts/phishing_scanner_webhook_client.py</code> (see the README).</p>
+  </div>
+{% else %}
+
+<section class="tiles" aria-label="Summary">
+  {{ tile('overdue', summary.overdue, 'Overdue', 'a statutory deadline has passed', 'urgent') }}
+  {{ tile('due_soon', summary.due_soon, 'Due within 24h', 'next deadline is close', 'warn') }}
+  {{ tile('signoff', summary.signoff, 'Awaiting sign-off', 'a named human must confirm', 'action') }}
+  {{ tile('unclassified', summary.unclassified, 'Not classified', 'run the engine first', 'action') }}
+  {{ tile('open', summary.open, 'Open', 'all incidents not closed', 'neutral') }}
+</section>
+
+<nav class="tabs" aria-label="Filter incidents">
+  {% for key, label in views.items() %}
+    <a href="/dashboard?view={{ key }}"{% if view == key %} aria-current="page"{% endif %}>
+      {{ label }} <span class="tab-count">{{ summary[key] }}</span>
+    </a>
+  {% endfor %}
+</nav>
+
+<div class="card card-flush">
+  {% if not rows %}
+    <div class="empty">
+      <p><strong>Nothing here.</strong> {% if view == 'overdue' %}No deadline has passed.{% elif view == 'due_soon' %}No deadline falls in the next 24 hours.{% else %}No incident matches this view.{% endif %}</p>
+      {% if view != 'open' %}<a href="/dashboard">Show all open incidents</a>{% endif %}
+    </div>
+  {% else %}
+  <div class="table-wrap">
+    <table class="incident-table">
+      <thead>
+        <tr>
+          <th scope="col">Incident</th>
+          <th scope="col">Frameworks</th>
+          <th scope="col">Nearest deadline</th>
+          <th scope="col">Next action</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        {% set url = '/incidents/' ~ row.incident.id %}
+        <tr class="{{ 'row-overdue' if row.is_overdue }}">
+          <td class="cell-title">
+            <a class="incident-link" href="{{ url }}">{{ row.incident.title }}</a>
+            <span class="muted">{{ row.incident.source_system or row.incident.source.value }}
+              &middot; {{ row.incident.created_at|localtime(tz) }}</span>
+          </td>
+          <td class="cell-frameworks" data-label="Frameworks">
+            {% for fw, r in row.frameworks.items() %}
+              <span class="badge badge-{{ r.result }}" title="{{ r.label }}">{{ fw.upper() }}</span>
+            {% else %}
+              <span class="muted">{{ 'none reportable' if row.incident.classification_runs else 'not classified' }}</span>
+            {% endfor %}
+          </td>
+          <td class="cell-deadline" data-label="Nearest deadline">
+            {% if row.nearest %}
+              {% set due = row.nearest.deadline.due_at %}
+              <span class="deadline-rel {{ 'overdue' if row.is_overdue else ('soon' if row.is_due_soon) }}">{{ relative_due(due, now) }}</span>
+              <span class="muted">{{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}
+                &middot; {{ due|localtime(tz) }}</span>
+            {% else %}
+              <span class="muted">none</span>
+            {% endif %}
+          </td>
+          <td class="cell-action" data-label="Next action">
+            {% if row.next_action.tone == 'done' %}
+              <span class="action action-done">{{ row.next_action.label }}</span>
+            {% else %}
+              <a class="action action-{{ row.next_action.tone }}" href="{{ url }}">{{ row.next_action.label }}</a>
+            {% endif %}
+          </td>
+          <td class="cell-status" data-label="Status"><span class="badge badge-{{ row.incident.status.value }}">{{ row.incident.status.value.replace('_', ' ') }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
 {% endif %}
 {% endblock %}

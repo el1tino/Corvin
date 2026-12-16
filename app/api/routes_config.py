@@ -3,11 +3,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from ..audit.service import append_event
 from ..auth.deps import require_admin
 from ..database import get_db
 from ..models import CustomerConfig, User
 from ..schemas.config import CustomerConfigIn
+from ..services.config_service import update_customer_config
 from .deps import get_customer_config
 
 router = APIRouter(prefix="/api/config", tags=["config"])
@@ -37,16 +37,5 @@ def update_config(
     db: Session = Depends(get_db),
     user: User = Depends(require_admin),
 ) -> dict:
-    for field, value in payload.model_dump().items():
-        setattr(config, field, value)
-    db.flush()
-    append_event(
-        db,
-        event_type="config.updated",
-        summary=f"{user.display_label()} updated customer configuration",
-        payload=payload.model_dump(),
-        actor_id=user.id,
-        actor_label=user.display_label(),
-    )
-    db.commit()
+    update_customer_config(db, config, payload.model_dump(), user)
     return get_config(config)
