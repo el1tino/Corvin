@@ -202,7 +202,9 @@ def test_format_1_audit_events_survive_the_v2_upgrade(app_env):
                 ),
                 {
                     "id": f"old-{seq}",
-                    "created": created,
+                    # Bound as text: sqlite3's implicit datetime adapter is
+                    # deprecated; this is the same text it produced.
+                    "created": created.isoformat(" "),
                     "seq": seq,
                     "summary": f"old event {seq}",
                     "payload": f'{{"n": {seq}}}',
