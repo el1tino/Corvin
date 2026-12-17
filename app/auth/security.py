@@ -5,7 +5,7 @@ from typing import Any
 
 import bcrypt
 import jwt
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -26,7 +26,9 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def authenticate_user(db: Session, email: str, password: str) -> User | None:
-    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+    # Case-insensitive: "Ada@Example.com" and "ada@example.com" are one account.
+    match = func.lower(User.email) == email.strip().lower()
+    user = db.execute(select(User).where(match)).scalar_one_or_none()
     if user is None or not user.is_active or not verify_password(password, user.hashed_password):
         return None
     return user
@@ -37,6 +39,14 @@ def create_access_token(subject: str, extra_claims: dict[str, Any] | None = None
     expire = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
     to_encode: dict[str, Any] = {"sub": subject, "exp": expire, **(extra_claims or {})}
     return jwt.encode(to_encode, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+def issue_token(user: User) -> str:
+    """The one way to mint a session token for a user. `sv` ties it to the
+    user's current session_version, so bumping that revokes it."""
+    return create_access_token(
+        subject=user.id, extra_claims={"role": user.role.value, "sv": user.session_version}
+    )
 
 
 def decode_access_token(token: str) -> dict[str, Any] | None:

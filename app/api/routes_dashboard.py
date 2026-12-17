@@ -18,8 +18,8 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth.deps import get_dashboard_user
-from ..auth.security import SESSION_COOKIE, create_access_token, set_session_cookie
+from ..auth.deps import get_dashboard_user, resolve_user
+from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
 from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
 from ..config import get_settings
@@ -32,6 +32,7 @@ from ..schemas.config import CustomerConfigIn
 from ..schemas.facts import IncidentFacts
 from ..services import clock_service, dashboard_service, draft_service, incident_service
 from ..services.config_service import update_customer_config
+from ..services.user_service import end_sessions
 from .deps import get_customer_config
 
 router = APIRouter(tags=["dashboard"])
@@ -131,12 +132,18 @@ def login_submit(
     if user is None:
         return _redirect("/login", err="Incorrect email or password")
     response = _redirect("/dashboard")
-    set_session_cookie(response, create_access_token(subject=user.id, extra_claims={"role": user.role.value}))
+    set_session_cookie(response, issue_token(user))
     return response
 
 
 @router.post("/logout")
-def logout_submit():
+def logout_submit(request: Request, db: Session = Depends(get_db)):
+    # Ends every session of this user, not just this browser's cookie: a
+    # copied token must not outlive the logout.
+    user = resolve_user(db, request.cookies.get(SESSION_COOKIE))
+    if user is not None:
+        end_sessions(db, user)
+        db.commit()
     response = _redirect("/login")
     response.delete_cookie(SESSION_COOKIE)
     return response

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ target.full_name }}{% endblock %}
+{% block content %}
+<p class="muted"><a href="/users">&larr; All users</a></p>
+<div class="page-head">
+  <div>
+    <h1>{{ target.full_name }}</h1>
+    <p class="muted">{{ target.email }} &middot; {{ 'active' if target.is_active else 'deactivated' }} &middot; added {{ target.created_at|localtime(tz) }}</p>
+  </div>
+</div>
+
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+
+<form method="post" action="/users/{{ target.id }}" class="card settings-form" novalidate>
+  <h2>Name and role</h2>
+  <div class="grid">
+    <div class="field">
+      <label for="full_name">Name</label>
+      <input type="text" id="full_name" name="full_name" value="{{ target.full_name }}" maxlength="200" required>
+    </div>
+    <div class="field">
+      <label for="role">Role</label>
+      <select id="role" name="role" aria-describedby="role-help">
+        {% for value, label, hint in roles %}
+          <option value="{{ value.value }}"{{ ' selected' if target.role == value }}>{{ label }}: {{ hint }}</option>
+        {% endfor %}
+      </select>
+      <p class="field-msg" id="role-help">Changing the role signs them out, so the new permissions apply at once.</p>
+    </div>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+</form>
+
+<form method="post" action="/users/{{ target.id }}/password" class="card settings-form" novalidate>
+  <h2>Reset password</h2>
+  <p class="muted">Sets a new password and signs them out everywhere. Pass it on securely; they can change it under Account.</p>
+  <div class="field">
+    <label for="new_password">New password</label>
+    <input type="password" id="new_password" name="new_password" minlength="{{ min_password }}" required autocomplete="new-password" aria-describedby="new-password-help">
+    <p class="field-msg" id="new-password-help">At least {{ min_password }} characters.</p>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">Reset password</button></div>
+</form>
+
+<form method="post" action="/users/{{ target.id }}/active" class="card">
+  {% if target.is_active %}
+    <h2>Deactivate</h2>
+    <p class="muted">They can no longer sign in and all their sessions end. Their name stays on everything they did, and you can reactivate them later.</p>
+    <input type="hidden" name="active" value="false">
+    <button class="btn danger" type="submit"{% if target.id == user.id %} disabled aria-describedby="self-note"{% endif %}>Deactivate {{ target.full_name }}</button>
+    {% if target.id == user.id %}<p class="field-msg" id="self-note">You can't deactivate your own account.</p>{% endif %}
+  {% else %}
+    <h2>Reactivate</h2>
+    <p class="muted">They can sign in again with their existing password.</p>
+    <input type="hidden" name="active" value="true">
+    <button class="btn" type="submit">Reactivate {{ target.full_name }}</button>
+  {% endif %}
+</form>
+{% endblock %}

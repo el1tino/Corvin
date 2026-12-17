@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import enum
 
-from sqlalchemy import Boolean, Enum, String
+from sqlalchemy import Boolean, Enum, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -23,6 +23,10 @@ class User(Base, UUIDPk, Timestamped):
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=20), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Every token carries the version it was issued with. Bumping it (logout,
+    # password change, role change, deactivation) ends all of the user's
+    # sessions at once, without a token blocklist.
+    session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
     def display_label(self) -> str:
         return f"{self.full_name} ({self.role.value})"
