@@ -47,10 +47,7 @@ a { color: var(--accent); }
   display: inline-flex; align-items: center; gap: 9px;
   color: white; font-weight: 700; font-size: 1.2rem; text-decoration: none;
 }
-.brand-mark {
-  width: 14px; height: 14px; border-radius: 3px; transform: rotate(45deg);
-  background: linear-gradient(135deg, #60a5fa, #1d4ed8);
-}
+.brand img { display: block; height: 16px; width: auto; }
 .entity {
   color: #cbd5e1; font-size: 0.85rem; padding-left: 16px; border-left: 1px solid #334155;
 }
@@ -241,7 +238,9 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 0.8
 
 .footer { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 24px; }
 
-.login-card { max-width: 380px; margin: 60px auto; }
+.login-brand { text-align: center; margin: 48px auto 0; }
+.login-brand img { width: 180px; height: auto; }
+.login-card { max-width: 380px; margin: 24px auto 60px; }
 
 /* --- users ----------------------------------------------------------------------- */
 

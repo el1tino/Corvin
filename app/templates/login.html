@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Log in{% endblock %}
 {% block content %}
+<div class="login-brand">
+  <img src="/static/brand/corvin-logo.png" alt="Corvin" width="180" height="196">
+</div>
 <div class="card login-card">
   <h2>Log in</h2>
   <form method="post" action="/login">

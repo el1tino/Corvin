@@ -321,3 +321,11 @@ def test_drafting_sends_data_off_region_only_when_both_keys_agree(app_client, mo
         db.close()
     assert "no admin has confirmed non-EU drafting" in notes[0]
     assert notes[1].startswith("Prose polished by claude-opus-5-5")
+
+
+def test_brand_assets_are_served_and_used(app_client):
+    page = app_client.get("/login").text
+    for asset in ("corvin-wordmark-white.png", "corvin-logo.png", "favicon.png"):
+        assert f"/static/brand/{asset}" in page
+        resp = app_client.get(f"/static/brand/{asset}")
+        assert resp.status_code == 200 and resp.content[:8] == b"\x89PNG\r\n\x1a\n"
