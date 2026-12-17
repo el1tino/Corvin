@@ -174,3 +174,17 @@ def test_missing_incident_and_draft_redirect_with_error(app_client):
         "/incidents/x/drafts", data={"framework": "dora", "stage": "dora_initial"}, follow_redirects=False
     )
     assert "err=" in resp.headers["location"]
+
+
+def test_deadline_tables_scroll_inside_the_card_on_small_screens(app_client):
+    # Four columns plus the weekend-rule notes are wider than a phone; the
+    # tables scroll inside their card instead of widening the whole page.
+    from conftest import classify_and_confirm, post_webhook
+
+    incident = post_webhook(app_client)
+    classify_and_confirm(app_client, incident["id"], bearer(app_client, "compliance"))
+    login(app_client)
+    html = app_client.get(f"/incidents/{incident['id']}").text
+    clock_tables = re.findall(r"<table>\s*<thead><tr><th>Milestone</th>", html)
+    wrapped = re.findall(r'<div class="table-wrap">\s*<table>\s*<thead><tr><th>Milestone</th>', html)
+    assert clock_tables and len(wrapped) == len(clock_tables)

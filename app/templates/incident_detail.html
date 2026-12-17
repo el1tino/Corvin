@@ -123,6 +123,7 @@
     <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}
     {% if clock.classified_after_24h is defined and clock.classified_after_24h %}
     <span class="badge badge-needs_human_input">Classified after 24h: initial due 4h from classification</span>{% endif %}</h4>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Milestone</th><th>Due ({{ tz }})</th><th>Remaining</th><th>Basis</th></tr></thead>
     <tbody>
@@ -141,6 +142,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% if clock.data_subject_notification_required is defined and clock.data_subject_notification_required %}
   <p class="flash flash-error" style="margin-top:8px">Assessed as high risk to individuals: data subjects must be informed
     without undue delay (Art. 34). No fixed statutory deadline; treat as an open action.</p>
