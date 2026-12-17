@@ -212,10 +212,16 @@ Everything else is a thin layer around them.
     (standard library only) checks it on its own. Events written before this
     format (hash format 1) keep their hashes and still verify.
   - *Signed checkpoints.* With `AUDIT_SIGNING_KEY` set, a checkpoint signs the
-    current end of the chain with Ed25519. Kept outside the database (the
-    Audit page's download, or `python -m scripts.audit_checkpoint --out FILE`
-    from cron), it shows when the newest events were deleted or history was
-    rewritten, which a shorter but intact chain would hide.
+    current end of the chain with Ed25519. Kept outside the database, it
+    shows when the newest events were deleted or history was rewritten,
+    which a shorter but intact chain would hide. Set `AUDIT_CHECKPOINT_FILE`
+    (a file on a volume the database host cannot write) and/or
+    `AUDIT_CHECKPOINT_WEBHOOK_URL`, and the app signs one every 15 minutes
+    and stores it there itself, skipping passes while nothing has happened
+    and logging an error when the trail does not verify or a copy cannot be
+    stored ([`app/services/checkpoint_job.py`](app/services/checkpoint_job.py)).
+    The Audit page's download and `python -m scripts.audit_checkpoint --out FILE`
+    (for cron) still work.
   - *The database.* On Postgres, triggers raise an error on `UPDATE`,
     `DELETE` and `TRUNCATE` of the audit table (migration 0010). The rules
     used before ignored the first two silently and never saw `TRUNCATE`,
@@ -369,6 +375,8 @@ health check.
 | `REMINDER_SIGNOFF_LEAD_MINUTES` | While a classification is not confirmed: how long before the 24-hour mark after awareness to send "classification not confirmed" (sent again when it passes) | `240` |
 | `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
 | `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
+| `AUDIT_CHECKPOINT_FILE`, `AUDIT_CHECKPOINT_WEBHOOK_URL` | Where scheduled checkpoints go: a file appended one JSON line per checkpoint (the format `verify_audit_export.py --checkpoints` reads), and/or a URL each one is POSTed to as JSON (a secret if it carries a token). Either turns the schedule on and needs `AUDIT_SIGNING_KEY`; a file that cannot be opened stops startup | unset (no schedule) |
+| `AUDIT_CHECKPOINT_INTERVAL_SECONDS` | How often the app signs a checkpoint (`0`: no in-app loop, run `python -m scripts.audit_checkpoint` from cron) | `900` |
 | `FORWARDED_ALLOW_IPS` | Read by uvicorn: behind a reverse proxy, set it to the proxy's address so the per-IP limit sees real client IPs | `127.0.0.1` |
 
 ## Development
