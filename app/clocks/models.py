@@ -31,6 +31,9 @@ class FrameworkClock:
 @dataclass
 class DoraClock(FrameworkClock):
     capped_by_24h_rule: bool = False
+    # Classified as major more than 24h after awareness: the initial
+    # notification is due 4h after classification (2025/301 Article 5(2)).
+    classified_after_24h: bool = False
 
 
 @dataclass

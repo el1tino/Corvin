@@ -1,10 +1,14 @@
-"""DORA (Regulation 2022/2554) notification clocks.
+"""DORA (Regulation 2022/2554) notification clocks, with the time limits of
+Commission Delegated Regulation (EU) 2025/301, Article 5.
 
-- Initial notification: within 4 hours of classifying the incident as
-  major, and no later than 24 hours from becoming aware of it. The 24-hour
-  mark is a hard cap, not a target: if classification happens more than
-  20 hours after awareness, the 4-hour allowance would blow through the
-  cap, so the cap wins.
+- Initial notification (Article 5(1)(a)): within 4 hours of classifying
+  the incident as major, and no later than 24 hours from becoming aware of
+  it. If classification happens more than 20 hours after awareness, the
+  4-hour allowance would pass the 24-hour mark, so the cap wins.
+- Late classification (Article 5(2)): if the incident was not classified
+  as major within 24 hours of awareness and is classified later, the
+  initial notification is due 4 hours after that classification. The cap
+  no longer applies, so the deadline is never one that has already passed.
 - Intermediate report: within 72 hours of the *initial notification*
   (i.e. of it actually being sent), not of awareness.
 - Final report: within one month of the *intermediate report* being sent.
@@ -29,20 +33,25 @@ def compute_dora_clock(
 
     nominal_initial = add_hours(classification_at, 4)
     hard_cap = add_hours(awareness_at, 24)
-    capped = hard_cap < nominal_initial
-    initial_due = min(nominal_initial, hard_cap)
-
-    deadlines = [
-        Deadline(
-            label="Initial notification",
-            due_at=initial_due,
-            basis=(
-                "24h-from-awareness cap (classification was too close to, or past, the cap)"
-                if capped
-                else "4 hours from classification as major"
-            ),
+    classified_after_24h = classification_at > hard_cap
+    if classified_after_24h:
+        capped = False
+        initial_due = nominal_initial
+        initial_basis = (
+            "4 hours from classification as major; classified more than 24 hours after awareness "
+            "(Delegated Regulation 2025/301, Article 5(2))"
         )
-    ]
+    else:
+        capped = hard_cap < nominal_initial
+        initial_due = min(nominal_initial, hard_cap)
+        initial_basis = (
+            "24 hours from awareness, the cap in Delegated Regulation 2025/301, Article 5(1)(a) "
+            "(classification came less than 4 hours before it)"
+            if capped
+            else "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))"
+        )
+
+    deadlines = [Deadline(label="Initial notification", due_at=initial_due, basis=initial_basis)]
 
     if initial_notification_sent_at is not None:
         intermediate_basis_at = ensure_utc(initial_notification_sent_at)
@@ -80,4 +89,9 @@ def compute_dora_clock(
         )
     )
 
-    return DoraClock(framework="dora", deadlines=deadlines, capped_by_24h_rule=capped)
+    return DoraClock(
+        framework="dora",
+        deadlines=deadlines,
+        capped_by_24h_rule=capped,
+        classified_after_24h=classified_after_24h,
+    )

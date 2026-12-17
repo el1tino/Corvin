@@ -104,3 +104,27 @@ def test_close_incident_is_audited_and_idempotent(db_session):
     ]
     assert len(closes) == 1
     assert "resolved" in closes[0].summary
+
+
+def test_classifying_more_than_24h_after_awareness_gives_four_hours_not_a_passed_deadline(db_session):
+    """2025/301 Article 5(2), end to end: aware two days ago, classified as
+    major now, so the initial notification is due 4 hours from now."""
+    user = User(email="c@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE)
+    db_session.add_all([user, CustomerConfig(id=SINGLETON_ID, entity_name="Acme")])
+    db_session.commit()
+    incident = incident_service.create_incident(
+        db_session,
+        title="Found late",
+        source=IncidentSource.MANUAL,
+        facts=DORA_FACTS,
+        awareness_at=datetime.now(UTC) - timedelta(days=2),
+        created_by=user,
+    )
+    run = incident_service.run_classification(db_session, incident, user)
+    incident_service.confirm_classification(db_session, incident, run.id, user)
+
+    clock = clock_service.compute_incident_clocks(incident, run)["dora"]
+    initial = next(d for d in clock.deadlines if d.label == "Initial notification")
+    assert initial.due_at == incident.classification_confirmed_at + timedelta(hours=4)
+    assert initial.due_at > datetime.now(UTC)
+    assert clock.classified_after_24h

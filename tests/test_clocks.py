@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
 from dateutil.relativedelta import relativedelta
 
 from app.clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
@@ -89,17 +90,57 @@ def test_backdated_awareness_shifts_every_clock_that_depends_on_it():
     classification = datetime(2026, 6, 10, 9, 30, tzinfo=UTC)
     original_clock = compute_dora_clock(original_awareness, classification)
 
-    # The analyst later discovers awareness actually happened two days
-    # earlier and corrects the record.
-    corrected_awareness = original_awareness - timedelta(days=2)
+    # The analyst later finds awareness actually happened 22 hours earlier
+    # and corrects the record. Classification is still within 24 hours of
+    # awareness, so the 24-hour cap now governs and the deadline moves
+    # earlier.
+    corrected_awareness = original_awareness - timedelta(hours=22)
     corrected_clock = compute_dora_clock(corrected_awareness, classification)
 
     original_cap = dl(original_clock, "Initial notification")
     corrected_cap = dl(corrected_clock, "Initial notification")
-    # Classification stayed fixed, but the 24h cap is now anchored two days
-    # earlier, so it now governs (deadline moved earlier, and is now in the past).
     assert corrected_cap.due_at < original_cap.due_at
     assert corrected_cap.due_at == corrected_awareness + timedelta(hours=24)
+
+
+def test_dora_classified_more_than_24h_after_awareness_gets_four_hours():
+    """Delegated Regulation 2025/301 Article 5(2): an incident first
+    classified as major more than 24 hours after awareness is notified
+    within four hours of that classification. The 24-hour cap no longer
+    applies, so the deadline is never one that has already passed."""
+    awareness = datetime(2026, 1, 10, 8, 0, tzinfo=UTC)
+    classification = awareness + timedelta(hours=30)
+    clock = compute_dora_clock(awareness, classification)
+    initial = dl(clock, "Initial notification")
+    assert initial.due_at == classification + timedelta(hours=4)
+    assert initial.due_at > classification
+    assert clock.classified_after_24h and not clock.capped_by_24h_rule
+    assert "Article 5(2)" in initial.basis
+
+
+def test_backdating_awareness_past_24h_does_not_create_a_passed_initial_deadline():
+    awareness = datetime(2026, 6, 10, 9, 0, tzinfo=UTC)
+    classification = datetime(2026, 6, 10, 9, 30, tzinfo=UTC)
+    corrected = compute_dora_clock(awareness - timedelta(days=2), classification)
+    assert dl(corrected, "Initial notification").due_at == classification + timedelta(hours=4)
+
+
+@pytest.mark.parametrize(
+    ("hours_after_awareness", "expected_due_after_awareness", "late"),
+    [
+        (timedelta(hours=1), timedelta(hours=5), False),  # 4h from classification
+        (timedelta(hours=21), timedelta(hours=24), False),  # the 24h cap wins
+        (timedelta(hours=24), timedelta(hours=24), False),  # classified at the 24h mark: still within it
+        (timedelta(hours=24, minutes=1), timedelta(hours=28, minutes=1), True),  # Article 5(2)
+    ],
+)
+def test_dora_initial_deadline_around_the_24_hour_mark(
+    hours_after_awareness, expected_due_after_awareness, late
+):
+    awareness = datetime(2026, 1, 10, 8, 0, tzinfo=UTC)
+    clock = compute_dora_clock(awareness, awareness + hours_after_awareness)
+    assert dl(clock, "Initial notification").due_at == awareness + expected_due_after_awareness
+    assert clock.classified_after_24h is late
 
 
 def test_backdated_awareness_can_produce_an_already_overdue_deadline():

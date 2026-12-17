@@ -58,9 +58,14 @@ def _incident(db, user, title="Outage", facts=None, aware_hours_ago=None):
     )
 
 
-def _confirm(db, incident, user):
+def _confirm(db, incident, user, classified_hours_ago=None):
     run = incident_service.run_classification(db, incident, user)
     incident_service.confirm_classification(db, incident, run.id, user)
+    if classified_hours_ago is not None:
+        # Backdate the sign-off, as if it happened earlier and nobody
+        # notified the authority since.
+        incident.classification_confirmed_at = datetime.now(UTC) - timedelta(hours=classified_hours_ago)
+        db.commit()
     return run
 
 
@@ -95,7 +100,7 @@ def test_relative_due(delta, text):
 
 def test_next_action_follows_the_workflow_to_the_end(world):
     db, user, config = world
-    incident = _incident(db, user, facts=DORA_ONLY, aware_hours_ago=48)
+    incident = _incident(db, user, facts=DORA_ONLY, aware_hours_ago=30)
     assert _row(incident, db).next_action.label == "Run classification"
 
     run = incident_service.run_classification(db, incident, user)
@@ -104,9 +109,10 @@ def test_next_action_follows_the_workflow_to_the_end(world):
     incident_service.update_facts(db, incident, facts={**DORA_ONLY, "downtime_minutes": 400}, actor=user)
     assert _row(incident, db).next_action.label == "Facts changed: re-run classification"
 
-    run = _confirm(db, incident, user)
+    run = _confirm(db, incident, user, classified_hours_ago=20)
     row = _row(incident, db)
-    # Aware 48h ago, so DORA's 24h cap has passed: the next step is urgent.
+    # Aware 30h ago and classified within 24h of that, so the 24h cap
+    # governs and has passed: the next step is urgent.
     assert row.next_action.label == "Draft DORA initial notification"
     assert row.next_action.tone == "urgent" and row.is_overdue
 
@@ -166,8 +172,8 @@ def test_submitted_milestone_is_never_reported_as_due_again(world):
 def test_urgency_order_summary_and_views(world):
     db, user, _ = world
     unclassified = _incident(db, user, title="unclassified")
-    overdue = _incident(db, user, title="overdue", facts=DORA_ONLY, aware_hours_ago=48)
-    _confirm(db, overdue, user)
+    overdue = _incident(db, user, title="overdue", facts=DORA_ONLY, aware_hours_ago=30)
+    _confirm(db, overdue, user, classified_hours_ago=20)
     soon = _incident(db, user, title="soon", facts=DORA_ONLY, aware_hours_ago=1)
     _confirm(db, soon, user)
     awaiting = _incident(db, user, title="awaiting", facts=DORA_ONLY, aware_hours_ago=1)

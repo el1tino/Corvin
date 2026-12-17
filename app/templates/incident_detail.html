@@ -116,7 +116,9 @@
   <h3>Deadline clocks</h3>
   {% for fw, clock in clocks.items() %}
   <h4>{{ fw.upper() }}{% if clock.capped_by_24h_rule is defined and clock.capped_by_24h_rule %}
-    <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}</h4>
+    <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}
+    {% if clock.classified_after_24h is defined and clock.classified_after_24h %}
+    <span class="badge badge-needs_human_input">Classified after 24h: initial due 4h from classification</span>{% endif %}</h4>
   <table>
     <thead><tr><th>Milestone</th><th>Due ({{ tz }})</th><th>Remaining</th><th>Basis</th></tr></thead>
     <tbody>

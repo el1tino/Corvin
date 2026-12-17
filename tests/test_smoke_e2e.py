@@ -55,7 +55,11 @@ def test_full_demo_walkthrough(app_client):
     assert len(clocks["gdpr"]["deadlines"]) == 1
     assert clocks["gdpr"]["data_subject_notification_required"] is True
     assert "nis2" not in clocks
-    assert data["clocks"]["nearest_deadline"]["label"] == "Initial notification"
+    # Aware in March, classified now: DORA's initial notification is due 4h
+    # after classification (2025/301 Art. 5(2)), while GDPR's 72 hours from
+    # awareness have long passed and come first.
+    assert clocks["dora"]["classified_after_24h"] is True
+    assert data["clocks"]["nearest_deadline"]["framework"] == "gdpr"
 
     # 6. Drafts for the two reportable frameworks; refused for the third.
     dora_draft = app_client.post(

@@ -22,6 +22,7 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
         }
         if isinstance(clock, DoraClock):
             entry["capped_by_24h_rule"] = clock.capped_by_24h_rule
+            entry["classified_after_24h"] = clock.classified_after_24h
         if isinstance(clock, GdprClock):
             entry["data_subject_notification_required"] = clock.data_subject_notification_required
         frameworks[framework] = entry
