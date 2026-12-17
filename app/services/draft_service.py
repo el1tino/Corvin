@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
+from ..clocks.utils import ensure_utc
 from ..config import get_settings
 from ..drafting import generate_draft
 from ..drafting.export import export_to_docx, export_to_pdf
@@ -79,8 +80,10 @@ def _build_context(
     if clock:
         deadline = next((d for d in clock.deadlines if d.label == STAGE_DEADLINE_LABEL[stage]), None)
 
-    def iso(dt: datetime | None) -> str | None:
-        return dt.isoformat() if dt else None
+    def utc_text(dt: datetime | None) -> str | None:
+        # The templates label these fields "(UTC)", so the value is plain
+        # UTC to the second: no "T", offset or microseconds for a reader.
+        return ensure_utc(dt).strftime("%Y-%m-%d %H:%M:%S") if dt else None
 
     confirmed_by = confirmed_run.confirmed_by.display_label() if confirmed_run.confirmed_by else None
     return {
@@ -97,12 +100,12 @@ def _build_context(
             "gdpr_supervisory_authority_contact": customer.gdpr_supervisory_authority_contact,
         },
         "timestamps": {
-            "detected_at": iso(incident.detected_at),
-            "awareness_at": iso(incident.awareness_at),
-            "classification_confirmed_at": iso(incident.classification_confirmed_at),
+            "detected_at": utc_text(incident.detected_at),
+            "awareness_at": utc_text(incident.awareness_at),
+            "classification_confirmed_at": utc_text(incident.classification_confirmed_at),
         },
         "classification": confirmed_run.results.get(framework, {}),
-        "deadline_due_at": deadline.due_at.isoformat() if deadline else None,
+        "deadline_due_at": utc_text(deadline.due_at) if deadline else None,
         "deadline_basis": deadline.basis if deadline else None,
         "data_subject_notification_required": bool(
             incident.facts.get("breach_likely_high_risk_to_individuals")
