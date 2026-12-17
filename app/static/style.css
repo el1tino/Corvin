@@ -354,3 +354,4 @@ select { background: white; }
 .fact-group legend { font-weight: 600; padding: 0 6px; }
 .fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 16px; align-items: end; }
 .fact label { font-size: 0.85rem; }
+.draft-text { white-space: pre-wrap; word-break: break-word; background: white; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; font-size: 0.85rem; max-height: 420px; overflow: auto; }

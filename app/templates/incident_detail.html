@@ -169,6 +169,16 @@
       {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
       {% if draft.submitted_at %} &middot; <strong>submitted {{ draft.submitted_at|localtime(tz) }}</strong>{% endif %}
     </p>
+    {% if draft.submitted_at %}
+    <details>
+      <summary style="cursor:pointer">View content (as submitted, read only)</summary>
+      <pre class="draft-text">{{ draft.content }}</pre>
+    </details>
+    <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/correction">
+      <p class="muted">Submitted drafts are locked. A correction starts a new version from this text.</p>
+      <button class="btn secondary" type="submit">Start a correction (new version)</button>
+    </form>
+    {% else %}
     <details>
       <summary style="cursor:pointer">View / edit content</summary>
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/edit">
@@ -176,6 +186,7 @@
         <button class="btn secondary" type="submit">Save edits</button>
       </form>
     </details>
+    {% endif %}
     <div class="btn-row">
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/export">
         <input type="hidden" name="fmt" value="pdf">

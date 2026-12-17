@@ -10,6 +10,7 @@ skipped by a route forgetting to check.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
@@ -33,6 +34,17 @@ MEDIA_TYPES = {
 class DraftNotAllowedError(Exception):
     """A draft action was requested before its precondition held: no
     confirmed classification, framework not reportable, unknown stage."""
+
+
+class DraftLockedError(DraftNotAllowedError):
+    """The draft is recorded as submitted, so its text is the record of what
+    the authority received. A correction is a new draft version."""
+
+
+def sha256_hex(data: str | bytes) -> str:
+    """Hash recorded in the audit trail so anyone can later check that a
+    stored or exported text is the one that was generated, edited or sent."""
+    return hashlib.sha256(data.encode("utf-8") if isinstance(data, str) else data).hexdigest()
 
 
 def export_filename(draft: Draft, fmt: str) -> str:
@@ -153,6 +165,7 @@ def generate_incident_draft(
             "model_used": result.model_used,
             "llm_note": result.llm_note,
             "placeholder_count": len(result.placeholders),
+            "content_sha256": sha256_hex(draft.content),
         },
         incident_id=incident.id,
         actor_id=actor.id,
@@ -164,11 +177,17 @@ def generate_incident_draft(
 
 
 def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft:
+    if draft.status is DraftStatus.SUBMITTED or draft.submitted_at is not None:
+        raise DraftLockedError(
+            "This draft is recorded as submitted and can no longer be edited. "
+            "Start a correction to work on a new version."
+        )
     before = len(draft.placeholders)
+    previous_hash = sha256_hex(draft.content)
     draft.content = content
     draft.placeholders = extract_placeholders(content)
-    if draft.status is DraftStatus.GENERATED:
-        draft.status = DraftStatus.EDITED
+    # Any change after export means the exported file no longer matches.
+    draft.status = DraftStatus.EDITED
     db.flush()
 
     append_event(
@@ -179,6 +198,8 @@ def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft
             "draft_id": draft.id,
             "placeholder_count_before": before,
             "placeholder_count_after": len(draft.placeholders),
+            "previous_content_sha256": previous_hash,
+            "content_sha256": sha256_hex(draft.content),
         },
         incident_id=draft.incident_id,
         actor_id=actor.id,
@@ -187,6 +208,49 @@ def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft
     db.commit()
     db.refresh(draft)
     return draft
+
+
+def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
+    """Copy a submitted draft into a new version of the same stage, ready to
+    edit. The submitted version stays exactly as it was sent."""
+    if draft.submitted_at is None:
+        raise DraftNotAllowedError("Only a submitted draft needs a correction; edit this one directly")
+    correction = Draft(
+        incident_id=draft.incident_id,
+        framework=draft.framework,
+        stage=draft.stage,
+        version=_next_version(draft.incident, draft.stage.value),
+        content=draft.content,
+        placeholders=extract_placeholders(draft.content),
+        prompt=draft.prompt,
+        model_used=f"correction of v{draft.version}",
+        status=DraftStatus.EDITED,
+        created_by_id=actor.id,
+    )
+    db.add(correction)
+    db.flush()
+
+    append_event(
+        db,
+        event_type="draft.correction_started",
+        summary=(
+            f"{actor.display_label()} started a correction of {draft.stage.value} "
+            f"v{draft.version} as v{correction.version}"
+        ),
+        payload={
+            "draft_id": correction.id,
+            "source_draft_id": draft.id,
+            "stage": draft.stage.value,
+            "version": correction.version,
+            "content_sha256": sha256_hex(correction.content),
+        },
+        incident_id=draft.incident_id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    db.commit()
+    db.refresh(correction)
+    return correction
 
 
 def export_draft(
@@ -219,7 +283,14 @@ def export_draft(
         db,
         event_type="draft.exported",
         summary=f"{actor.display_label()} exported {draft.stage.value} v{draft.version} as {fmt.upper()}",
-        payload={"draft_id": draft.id, "format": fmt, "version": draft.version},
+        payload={
+            "draft_id": draft.id,
+            "format": fmt,
+            "version": draft.version,
+            "content_sha256": sha256_hex(draft.content),
+            "file_sha256": sha256_hex(data),
+            "filename": export_filename(draft, fmt),
+        },
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
@@ -252,7 +323,11 @@ def mark_draft_submitted(
         db,
         event_type="draft.submitted",
         summary=f"{actor.display_label()} recorded {draft.stage.value} v{draft.version} as submitted",
-        payload={"draft_id": draft.id, "submitted_at": draft.submitted_at.isoformat()},
+        payload={
+            "draft_id": draft.id,
+            "submitted_at": draft.submitted_at.isoformat(),
+            "content_sha256": sha256_hex(draft.content),
+        },
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),

@@ -54,7 +54,25 @@ def edit_draft_endpoint(
     db: Session = Depends(get_db),
     user: User = Depends(require_compliance),
 ) -> dict:
-    return serialize_draft(draft_service.edit_draft(db, draft, content=payload.content, actor=user))
+    try:
+        draft = draft_service.edit_draft(db, draft, content=payload.content, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return serialize_draft(draft)
+
+
+@router.post("/{draft_id}/correction", status_code=status.HTTP_201_CREATED)
+def start_correction_endpoint(
+    draft: Draft = Depends(get_draft_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_compliance),
+) -> dict:
+    """Start a correction of a submitted draft as a new version."""
+    try:
+        correction = draft_service.start_correction(db, draft, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return serialize_draft(correction)
 
 
 @router.post("/{draft_id}/submitted")

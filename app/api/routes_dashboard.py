@@ -491,8 +491,31 @@ def incident_edit_draft_submit(
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
         return draft
-    draft_service.edit_draft(db, draft, content=content, actor=user)
+    try:
+        draft_service.edit_draft(db, draft, content=content, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
     return _redirect(f"/incidents/{incident_id}", msg="Draft updated")
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/correction")
+def incident_start_correction_submit(
+    incident_id: str,
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_dashboard_user),
+):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    try:
+        correction = draft_service.start_correction(db, draft, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident_id}",
+        msg=f"Correction started as {correction.stage.value} v{correction.version}",
+    )
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
