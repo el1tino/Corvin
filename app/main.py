@@ -35,8 +35,28 @@ from .services import reminder_service
 logger = logging.getLogger("corvin")
 
 
+def _configure_logging() -> None:
+    """Print Corvin's own INFO records when nothing else is set up to.
+
+    uvicorn configures only its own loggers, so the root logger's WARNING
+    default dropped every INFO record, including the line logged for each
+    external LLM call (provider, endpoint, model, content hashes). Logging
+    a deployment sets up itself, a root handler or handlers on "corvin", is
+    left as it is.
+    """
+    corvin = logging.getLogger("corvin")
+    if corvin.handlers or logging.getLogger().handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+    corvin.addHandler(handler)
+    if corvin.level == logging.NOTSET:
+        corvin.setLevel(logging.INFO)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    _configure_logging()
     settings = get_settings()
     weak = settings.weak_secrets()
     if weak and settings.is_production:

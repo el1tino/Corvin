@@ -6,6 +6,10 @@ logged with provider, model and a content hash, never the content."""
 import hashlib
 import json
 import logging
+import os
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import anthropic
@@ -158,6 +162,48 @@ def test_a_failed_call_is_logged_and_carried_on_the_error(caplog):
     assert call["served_by"] is None and call["response_sha256"] is None
     assert call["request_sha256"] == _expected_request_hash("RULES", "Outage at Example Bank")
     assert "outcome=failed" in caplog.text and "Example Bank" not in caplog.text
+
+
+# Run the way the Docker image runs it: uvicorn sets up only its own loggers.
+_SERVER_LOGGING = """
+import asyncio, logging
+import uvicorn
+from app.main import app, lifespan
+
+uvicorn.Config("app.main:app")  # applies uvicorn's logging config, as `uvicorn app.main:app` does
+
+async def main():
+    async with lifespan(app):
+        logging.getLogger("corvin.drafting.llm").info("External LLM call: provider=anthropic outcome=completed")
+
+asyncio.run(main())
+"""
+
+
+def test_the_call_line_reaches_the_server_output_under_plain_uvicorn():
+    # caplog catches the record whatever the handlers are, so the tests above
+    # passed while a running server printed nothing at INFO.
+    root = Path(__file__).resolve().parent.parent
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ANTHROPIC")}
+    done = subprocess.run(
+        [sys.executable, "-c", _SERVER_LOGGING], cwd=root, env=env, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    assert "INFO:     corvin.drafting.llm: External LLM call: provider=anthropic" in done.stderr
+
+
+def test_logging_a_deployment_sets_up_itself_is_left_alone():
+    from app.main import _configure_logging
+
+    corvin, root_logger = logging.getLogger("corvin"), logging.getLogger()
+    own = logging.NullHandler()
+    root_logger.addHandler(own)
+    try:
+        before = (list(corvin.handlers), corvin.level)
+        _configure_logging()
+        assert (list(corvin.handlers), corvin.level) == before
+    finally:
+        root_logger.removeHandler(own)
 
 
 def test_vertex_requests_leave_out_what_vertex_does_not_support():
