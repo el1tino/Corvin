@@ -48,7 +48,10 @@ the tool drafts and exports, and a person submits.
    as DOCX/PDF. Recording a submission anchors the follow-up clocks.
 6. **Audit trail.** Every write, run, sign-off, draft, export and submission is
    an append-only, hash-chained event, verifiable offline and enforced
-   immutable at the database level.
+   immutable at the database level. An Audit page shows the whole trail,
+   account and settings changes included, with search and filters; one click
+   recomputes every hash and records who checked and what they found, and the
+   full chain downloads as one JSON file an auditor can re-verify.
 7. **A dashboard that answers "what needs me?"** Summary tiles count what's
    overdue, due within 24 hours, awaiting sign-off and not yet classified, and
    each one filters the list. Incidents are ordered by urgency, each shows the
@@ -72,7 +75,8 @@ the tool drafts and exports, and a person submits.
    chat or mail provider may sit outside the EU.
 10. **Accounts managed in the app.** Admins add people, change roles, reset
     passwords and deactivate accounts from a Users page, every change audited
-    (never the password itself). Everyone can change their own password. The
+    (never the password itself). A password an admin sets is one-time: its
+    owner must choose their own before anything else opens. The
     last active admin can't be demoted or deactivated, so an organisation can't
     lock itself out, and a production deployment gets its first admin from
     `scripts/create_admin.py`.
@@ -84,6 +88,9 @@ the tool drafts and exports, and a person submits.
 <p align="center">
   <img src="docs/screenshots/settings.png" width="62%" alt="Admin settings page">
   <img src="docs/screenshots/dashboard-phone.png" width="22%" alt="Dashboard on a phone">
+</p>
+<p align="center">
+  <img src="docs/screenshots/audit-trail.png" width="85%" alt="Audit trail page after verifying the chain">
 </p>
 
 ## Architecture
@@ -113,7 +120,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  216 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  233 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -151,7 +158,8 @@ Everything else is a thin layer around them.
 - **Tamper evidence in two layers.** Each audit event hashes the previous one
   (`SHA-256` over a canonical JSON body), and the Postgres migration adds
   `DO INSTEAD NOTHING` rules on `UPDATE`/`DELETE` for the table. The per-incident
-  export ships the human timeline *and* the machine-verifiable chain.
+  export ships the human timeline *and* the machine-verifiable chain, and the
+  full export carries every field needed to recompute each hash offline.
 - **Sign-in resists password guessing.** After 5 failed attempts an account is
   locked for 15 minutes, even for the right password; one IP is capped across
   all accounts too. Unknown email addresses lock the same way, so the response
@@ -183,7 +191,7 @@ Open <http://localhost:8000> and log in with one of the seeded demo accounts:
 | Email | Password | Role |
 |---|---|---|
 | `analyst@corvin.demo` | `CorvinDemo!2026` | analyst: confirms classifications |
-| `compliance@corvin.demo` | `CorvinDemo!2026` | compliance: drafts, exports, records submissions |
+| `compliance@corvin.demo` | `CorvinDemo!2026` | compliance: drafts, exports, records submissions, audit trail |
 | `admin@corvin.demo` | `CorvinDemo!2026` | admin: users and customer config (authorities, timezone) |
 
 With `APP_ENV=production` the app refuses to start on weak secrets: any placeholder the repository publishes (the built-in defaults and every value in `.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the 32 bytes RFC 7518 requires for HS256. Generate real ones with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`. The demo accounts are never created there either: the container skips the seed and the seed script itself refuses to run, since their password is public. Create the first admin instead, then add everyone else under **Users**:
@@ -243,7 +251,18 @@ Admins manage accounts with `GET`/`POST /api/users`, `PATCH /api/users/{id}`
 (any of `full_name`, `role`, `is_active`; all or nothing) and
 `POST /api/users/{id}/password`. Anyone can change their own password with
 `POST /auth/password`, which returns a fresh token, and `POST /auth/logout`
-ends every session of the caller.
+ends every session of the caller. While a password set by an admin is still
+in use, `/auth/token` says `"must_change_password": true` and every other call
+answers 403 until `POST /auth/password`.
+
+Compliance and admins read the whole trail with `GET /api/audit` (`kind`:
+`incidents`, `accounts`, `settings` or `verifications`; `q`, `limit`, `offset`;
+total in `X-Total-Count`), check it with `POST /api/audit/verify` (recorded as
+an event) and download it with `GET /api/audit/export`.
+
+`GET /healthz` answers 200 with the schema's migration revision when the
+database responds and 503 when it doesn't; the Docker image uses it as its
+health check.
 
 ## Configuration
 
@@ -290,11 +309,15 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_users.py` | Users pages and API for admins only; creating, editing, resetting and deactivating accounts; duplicates (any letter case) and weak passwords refused with the form kept but the password never echoed; the last active admin protected; a refused change saving nothing; every change audited without passwords and the chain still verifying; the `create_admin` command |
 | `test_sessions.py` | Logout through the API or the dashboard ends every token of that user, copied cookies included; a dead session can still log out; changing your password keeps you signed in and signs out everything else; role changes, resets and deactivation end the target's sessions, and reactivating doesn't revive old tokens |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
+| `test_audit_page.py` | The Audit page and API for compliance and admins only; account and settings events shown alongside incident ones; filters, literal search and paging; verification recorded with who and what they found, tampering reported as broken at the right event; the export re-verified offline from the file alone, and a one-character edit caught |
+| `test_temporary_passwords.py` | Admin-set passwords lock the API (403) and every page (to Account) until the owner picks a different one; resets make it temporary again, except an admin's own; the command-line admin unaffected |
+| `test_health.py` | `/healthz` reports the migration revision after `alembic upgrade`, and 503 with the reason logged, not returned, when the database is unreachable |
 | `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 
 CI runs lint, a `pip-audit` scan of every pinned dependency, the suite on SQLite
-with coverage, the suite again on Postgres 16, and a Docker image build that
-must run as a non-root user.
+with coverage (failing below 95%), the suite again on Postgres 16, and a Docker
+image build that must run as a non-root user. Dependabot proposes dependency,
+GitHub Actions and base-image updates weekly.
 
 Screenshots in `docs/screenshots/` are regenerated with
 `python -m scripts.capture_screenshots` (needs `playwright` and a Chromium).
