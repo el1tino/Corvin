@@ -48,16 +48,16 @@
   {% endif %}
 
   <details>
-    <summary style="cursor:pointer;margin-top:12px">Edit facts &amp; timestamps</summary>
+    <summary class="spaced">Edit facts &amp; timestamps</summary>
     <form method="post" action="/incidents/{{ incident.id }}/facts">
       <div class="grid">
         <div>
-          <label>Detected at (UTC)</label>
-          <input type="datetime-local" name="detected_at" value="{{ incident.detected_at.strftime('%Y-%m-%dT%H:%M') if incident.detected_at else '' }}">
+          <label for="edit-detected_at">Detected at (UTC)</label>
+          <input type="datetime-local" id="edit-detected_at" name="detected_at" value="{{ incident.detected_at.strftime('%Y-%m-%dT%H:%M') if incident.detected_at else '' }}">
         </div>
         <div>
-          <label>Awareness at (UTC)</label>
-          <input type="datetime-local" name="awareness_at" value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') if incident.awareness_at else '' }}">
+          <label for="edit-awareness_at">Awareness at (UTC)</label>
+          <input type="datetime-local" id="edit-awareness_at" name="awareness_at" value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') if incident.awareness_at else '' }}">
         </div>
       </div>
       {{ fact_inputs(incident.facts, prefix="edit-") }}
@@ -144,7 +144,7 @@
   </table>
   </div>
   {% if clock.data_subject_notification_required is defined and clock.data_subject_notification_required %}
-  <p class="flash flash-error" style="margin-top:8px">Assessed as high risk to individuals: data subjects must be informed
+  <p class="flash flash-warn" role="note" style="margin-top:8px">Assessed as high risk to individuals: data subjects must be informed
     without undue delay (Art. 34). No fixed statutory deadline; treat as an open action.</p>
   {% endif %}
   {% endfor %}
@@ -208,7 +208,7 @@
     {% endif %}
     {% if draft.submitted_at %}
     <details>
-      <summary style="cursor:pointer">View content (as submitted, read only)</summary>
+      <summary>View content (as submitted, read only)</summary>
       <pre class="draft-text">{{ draft.content }}</pre>
     </details>
     <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/correction">
@@ -217,9 +217,10 @@
     </form>
     {% else %}
     <details>
-      <summary style="cursor:pointer">View / edit content</summary>
+      <summary>View / edit content</summary>
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/edit">
-        <textarea name="content" rows="18">{{ draft.content }}</textarea>
+        <label class="visually-hidden" for="draft-content-{{ draft.id }}">Draft text</label>
+        <textarea id="draft-content-{{ draft.id }}" name="content" rows="18">{{ draft.content }}</textarea>
         <button class="btn secondary" type="submit">Save edits</button>
       </form>
     </details>

@@ -89,6 +89,8 @@ a { color: var(--accent); }
 .flash { background: #ecfdf5; border: 1px solid #10b981; color: #065f46; padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
 .flash-error { background: var(--danger-soft); border-color: #ef4444; color: #991b1b; }
 .flash-warn { background: var(--warn-soft); border-color: #f59e0b; color: #92400e; }
+summary { cursor: pointer; }
+summary.spaced { margin-top: 12px; }
 
 .card {
   background: var(--panel);
