@@ -30,6 +30,7 @@ from .auth.routes import router as auth_router
 from .config import get_settings
 from .database import get_db
 from .notifications import build_notifiers
+from .security_headers import apply_security_headers
 from .services import reminder_service
 
 logger = logging.getLogger("corvin")
@@ -122,6 +123,14 @@ async def _refuse_cross_site_requests(request: Request, call_next):
         )
         return cross_site_refusal()
     return await call_next(request)
+
+
+# Added after the cross-site check so it wraps it: a refusal gets the headers too.
+@app.middleware("http")
+async def _add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    apply_security_headers(response.headers, request.url.path, production=get_settings().is_production)
+    return response
 
 
 app.include_router(auth_router)

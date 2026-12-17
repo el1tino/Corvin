@@ -230,6 +230,14 @@ Everything else is a thin layer around them.
   another site is rejected before a handler runs, the login form included
   ([`app/auth/origin.py`](app/auth/origin.py)). Bearer-token API calls and the
   SIEM webhook are unaffected.
+- **Pages cannot be framed or injected into.** Every response carries a strict
+  Content-Security-Policy (scripts, styles, images and fonts from Corvin only;
+  no inline script or style attributes), `frame-ancestors 'none'` against
+  clickjacking, `nosniff`, a same-origin referrer policy, `no-store` outside
+  `/static`, and HSTS in production
+  ([`app/security_headers.py`](app/security_headers.py)). A test keeps inline
+  scripts and `style=""` out of the templates. The interactive API docs
+  (`/docs`, `/redoc`) load from a CDN, so they get a wider policy of their own.
 - **Signing out means everywhere.** Each token carries the user's session
   version; logging out, changing or resetting a password, a role change and a
   deactivation all bump it, so every earlier token stops working at once,

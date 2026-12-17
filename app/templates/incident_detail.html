@@ -4,9 +4,9 @@
 {% from "_fact_fields.html" import fact_inputs %}
 
 <div class="card">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
+  <div class="head-row">
     <div>
-      <h2 style="margin-top:0">{{ incident.title }}
+      <h2 class="mt-0">{{ incident.title }}
         <span class="badge badge-{{ incident.status.value }}">{{ incident.status.value.replace('_',' ') }}</span></h2>
       <p>{{ incident.description or "(no description)" }}</p>
       <p class="muted">
@@ -17,8 +17,8 @@
     </div>
     {% if incident.status.value != 'closed' %}
     <form method="post" action="/incidents/{{ incident.id }}/close"
-          onsubmit="return confirm('Close this incident? It stays in the audit trail and can no longer be edited here.')">
-      <button class="btn secondary" type="submit" style="margin-top:0">Close incident</button>
+          data-confirm="Close this incident? It stays in the audit trail and can no longer be edited here.">
+      <button class="btn secondary mt-0" type="submit">Close incident</button>
     </form>
     {% endif %}
   </div>
@@ -29,7 +29,7 @@
     <dd>{{ incident.classification_confirmed_at|localtime(tz) }}
       {% if incident.confirmed_by %} by {{ incident.confirmed_by.display_label() }}{% endif %}</dd>
   </dl>
-  <p class="muted" style="margin-bottom:0">Three distinct timestamps on purpose: DORA's clocks run from classification (capped
+  <p class="muted mb-0">Three distinct timestamps on purpose: DORA's clocks run from classification (capped
     at 24h from awareness), NIS2's and GDPR's from awareness.</p>
 </div>
 
@@ -68,7 +68,7 @@
 
 <div class="card">
   <h3>Classification</h3>
-  <form method="post" action="/incidents/{{ incident.id }}/classify" style="display:inline">
+  <form method="post" action="/incidents/{{ incident.id }}/classify" class="inline">
     <button class="btn" type="submit">Run classification engine</button>
   </form>
 
@@ -79,12 +79,12 @@
     {% if latest_run.applicability and latest_run.applicability.warning %}
       <p class="flash flash-warn" role="note">{{ latest_run.applicability.warning }}</p>
     {% endif %}
-    <div class="grid" style="margin-top:16px">
+    <div class="grid mt-16">
       {% for fw, result in latest_run.results.items() %}
-      <div class="card" style="margin-bottom:0">
+      <div class="card mb-0">
         <strong>{{ fw.upper() }}</strong>
         <span class="badge badge-{{ result.result }}">{{ result.result.replace('_',' ') }}</span>
-        <p style="font-size:0.85rem">{{ result.label }}
+        <p class="text-small">{{ result.label }}
           {% if fw in latest_run.ruleset_versions %}<span class="muted">(ruleset v{{ latest_run.ruleset_versions[fw] }})</span>{% endif %}</p>
         <ul class="explanations">
           {% for line in result.explanations %}
@@ -96,7 +96,7 @@
     </div>
 
     {% if not latest_run.is_confirmed %}
-    <form method="post" action="/incidents/{{ incident.id }}/confirm" style="margin-top:16px">
+    <form method="post" action="/incidents/{{ incident.id }}/confirm" class="mt-16">
       <input type="hidden" name="run_id" value="{{ latest_run.id }}">
       <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run }}>
         I confirm this classification (named sign-off)
@@ -107,11 +107,11 @@
       </p>
     </form>
     {% else %}
-      <p style="margin-top:12px">Confirmed by <strong>{{ latest_run.confirmed_by.display_label() }}</strong>
+      <p class="mt-12">Confirmed by <strong>{{ latest_run.confirmed_by.display_label() }}</strong>
         at {{ latest_run.confirmed_at|localtime(tz) }}.</p>
     {% endif %}
   {% else %}
-    <p style="margin-top:12px">No classification run yet.</p>
+    <p class="mt-12">No classification run yet.</p>
   {% endif %}
 </div>
 
@@ -137,14 +137,14 @@
         <td class="deadline {{ 'overdue' if late }}">
           {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}{% endif %}
         </td>
-        <td class="muted" style="font-size:0.82rem">{{ d.basis }}</td>
+        <td class="muted text-smaller">{{ d.basis }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
   {% if clock.data_subject_notification_required is defined and clock.data_subject_notification_required %}
-  <p class="flash flash-warn" role="note" style="margin-top:8px">Assessed as high risk to individuals: data subjects must be informed
+  <p class="flash flash-warn mt-8" role="note">Assessed as high risk to individuals: data subjects must be informed
     without undue delay (Art. 34). No fixed statutory deadline; treat as an open action.</p>
   {% endif %}
   {% endfor %}
@@ -158,7 +158,7 @@
     <code>[PLACEHOLDER]</code>. A human reviews, exports and submits, then records the submission so dependent clocks run from the real time.</p>
   {% for fw, stages in available_stages.items() %}
   <h4>{{ fw.upper() }}</h4>
-  <div class="btn-row" style="margin-bottom:16px">
+  <div class="btn-row mb-16">
     {% for stage in stages %}
     <form method="post" action="/incidents/{{ incident.id }}/drafts">
       <input type="hidden" name="framework" value="{{ fw }}">
@@ -170,7 +170,7 @@
   {% endfor %}
 
   {% for draft in incident.drafts|sort(attribute='created_at', reverse=True) %}
-  <div class="card" style="background:#f8fafc">
+  <div class="card card-soft">
     <strong>{{ draft.framework.upper() }} &middot; {{ draft.stage.value }} v{{ draft.version }}</strong>
     <span class="badge badge-{{ 'confirmed' if draft.status.value in ('exported', 'submitted') else 'pending_confirmation' }}">{{ draft.status.value }}</span>
     <p class="muted">
@@ -238,7 +238,7 @@
       {% endif %}
       {% if not draft.submitted_at %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted"
-            onsubmit="return confirm('Record that this draft was submitted to the authority now?')">
+            data-confirm="Record that this draft was submitted to the authority now?">
         <button class="btn secondary" type="submit">Record as submitted</button>
       </form>
       {% endif %}
