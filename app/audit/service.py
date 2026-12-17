@@ -9,16 +9,60 @@ built incorrectly by an ad-hoc insert.
 
 from __future__ import annotations
 
+import secrets
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from ..models.audit_event import AuditEvent
-from .hashing import GENESIS_HASH, compute_event_hash
+from ..models.audit_event import CHAIN_HEAD_ID, AuditChainHead, AuditEvent
+from .hashing import (
+    CURRENT_HASH_VERSION,
+    GENESIS_HASH,
+    canonical_timestamp,
+    compute_body_hash_v2,
+    compute_link_hash_v2,
+)
 from .models import AuditEventRecord
 from .verify import VerificationResult, verify_chain
+
+# The JSON layout of both exports; scripts/verify_audit_export.py reads it.
+EXPORT_FORMAT = "corvin-audit-export/2"
+VERIFY_HINT = (
+    "python scripts/verify_audit_export.py <this file> "
+    "[--checkpoints <checkpoints.jsonl> --public-key <base64 key>]"
+)
+
+
+def _advance_head(db: Session) -> tuple[int, str]:
+    """Take the next sequence number from the chain head; return it with the
+    hash of the newest event so far.
+
+    The UPDATE comes first on purpose: it locks the head row (on SQLite, the
+    database) until this transaction ends, so a concurrent append waits here
+    and then reads the head this one left, instead of both taking the same
+    number. Reading the tail row with SELECT ... FOR UPDATE did not do that.
+    """
+    advanced = db.execute(
+        update(AuditChainHead).where(AuditChainHead.id == CHAIN_HEAD_ID).values(seq=AuditChainHead.seq + 1)
+    )
+    if advanced.rowcount == 0:
+        # A schema without the row (created outside create_all and the
+        # migrations): rebuild it from the newest event, then advance it.
+        last = db.execute(
+            select(AuditEvent.seq, AuditEvent.hash).order_by(AuditEvent.seq.desc()).limit(1)
+        ).first()
+        db.add(
+            AuditChainHead(
+                id=CHAIN_HEAD_ID, seq=(last.seq if last else 0) + 1, hash=last.hash if last else GENESIS_HASH
+            )
+        )
+        db.flush()
+    seq, prev_hash = db.execute(
+        select(AuditChainHead.seq, AuditChainHead.hash).where(AuditChainHead.id == CHAIN_HEAD_ID)
+    ).one()
+    return seq, prev_hash
 
 
 def append_event(
@@ -32,28 +76,25 @@ def append_event(
     actor_label: str = "system",
 ) -> AuditEvent:
     payload = payload or {}
-    # Lock the current tail row so two concurrent appends can't both read the
-    # same prev_hash and race to insert; the chain must stay strictly
-    # linear even under concurrent requests.
-    last = db.execute(
-        select(AuditEvent).order_by(AuditEvent.seq.desc()).limit(1).with_for_update()
-    ).scalar_one_or_none()
-    prev_hash = last.hash if last else GENESIS_HASH
-    next_seq = (last.seq + 1) if last else 1
+    seq, prev_hash = _advance_head(db)
     created_at = datetime.now(UTC)
+    salt = secrets.token_hex(16)
 
-    event_hash = compute_event_hash(
-        prev_hash=prev_hash,
+    body_hash = compute_body_hash_v2(
+        seq=seq,
         event_type=event_type,
         created_at=created_at,
         incident_id=incident_id,
         actor_id=actor_id,
+        actor_label=actor_label,
         summary=summary,
         payload=payload,
+        salt=salt,
     )
+    event_hash = compute_link_hash_v2(prev_hash=prev_hash, seq=seq, body_hash=body_hash)
 
     event = AuditEvent(
-        seq=next_seq,
+        seq=seq,
         incident_id=incident_id,
         actor_id=actor_id,
         actor_label=actor_label,
@@ -63,9 +104,13 @@ def append_event(
         prev_hash=prev_hash,
         hash=event_hash,
         created_at=created_at,
+        hash_version=CURRENT_HASH_VERSION,
+        salt=salt,
+        body_hash=body_hash,
     )
     db.add(event)
     db.flush()
+    db.execute(update(AuditChainHead).where(AuditChainHead.id == CHAIN_HEAD_ID).values(hash=event_hash))
     return event
 
 
@@ -82,6 +127,9 @@ def _to_record(event: AuditEvent) -> AuditEventRecord:
         payload=event.payload,
         prev_hash=event.prev_hash,
         hash=event.hash,
+        hash_version=event.hash_version,
+        salt=event.salt,
+        body_hash=event.body_hash,
     )
 
 
@@ -97,56 +145,152 @@ def list_all_events(db: Session) -> list[AuditEvent]:
     return list(db.execute(select(AuditEvent).order_by(AuditEvent.seq)).scalars())
 
 
+def _verify(db: Session, events: list[AuditEvent]) -> VerificationResult:
+    result = verify_chain([_to_record(e) for e in events])
+    if not result.ok:
+        return result
+    head = db.execute(
+        select(AuditChainHead.seq, AuditChainHead.hash).where(AuditChainHead.id == CHAIN_HEAD_ID)
+    ).first()
+    if head is None:
+        return result
+    last_seq, last_hash = (events[-1].seq, events[-1].hash) if events else (0, GENESIS_HASH)
+    if head.seq > last_seq:
+        return VerificationResult(
+            ok=False,
+            events_checked=len(events),
+            first_broken_seq=last_seq + 1,
+            detail=(
+                f"The chain head records event #{head.seq} as the newest, but the newest stored event is "
+                f"#{last_seq}; the newest events were deleted."
+            ),
+        )
+    if (head.seq, head.hash) != (last_seq, last_hash):
+        return VerificationResult(
+            ok=False,
+            events_checked=len(events),
+            first_broken_seq=min(head.seq, last_seq) or None,
+            detail=(
+                f"The chain head (event #{head.seq}) does not match the newest stored event "
+                f"(#{last_seq}); events were added or changed outside Corvin."
+            ),
+        )
+    return result
+
+
 def verify_full_trail(db: Session) -> VerificationResult:
-    """Verify the *entire* chain. An incident-scoped subsequence can look
-    internally consistent even if a different incident's event was tampered
-    with, since the chain links across incidents by design (one global,
-    strictly ordered ledger).
+    """Verify the *entire* chain, and that its newest event is the one the
+    chain head recorded. An incident-scoped subsequence can look internally
+    consistent even if a different incident's event was tampered with, since
+    the chain links across incidents by design (one global, strictly ordered
+    ledger).
     """
-    return verify_chain([_to_record(e) for e in list_all_events(db)])
+    return _verify(db, list_all_events(db))
 
 
-def export_incident_trail(db: Session, incident_id: str) -> dict[str, Any]:
-    """A human-readable timeline plus the raw records needed for independent
-    hash verification, for one incident's full export (build spec: "provide
-    an export of the full trail for a single incident as a human-readable
-    timeline plus a machine-verifiable file").
+def serialize_event(event: AuditEvent) -> dict[str, Any]:
+    """Everything needed to recompute the event's hash, plus who did it."""
+    return {
+        "id": event.id,
+        "seq": event.seq,
+        "hash_version": event.hash_version,
+        "event_type": event.event_type,
+        "created_at": canonical_timestamp(event.created_at),
+        "incident_id": event.incident_id,
+        "actor_id": event.actor_id,
+        "actor_label": event.actor_label,
+        "summary": event.summary,
+        "payload": event.payload,
+        "salt": event.salt,
+        "prev_hash": event.prev_hash,
+        "body_hash": event.body_hash,
+        "hash": event.hash,
+    }
+
+
+def chain_link(event: AuditEvent) -> dict[str, Any]:
+    """One link of the chain without the event's content: enough to check
+    the chain, nothing about what happened or to which incident."""
+    return {
+        "seq": event.seq,
+        "hash_version": event.hash_version,
+        "prev_hash": event.prev_hash,
+        "body_hash": event.body_hash,
+        "hash": event.hash,
+    }
+
+
+def _integrity(result: VerificationResult) -> dict[str, Any]:
+    return {
+        "verified_against": "full system-wide chain",
+        "ok": result.ok,
+        "events_checked": result.events_checked,
+        "first_broken_seq": result.first_broken_seq,
+        "detail": result.detail,
+    }
+
+
+def export_incident_trail(
+    db: Session,
+    incident_id: str,
+    *,
+    checkpoint: dict[str, Any] | None = None,
+    public_key: str | None = None,
+) -> dict[str, Any]:
+    """One incident's trail, verifiable on its own.
+
+    `timeline` is for people. `events` holds this incident's events in full
+    (with their salts); `chain` holds every link of the system-wide chain
+    without content, so a verifier can recompute the whole chain and check
+    that each of this incident's events sits in it unchanged, without
+    seeing other incidents. Format 1 links of other incidents can only be
+    checked for linkage, since their hash needs their content; their number
+    is given. `checkpoint` is the newest signed checkpoint, if any.
     """
-    full_verification = verify_full_trail(db)
-    incident_events = list_events_for_incident(db, incident_id)
+    all_events = list_all_events(db)
+    verification = _verify(db, all_events)
+    incident_events = [e for e in all_events if e.incident_id == incident_id]
     timeline = [
         {
             "seq": e.seq,
-            "timestamp": e.created_at.isoformat(),
+            "timestamp": canonical_timestamp(e.created_at),
             "actor": e.actor_label,
             "event_type": e.event_type,
             "summary": e.summary,
         }
         for e in incident_events
     ]
-    machine_verifiable = [
-        {
-            "id": e.id,
-            "seq": e.seq,
-            "event_type": e.event_type,
-            "created_at": e.created_at.isoformat(),
-            "incident_id": e.incident_id,
-            "actor_id": e.actor_id,
-            "summary": e.summary,
-            "payload": e.payload,
-            "prev_hash": e.prev_hash,
-            "hash": e.hash,
-        }
-        for e in incident_events
-    ]
     return {
+        "format": EXPORT_FORMAT,
+        "scope": "incident",
         "incident_id": incident_id,
-        "chain_integrity": {
-            "verified_against": "full system-wide chain",
-            "ok": full_verification.ok,
-            "events_checked": full_verification.events_checked,
-            "detail": full_verification.detail,
-        },
+        "exported_at": datetime.now(UTC).isoformat(),
+        "chain_integrity": _integrity(verification),
         "timeline": timeline,
-        "events": machine_verifiable,
+        "events": [serialize_event(e) for e in incident_events],
+        "chain": [chain_link(e) for e in all_events],
+        "format_1_links_without_content": sum(
+            1 for e in all_events if e.hash_version == 1 and e.incident_id != incident_id
+        ),
+        "checkpoint": checkpoint,
+        "public_key": public_key,
+        "how_to_verify": VERIFY_HINT,
+    }
+
+
+def export_full_trail(
+    db: Session, *, checkpoint: dict[str, Any] | None = None, public_key: str | None = None
+) -> dict[str, Any]:
+    """The complete chain, oldest first, with a verification result taken at
+    export time. Anyone can re-verify it offline from `events` alone."""
+    events = list_all_events(db)
+    return {
+        "format": EXPORT_FORMAT,
+        "scope": "full",
+        "exported_at": datetime.now(UTC).isoformat(),
+        "chain_integrity": _integrity(_verify(db, events)),
+        "events": [serialize_event(e) for e in events],
+        "checkpoint": checkpoint,
+        "public_key": public_key,
+        "how_to_verify": VERIFY_HINT,
     }

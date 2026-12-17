@@ -14,6 +14,10 @@
 
 ## Final Impact Assessment
 - Total clients affected: {{ facts.get('affected_clients_pct') | ph('final percentage of clients affected') }}%
+- Total clients affected (number): {{ facts.get('affected_clients_count') | ph('final number of clients affected') }}
+- Transactions affected by number: {{ facts.get('affected_transactions_count_pct') | ph('final percentage of the daily average number of transactions affected') }}%
+- Transactions affected by value: {{ facts.get('affected_transactions_value_pct') | ph('final percentage of the daily average value of transactions affected') }}%
+- Total incident duration: {{ facts.get('incident_duration_hours') | ph('final incident duration in hours') }} hours
 - Total downtime: {{ facts.get('downtime_minutes') | ph('final total downtime in minutes') }} minutes
 - Final estimated economic impact: EUR {{ facts.get('economic_impact_amount_eur') | ph('final estimated economic impact in EUR') }}
 

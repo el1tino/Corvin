@@ -1,4 +1,4 @@
-from .audit_event import AuditEvent
+from .audit_event import AuditChainHead, AuditEvent
 from .classification import ClassificationRun
 from .customer_config import CustomerConfig
 from .draft import Draft, DraftStage, DraftStatus
@@ -7,6 +7,7 @@ from .reminder import DeadlineReminder
 from .user import Role, User
 
 __all__ = [
+    "AuditChainHead",
     "AuditEvent",
     "ClassificationRun",
     "CustomerConfig",

@@ -7,7 +7,15 @@ MANUAL_INCIDENT = {
     "title": "Payments API outage",
     "description": "Failed migration took payments down.",
     "awareness_at": "2026-04-01T02:30:00Z",
-    "facts": {"critical_services_affected": True, "downtime_minutes": 400},
+    # Critical services plus two DORA Article 9 thresholds (clients > 10%,
+    # critical-function downtime > 2 hours): major under ruleset v2.
+    "facts": {
+        "critical_services_affected": True,
+        "malicious_unauthorised_access": False,
+        "affected_clients_pct": 20,
+        "downtime_minutes": 400,
+        "downtime_affects_critical_functions": True,
+    },
 }
 
 
@@ -123,8 +131,10 @@ def test_webhook_rate_limit(app_client):
     from app.config import get_settings
 
     get_settings().webhook_rate_limit_per_minute = 2
-    post_webhook(app_client)
-    post_webhook(app_client)
+    # Two different alerts (the same one twice would be a repeat delivery,
+    # which counts towards the limit too, but answers 200).
+    post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-1"})
+    post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-2"})
     resp = app_client.post(
         "/webhook/incidents", json=DEMO_WEBHOOK_PAYLOAD, headers={"X-Webhook-Token": WEBHOOK_TOKEN}
     )

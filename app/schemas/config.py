@@ -6,6 +6,24 @@ from pydantic import BaseModel, Field, field_validator
 
 _TEXT = Field(default="", max_length=200)
 
+# Entity types an admin can choose. The flag says whether the type is a
+# financial entity under DORA Article 2(1), which decides whether DORA
+# incident reporting applies and whether NIS2 reporting is displaced by it
+# (NIS2 Article 4(1) and recital 28). The first three are named in
+# Delegated Regulation 2025/301 Article 5(5).
+ENTITY_TYPES: dict[str, tuple[str, bool]] = {
+    "credit_institution": ("Credit institution", True),
+    "central_counterparty": ("Central counterparty (CCP)", True),
+    "trading_venue": ("Operator of a trading venue", True),
+    "payment_or_e_money_institution": ("Payment or e-money institution", True),
+    "investment_firm": ("Investment firm", True),
+    "insurance_or_reinsurance": ("Insurance or reinsurance undertaking", True),
+    "other_dora_financial_entity": ("Other financial entity under DORA Article 2(1)", True),
+    "nis2_entity": ("Essential or important entity under NIS2, not a DORA financial entity", False),
+    "other": ("Other organisation", False),
+}
+REGIMES: tuple[str, ...] = ("dora", "nis2", "gdpr")
+
 
 class CustomerConfigIn(BaseModel):
     entity_name: str = _TEXT
@@ -19,6 +37,37 @@ class CustomerConfigIn(BaseModel):
     gdpr_supervisory_authority_name: str = _TEXT
     gdpr_supervisory_authority_contact: str = _TEXT
     allow_non_eu_llm: bool = False
+    # Which regimes apply. Left empty, every framework is evaluated and the
+    # incident page says so (see app/services/applicability_service.py).
+    entity_type: str = Field(default="", max_length=40)
+    regimes: list[str] = Field(default_factory=list)
+    # Why NIS2 is evaluated for a DORA financial entity anyway, e.g. a
+    # national rule. Empty means DORA applies instead of NIS2.
+    nis2_override_reason: str = Field(default="", max_length=500)
+    # Identified under NIS2 Article 3: no weekend relief for initial and
+    # intermediate DORA reports (2025/301 Article 5(5)).
+    nis2_identified_entity: bool = False
+
+    @field_validator("entity_type")
+    @classmethod
+    def _known_entity_type(cls, value: str) -> str:
+        value = value.strip()
+        if value and value not in ENTITY_TYPES:
+            raise ValueError(f"unknown entity type {value!r}; choose one of {', '.join(ENTITY_TYPES)}")
+        return value
+
+    @field_validator("regimes")
+    @classmethod
+    def _known_regimes(cls, value: list[str]) -> list[str]:
+        unknown = sorted(set(value) - set(REGIMES))
+        if unknown:
+            raise ValueError(f"unknown regime(s) {', '.join(unknown)}; choose from {', '.join(REGIMES)}")
+        return [regime for regime in REGIMES if regime in value]
+
+    @field_validator("nis2_override_reason")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("member_state", mode="before")
     @classmethod

@@ -20,6 +20,11 @@ class Deadline:
     due_at: datetime
     basis: str
     provisional: bool = False
+    # Weekend and holiday rule (2025/301 Article 5(4) and (5)): where the
+    # deadline would have fallen before it moved, and the reason it moved
+    # or did not. Shown next to the deadline.
+    original_due_at: datetime | None = None
+    adjustment: str | None = None
 
 
 @dataclass
@@ -31,6 +36,9 @@ class FrameworkClock:
 @dataclass
 class DoraClock(FrameworkClock):
     capped_by_24h_rule: bool = False
+    # Classified as major more than 24h after awareness: the initial
+    # notification is due 4h after classification (2025/301 Article 5(2)).
+    classified_after_24h: bool = False
 
 
 @dataclass

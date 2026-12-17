@@ -49,6 +49,24 @@ def reset_runtime_caches() -> None:
     get_session_factory.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _no_llm_endpoint_overrides(monkeypatch):
+    """The EU data check reads the endpoint the SDK client really uses, and
+    the SDKs read these from the environment. A developer's or CI runner's
+    own values must not decide what a test sees."""
+    for name in (
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_VERTEX_BASE_URL",
+        "CLOUD_ML_REGION",
+        "LLM_PROVIDER",
+        "LLM_PROVIDER_REGION",
+        "VERTEX_PROJECT_ID",
+        "VERTEX_REGION",
+        "ALLOW_NON_EU_LLM",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture()
 def db_session():
     """A bare SQLAlchemy session on a fresh schema, for service-level tests."""
@@ -113,6 +131,21 @@ def bearer(client: TestClient, role: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
+# The DORA facts that ruleset v2 (Delegated Regulation 2024/1772, Articles 6
+# and 9) asks for beyond v1, every one answered "not met". Tests that want a
+# definite DORA answer spread this and then set the thresholds they mean.
+DORA_V2_NOT_MET = {
+    "malicious_unauthorised_access": False,
+    "affected_clients_count": 0,
+    "affected_transactions_count_pct": 0,
+    "affected_transactions_value_pct": 0,
+    "relevant_clients_or_counterparts_affected": False,
+    "reputational_impact": False,
+    "incident_duration_hours": 1,
+    "downtime_affects_critical_functions": False,
+    "data_loss_adverse_impact": False,
+}
+
 DEMO_WEBHOOK_PAYLOAD = {
     "title": "Phishing-borne exfiltration of customer records",
     "description": "A mailbox was compromised via a phishing link; a CRM export was exfiltrated.",
@@ -121,11 +154,21 @@ DEMO_WEBHOOK_PAYLOAD = {
     "detected_at": "2026-03-10T08:00:00Z",
     "awareness_at": "2026-03-10T08:15:00Z",
     "facts": {
-        "affected_clients_pct": 12,
         "critical_services_affected": True,
+        "malicious_unauthorised_access": True,
+        "affected_clients_pct": 12,
+        "affected_clients_count": 8600,
+        "affected_financial_counterparts_pct": 0,
+        "affected_transactions_count_pct": 0,
+        "affected_transactions_value_pct": 0,
+        "relevant_clients_or_counterparts_affected": False,
+        "reputational_impact": False,
+        "incident_duration_hours": 6,
         "downtime_minutes": 45,
+        "downtime_affects_critical_functions": False,
         "member_states_affected_count": 1,
         "data_loss_confidentiality": True,
+        "data_loss_adverse_impact": True,
         "economic_impact_amount_eur": 150000,
         "personal_data_involved": True,
         "breach_likely_risk_to_individuals": True,

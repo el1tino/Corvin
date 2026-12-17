@@ -23,6 +23,7 @@ from .api.routes_incidents import router as incidents_router
 from .api.routes_user_pages import router as user_pages_router
 from .api.routes_users import router as users_router
 from .api.routes_webhook import router as webhook_router
+from .audit.checkpoint import SigningKeyError, load_signing_key
 from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
@@ -45,6 +46,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         )
     if weak:
         logger.warning("Weak secrets in use (%s). Fine for a demo, not for real use.", "; ".join(weak))
+
+    if settings.audit_signing_key:
+        try:
+            load_signing_key(settings.audit_signing_key)
+        except SigningKeyError as exc:
+            raise RuntimeError(f"Refusing to start: {exc}.") from exc
 
     # Built here once so a bad reminder setting (e.g. a non-http webhook URL)
     # stops startup instead of failing quietly on every run.

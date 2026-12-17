@@ -74,7 +74,7 @@ def test_empty_dashboard_offers_a_way_in(app_client):
 
 def test_dashboard_tiles_views_and_links(app_client):
     compliance = bearer(app_client, "compliance")
-    overdue_id = post_webhook(app_client)["id"]  # aware 2026-03-10: long past every deadline
+    overdue_id = post_webhook(app_client)["id"]  # aware 2026-03-10: GDPR's 72 hours long passed
     classify_and_confirm(app_client, overdue_id, compliance)
     fresh_id = post_webhook(app_client, {"title": "EDR alert", "source_system": "wazuh", "facts": {}})["id"]
 
@@ -89,7 +89,11 @@ def test_dashboard_tiles_views_and_links(app_client):
     # overdue incident is on top with an urgent call to action.
     links = re.findall(r'class="incident-link" href="/incidents/([^"]+)"', html)
     assert links == [overdue_id, fresh_id]
-    assert 'class="action action-urgent"' in html and "Draft DORA initial notification" in html
+    # DORA is classified now, more than 24h after awareness, so its initial
+    # notification is due in 4 hours (2025/301 Art. 5(2)); GDPR's 72 hours
+    # from awareness are what is overdue.
+    assert 'class="action action-urgent"' in html
+    assert "Draft GDPR supervisory authority notification" in html
     assert "overdue by" in html
 
     overdue_view = app_client.get("/dashboard?view=overdue").text
@@ -289,7 +293,6 @@ def test_drafting_sends_data_off_region_only_when_both_keys_agree(app_client, mo
         sent.append(user)
         return llm_client.Completion(text=user, served_by=self.model)
 
-    monkeypatch.setattr(llm_client.AnthropicLLMClient, "__post_init__", lambda self: None)
     monkeypatch.setattr(llm_client.AnthropicLLMClient, "complete", fake_complete)
 
     compliance = bearer(app_client, "compliance")

@@ -3,12 +3,12 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from ..audit.service import export_incident_trail
 from ..auth.deps import get_current_user, require_compliance
+from ..config import get_settings
 from ..database import get_db
 from ..models import Incident, User
 from ..services import audit_log_service
@@ -23,7 +23,7 @@ def get_audit_trail(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    return export_incident_trail(db, incident.id)
+    return audit_log_service.export_incident_trail(db, get_settings(), incident.id)
 
 
 @router.get("/export")
@@ -36,8 +36,10 @@ def download_audit_trail(
     trail (build spec: export as human-readable timeline plus a
     machine-verifiable file. This endpoint serves both in one document,
     since the timeline is itself derived from the verifiable event list).
+    It carries the whole chain without other incidents' content, so
+    scripts/verify_audit_export.py can check it on its own.
     """
-    export = export_incident_trail(db, incident.id)
+    export = audit_log_service.export_incident_trail(db, get_settings(), incident.id)
     body = json.dumps(export, indent=2, sort_keys=True)
     filename = f"{incident.id}-audit-trail.json"
     return Response(
@@ -85,10 +87,24 @@ def verify_audit_trail(db: Session = Depends(get_db), user: User = Depends(requi
 @trail_router.get("/export")
 def export_audit_trail(db: Session = Depends(get_db), user: User = Depends(require_compliance)) -> Response:
     """The complete chain as one JSON file anyone can re-verify offline."""
-    body = json.dumps(audit_log_service.export_full_trail(db), indent=2, sort_keys=True)
+    body = json.dumps(audit_log_service.export_full_trail(db, get_settings()), indent=2, sort_keys=True)
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     return Response(
         content=body,
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="corvin-audit-trail-{stamp}.json"'},
     )
+
+
+@trail_router.post("/checkpoint")
+def audit_checkpoint(db: Session = Depends(get_db), user: User = Depends(require_compliance)) -> dict:
+    """Sign the current end of the chain (Ed25519) and return the checkpoint,
+    for a system that stores checkpoints outside Corvin's database. Each one
+    issued is logged. 409 when AUDIT_SIGNING_KEY is not set or the chain does
+    not verify."""
+    try:
+        return audit_log_service.issue_checkpoint(
+            db, get_settings(), actor_label=user.display_label(), actor_id=user.id
+        )
+    except audit_log_service.CheckpointRefused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

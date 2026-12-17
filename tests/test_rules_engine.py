@@ -1,3 +1,5 @@
+from conftest import DORA_V2_NOT_MET
+
 from app.rules_engine import Result, evaluate_all, load_all_rulesets
 
 RULESETS = load_all_rulesets()
@@ -21,11 +23,16 @@ def test_all_three_frameworks_fire_when_thresholds_are_crossed():
     assert evals["dora"].result is Result.REPORTABLE
     assert evals["nis2"].result is Result.REPORTABLE
     assert evals["gdpr"].result is Result.REPORTABLE
-    assert "dora.clients_or_counterparts" in evals["dora"].fired_rules
+    # DORA v2 rule ids (v1 called this one dora.clients_or_counterparts)
+    assert "dora.clients_counterparts_transactions" in evals["dora"].fired_rules
 
 
 def test_dora_only_incident_does_not_trip_gdpr_or_nis2():
+    # Two Article 9 thresholds (clients > 10%, critical-function downtime
+    # > 2 hours) plus critical services: major under Article 8(1).
     facts = {
+        **DORA_V2_NOT_MET,
+        "downtime_affects_critical_functions": True,
         "affected_clients_pct": 20,
         "critical_services_affected": True,
         "downtime_minutes": 300,
@@ -68,6 +75,7 @@ def test_gdpr_requires_both_breach_and_risk_all_combinator():
 
 def test_no_framework_applies():
     facts = {
+        **DORA_V2_NOT_MET,
         "affected_clients_pct": 0,
         "affected_financial_counterparts_pct": 0,
         "critical_services_affected": False,

@@ -9,25 +9,48 @@ rather than silently reading as "missing" forever.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from pydantic import BaseModel, Field
 
 
 class IncidentFacts(BaseModel):
-    # --- DORA ---
-    affected_clients_pct: float | None = Field(default=None, ge=0, le=100)
-    affected_financial_counterparts_pct: float | None = Field(default=None, ge=0, le=100)
-    downtime_minutes: int | None = Field(default=None, ge=0)
+    # --- DORA (Delegated Regulation 2024/1772, Articles 6 and 9) ---
+    # Article 6 gate: ICT services/systems supporting critical or important
+    # functions, or financial services needing authorisation, registration or
+    # supervision, were affected.
     critical_services_affected: bool | None = None
+    # Article 9(5)(b): successful, malicious and unauthorised access to network
+    # and information systems that may result in data losses. Also meets the
+    # Article 6 gate on its own (Article 6(c)).
+    malicious_unauthorised_access: bool | None = None
+    # Article 9(1)
+    affected_clients_pct: float | None = Field(default=None, ge=0, le=100)
+    affected_clients_count: int | None = Field(default=None, ge=0)
+    affected_financial_counterparts_pct: float | None = Field(default=None, ge=0, le=100)
+    affected_transactions_count_pct: float | None = Field(default=None, ge=0, le=100)
+    affected_transactions_value_pct: float | None = Field(default=None, ge=0, le=100)
+    relevant_clients_or_counterparts_affected: bool | None = None
+    # Article 9(2)
+    reputational_impact: bool | None = None
+    # Article 9(3)
+    incident_duration_hours: float | None = Field(default=None, ge=0)
+    downtime_minutes: int | None = Field(default=None, ge=0)
+    # Downtime only counts when the services that were down support critical
+    # or important functions (Article 9(3)(b)).
+    downtime_affects_critical_functions: bool | None = None
+    # Article 9(4)
     member_states_affected_count: int | None = Field(default=None, ge=0)
-    # Scoped to DORA's criterion specifically: loss of confidentiality/integrity/
-    # availability/authenticity of data *supporting a critical or important
-    # function*. A personal-data-only exposure that doesn't touch such a
-    # function (e.g. a static document store) should leave these false even
-    # if `personal_data_involved` is true; the two are not the same fact.
+    # Article 9(5)(a): loss of availability, authenticity, integrity or
+    # confidentiality of data. Not the same fact as `personal_data_involved`.
     data_loss_confidentiality: bool | None = None
     data_loss_integrity: bool | None = None
     data_loss_availability: bool | None = None
     data_loss_authenticity: bool | None = None
+    # ...which only counts with an adverse impact on business objectives or on
+    # meeting regulatory requirements.
+    data_loss_adverse_impact: bool | None = None
+    # Article 9(6)
     economic_impact_amount_eur: float | None = Field(default=None, ge=0)
 
     # --- NIS2 ---
@@ -45,3 +68,99 @@ class IncidentFacts(BaseModel):
 
     def to_engine_dict(self) -> dict:
         return self.model_dump(exclude_none=True)
+
+
+@dataclass(frozen=True)
+class FactField:
+    """How one fact is asked for on the intake and edit forms."""
+
+    name: str
+    label: str
+    kind: str  # "yesno" (Unknown / Yes / No), "number" or "percent"
+    group: str
+    step: str = "1"
+
+
+# One list drives both forms, so every schema field is asked for and a
+# yes/no question always offers "Unknown" (an unticked checkbox used to be
+# read as "No", which hid missing answers from the engine).
+FACT_FIELDS: tuple[FactField, ...] = (
+    FactField(
+        "critical_services_affected",
+        "Critical services affected (ICT supporting critical or important functions, "
+        "or supervised financial services)",
+        "yesno",
+        "DORA",
+    ),
+    FactField(
+        "malicious_unauthorised_access",
+        "Successful, malicious and unauthorised access that may result in data losses",
+        "yesno",
+        "DORA",
+    ),
+    FactField("affected_clients_pct", "Clients affected (%)", "percent", "DORA", "0.1"),
+    FactField("affected_clients_count", "Clients affected (number)", "number", "DORA"),
+    FactField(
+        "affected_financial_counterparts_pct", "Financial counterparts affected (%)", "percent", "DORA", "0.1"
+    ),
+    FactField(
+        "affected_transactions_count_pct",
+        "Transactions affected, by number (% of daily average)",
+        "percent",
+        "DORA",
+        "0.1",
+    ),
+    FactField(
+        "affected_transactions_value_pct",
+        "Transactions affected, by value (% of daily average)",
+        "percent",
+        "DORA",
+        "0.1",
+    ),
+    FactField(
+        "relevant_clients_or_counterparts_affected",
+        "Relevant clients or financial counterparts affected",
+        "yesno",
+        "DORA",
+    ),
+    FactField(
+        "reputational_impact",
+        "Reputational impact (media attention, repeated complaints, regulatory breach, "
+        "likely loss of clients)",
+        "yesno",
+        "DORA",
+    ),
+    FactField("incident_duration_hours", "Incident duration so far (hours)", "number", "DORA", "0.1"),
+    FactField("downtime_minutes", "Service downtime (minutes)", "number", "DORA"),
+    FactField(
+        "downtime_affects_critical_functions",
+        "Downtime was of services supporting critical or important functions",
+        "yesno",
+        "DORA",
+    ),
+    FactField("member_states_affected_count", "EU Member States affected (count)", "number", "DORA"),
+    FactField("data_loss_confidentiality", "Data loss: confidentiality", "yesno", "DORA"),
+    FactField("data_loss_integrity", "Data loss: integrity", "yesno", "DORA"),
+    FactField("data_loss_availability", "Data loss: availability", "yesno", "DORA"),
+    FactField("data_loss_authenticity", "Data loss: authenticity", "yesno", "DORA"),
+    FactField(
+        "data_loss_adverse_impact",
+        "Data loss harms business objectives or regulatory compliance",
+        "yesno",
+        "DORA",
+    ),
+    FactField(
+        "economic_impact_amount_eur", "Costs and losses, actual or likely (EUR)", "number", "DORA", "0.01"
+    ),
+    FactField("severe_operational_disruption", "Severe operational disruption", "yesno", "NIS2"),
+    FactField("significant_financial_loss", "Significant financial loss", "yesno", "NIS2"),
+    FactField(
+        "affects_other_persons_considerable_damage", "Considerable damage to other persons", "yesno", "NIS2"
+    ),
+    FactField("personal_data_involved", "Personal data involved", "yesno", "GDPR"),
+    FactField("data_subjects_affected_count", "Data subjects affected (count)", "number", "GDPR"),
+    FactField("breach_likely_risk_to_individuals", "Likely risk to individuals (Art. 33)", "yesno", "GDPR"),
+    FactField(
+        "breach_likely_high_risk_to_individuals", "Likely high risk to individuals (Art. 34)", "yesno", "GDPR"
+    ),
+)

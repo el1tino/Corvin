@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # out the incident title unless REMINDER_INCLUDE_TITLE is set, because a
     # chat or mail provider may sit outside the EU.
     reminder_lead_minutes: int = 120
+    # Before sign-off: how long before the 24-hour mark after awareness to
+    # say "classification not confirmed" (and again when the mark passes).
+    reminder_signoff_lead_minutes: int = 240
     reminder_interval_seconds: int = 300  # 0: no in-app loop (use the CLI from cron)
     reminder_include_title: bool = False
     reminder_webhook_url: str = ""  # Slack-compatible incoming webhook
@@ -71,6 +74,15 @@ class Settings(BaseSettings):
     # never sent to a non-EU-hosted LLM provider unless this is explicitly
     # flipped on. Default is the safe, restrictive choice.
     allow_non_eu_llm: bool = False
+    # Which service drafting calls: "anthropic" (the Claude API) or "vertex"
+    # (Claude on Google Vertex AI). Only an endpoint that guarantees EU
+    # processing (today: Vertex AI with VERTEX_REGION=eu) counts as EU; any
+    # other endpoint needs both consent keys, ALLOW_NON_EU_LLM and the admin's.
+    llm_provider: Literal["anthropic", "vertex"] = "anthropic"
+    vertex_project_id: str = ""
+    vertex_region: str = ""
+    # Kept so an existing .env still loads, but only shown, never trusted:
+    # declaring "eu" does not make an endpoint EU-hosted.
     llm_provider_region: str = "non-eu"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5-5"
@@ -81,6 +93,11 @@ class Settings(BaseSettings):
 
     default_timezone: str = "Europe/Brussels"
     hosting_region: str = "EU"
+
+    # Signed audit checkpoints (app/audit/checkpoint.py): the Ed25519 private
+    # key, base64. Empty turns checkpoints off. Keep it out of the database
+    # and its backups; make one with `python -m scripts.audit_checkpoint --generate-key`.
+    audit_signing_key: str = ""
 
     @property
     def is_production(self) -> bool:

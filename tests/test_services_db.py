@@ -3,12 +3,18 @@ DORA's follow-up clocks, and closing an incident."""
 
 from datetime import UTC, datetime, timedelta
 
+from conftest import DORA_V2_NOT_MET
+
 from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, IncidentStatus, Role, User
 from app.models.customer_config import SINGLETON_ID
 from app.services import clock_service, draft_service, incident_service
 
+# Two Article 9 thresholds (clients > 10%, critical-function downtime > 2h)
+# with critical services affected: a DORA major incident under ruleset v2.
 DORA_FACTS = {
+    **DORA_V2_NOT_MET,
+    "downtime_affects_critical_functions": True,
     "affected_clients_pct": 20,
     "critical_services_affected": True,
     "downtime_minutes": 300,
@@ -98,3 +104,80 @@ def test_close_incident_is_audited_and_idempotent(db_session):
     ]
     assert len(closes) == 1
     assert "resolved" in closes[0].summary
+
+
+def test_classifying_more_than_24h_after_awareness_gives_four_hours_not_a_passed_deadline(db_session):
+    """2025/301 Article 5(2), end to end: aware two days ago, classified as
+    major now, so the initial notification is due 4 hours from now."""
+    user = User(email="c@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE)
+    db_session.add_all([user, CustomerConfig(id=SINGLETON_ID, entity_name="Acme")])
+    db_session.commit()
+    incident = incident_service.create_incident(
+        db_session,
+        title="Found late",
+        source=IncidentSource.MANUAL,
+        facts=DORA_FACTS,
+        awareness_at=datetime.now(UTC) - timedelta(days=2),
+        created_by=user,
+    )
+    run = incident_service.run_classification(db_session, incident, user)
+    incident_service.confirm_classification(db_session, incident, run.id, user)
+
+    clock = clock_service.compute_incident_clocks(incident, run)["dora"]
+    initial = next(d for d in clock.deadlines if d.label == "Initial notification")
+    assert initial.due_at == incident.classification_confirmed_at + timedelta(hours=4)
+    assert initial.due_at > datetime.now(UTC)
+    assert clock.classified_after_24h
+
+
+def _submit(db, incident, run, config, user, stage, at):
+    framework = stage.split("_")[0]
+    draft = draft_service.generate_incident_draft(
+        db, incident, run, config, framework=framework, stage=stage, actor=user
+    )
+    draft_service.mark_draft_submitted(db, draft, actor=user, submitted_at=at)
+    db.refresh(incident)
+    return draft
+
+
+def test_dora_final_report_runs_from_the_latest_intermediate_report(db_session):
+    """2025/301 Article 5(1)(c): one month after the intermediate report or,
+    where applicable, the latest updated intermediate report."""
+    user, config, incident, run = _setup(db_session)
+    _submit(db_session, incident, run, config, user, "dora_initial", datetime(2026, 2, 1, 10, 0, tzinfo=UTC))
+    _submit(
+        db_session, incident, run, config, user, "dora_intermediate", datetime(2026, 2, 3, 9, 0, tzinfo=UTC)
+    )
+    updated = datetime(2026, 2, 10, 16, 0, tzinfo=UTC)
+    _submit(db_session, incident, run, config, user, "dora_intermediate", updated)
+
+    final = next(
+        d
+        for d in clock_service.compute_incident_clocks(incident, run)["dora"].deadlines
+        if d.label == "Final report"
+    )
+    assert not final.provisional
+    assert final.due_at == datetime(2026, 3, 10, 16, 0, tzinfo=UTC)
+
+
+NIS2_FACTS = {**DORA_FACTS, "severe_operational_disruption": True}
+
+
+def test_nis2_final_report_clock_follows_the_submitted_notification(db_session):
+    user, config, incident, run = _setup(db_session)
+    incident_service.update_facts(db_session, incident, facts=NIS2_FACTS, actor=user)
+    run = incident_service.run_classification(db_session, incident, user)
+    incident_service.confirm_classification(db_session, incident, run.id, user)
+    assert run.results["nis2"]["result"] == "reportable"
+
+    def final():
+        clock = clock_service.compute_incident_clocks(incident, run)["nis2"]
+        return next(d for d in clock.deadlines if d.label == "Final report")
+
+    assert final().provisional  # aware 2026-02-01 08:00, nothing submitted yet
+    assert final().due_at == datetime(2026, 3, 4, 8, 0, tzinfo=UTC)
+
+    notified = datetime(2026, 2, 3, 17, 45, tzinfo=UTC)
+    _submit(db_session, incident, run, config, user, "nis2_notification", notified)
+    assert not final().provisional
+    assert final().due_at == datetime(2026, 3, 3, 17, 45, tzinfo=UTC)

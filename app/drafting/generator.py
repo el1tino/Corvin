@@ -9,8 +9,11 @@ way to guarantee zero hallucinated facts is to not let the LLM decide what
 the facts are: Jinja2 fills every field itself, verbatim from the
 incident's own data, and marks anything missing with a `[PLACEHOLDER: ...]`
 marker before the LLM ever sees the document. The LLM's only job, when
-available, is to smooth prose without touching any placeholder or fact --
-and its output is rejected if the placeholder set changes.
+available, is to smooth prose without touching any placeholder or fact.
+Its output is rejected if the placeholder set changes, if any field line
+changes, or if the prose loses or gains a number, date, name, identifier
+or yes/no (app/drafting/polish_guard.py). Accepted polish still needs a
+named person to accept it before export (app/services/draft_service.py).
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ from typing import Any
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from .llm_client import LLMClient, LLMUnavailable, NonEuLlmBlocked
+from .polish_guard import check_polish
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 PLACEHOLDER_PATTERN = re.compile(r"\[PLACEHOLDER: [^\]]+\]")
@@ -42,20 +46,27 @@ POLISH_SYSTEM_PROMPT = """\
 You are polishing the prose of a regulatory incident notification for readability only.
 
 Hard rules, no exceptions:
-1. You may ONLY use facts that already appear in the document you are given.
-2. You must NEVER add, infer, guess, or embellish any fact, number, date, or name.
-3. Every `[PLACEHOLDER: ...]` marker in the input MUST appear verbatim, unchanged, \
+1. Copy every line that starts with #, -, *, |, _ or a number followed by a dot \
+EXACTLY as it is, character for character. These lines are headings and data fields.
+2. You may reword ONLY the plain paragraphs between those lines, and only within \
+the same section.
+3. Never add, remove or change any number, date, name, identifier, or yes/no \
+answer, and never turn a negative statement into a positive one or the reverse.
+4. Every `[PLACEHOLDER: ...]` marker in the input MUST appear verbatim, unchanged, \
 in your output, in the same relative position. Never fill in a placeholder yourself.
-4. You may improve sentence structure, tone, and formatting for a professional \
-regulatory audience, and correct grammar.
-5. Do not add new sections. Do not remove any section, heading, or data field.
+5. You may improve sentence structure, tone and grammar for a professional \
+regulatory audience.
 6. Output only the revised document text, with no preamble and no commentary.
+
+Your output is checked automatically. If it breaks any rule it is discarded.
 """
 
 
 def _placeholder(value: Any, description: str) -> str:
     if value is None or value == "":
         return f"[PLACEHOLDER: {description}]"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
     return str(value)
 
 
@@ -81,6 +92,13 @@ class DraftResult:
     model_used: str
     prompt_used: str
     llm_note: str  # human-readable provenance: what the LLM did, or why it wasn't used
+    # The template text the model started from, kept so a person can review
+    # a diff before accepting polished text.
+    deterministic_content: str = ""
+    polished: bool = False
+    # The external LLM call, if one was made: provider, endpoint, model and
+    # content hashes, never the content (see llm_client.AnthropicLLMClient).
+    llm_call: dict | None = None
 
 
 def render_deterministic(stage: str, context: dict[str, Any]) -> str:
@@ -110,13 +128,15 @@ def generate_draft(
     deterministic = render_deterministic(stage, context)
     placeholders = extract_placeholders(deterministic)
 
-    def fallback(note: str) -> DraftResult:
+    def fallback(note: str, llm_call: dict | None = None) -> DraftResult:
         return DraftResult(
             content=deterministic,
             placeholders=placeholders,
             model_used=DETERMINISTIC_MODEL_LABEL,
             prompt_used="",
             llm_note=note,
+            deterministic_content=deterministic,
+            llm_call=llm_call,
         )
 
     if llm_client is None:
@@ -127,19 +147,28 @@ def generate_draft(
     except NonEuLlmBlocked as exc:
         return fallback(f"LLM blocked by EU data-residency guard: {exc}")
     except LLMUnavailable as exc:
-        return fallback(f"LLM unavailable ({exc}); deterministic template only.")
+        return fallback(f"LLM unavailable ({exc}); deterministic template only.", exc.call)
 
     if extract_placeholders(completion.text) != placeholders:
         # The model resolved, dropped, or altered a placeholder, exactly
         # what the grounding rule forbids. Fail safe to the deterministic text.
-        return fallback("LLM output rejected: placeholder set changed; deterministic template only.")
+        return fallback(
+            "LLM output rejected: placeholder set changed; deterministic template only.", completion.call
+        )
+
+    problems = check_polish(deterministic, completion.text)
+    if problems:
+        more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
+        return fallback(
+            f"LLM output rejected: {problems[0]}{more}; deterministic template only.", completion.call
+        )
 
     served_by = completion.served_by
-    note = f"Prose polished by {served_by}; all placeholders preserved."
+    note = f"Prose polished by {served_by}; field lines and facts unchanged; needs a person to accept it."
     if served_by != llm_client.model:
         note = (
             f"{llm_client.model} declined; prose polished by fallback model {served_by}; "
-            "all placeholders preserved."
+            "field lines and facts unchanged; needs a person to accept it."
         )
     return DraftResult(
         content=completion.text,
@@ -147,4 +176,7 @@ def generate_draft(
         model_used=served_by,
         prompt_used=POLISH_SYSTEM_PROMPT,
         llm_note=note,
+        deterministic_content=deterministic,
+        polished=True,
+        llm_call=completion.call,
     )

@@ -31,6 +31,32 @@
   </div>
 </section>
 
+<section class="card checkpoint-card" aria-labelledby="checkpoint-heading">
+  <div>
+    <h2 id="checkpoint-heading">Signed checkpoints</h2>
+    {% if signing.on %}
+      <p>On. Each checkpoint signs the current end of the chain with Corvin's Ed25519 key. Keep copies outside
+        this database: if anyone later deletes the newest events or rewrites history, the copies no longer match.</p>
+      <dl class="checkpoint-facts">
+        <dt>Public key</dt><dd><code class="public-key">{{ signing.public_key }}</code> <span class="muted">(key id {{ signing.key_id }})</span></dd>
+        <dt>Last checkpoint</dt>
+        <dd>{% if signing.last %}event #{{ signing.last.seq }}, signed {{ signing.last_issued_at|localtime(tz, '%Y-%m-%d %H:%M') }}{% else %}<span class="muted">none yet</span>{% endif %}</dd>
+      </dl>
+    {% else %}
+      <p class="muted">Off. Without signed checkpoints stored elsewhere, deleting the newest events cannot be detected.
+        Set <code>AUDIT_SIGNING_KEY</code> to turn them on (make one with <code>python -m scripts.audit_checkpoint --generate-key</code>).</p>
+      {% if signing.last %}<p class="muted">The last checkpoint was at event #{{ signing.last.seq }}, signed {{ signing.last_issued_at|localtime(tz, '%Y-%m-%d %H:%M') }}.</p>{% endif %}
+    {% endif %}
+    <p class="muted">Anyone can check an export without Corvin: <code>python verify_audit_export.py EXPORT.json --checkpoints FILE.jsonl --public-key KEY</code>
+      (the script is <code>scripts/verify_audit_export.py</code> in the Corvin repository).</p>
+  </div>
+  {% if signing.on %}
+  <div class="verify-actions">
+    <form method="post" action="/audit/checkpoint"><button class="btn" type="submit">Sign and download a checkpoint</button></form>
+  </div>
+  {% endif %}
+</section>
+
 <nav class="tabs" aria-label="Filter events">
   {% for key, (label, _) in kinds.items() %}
     <a href="{{ audit_url(key, q) }}"{% if kind == key %} aria-current="page"{% endif %}>{{ label }}</a>

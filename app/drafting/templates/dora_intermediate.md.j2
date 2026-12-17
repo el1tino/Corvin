@@ -20,6 +20,10 @@
 
 ## Updated Impact Assessment
 - Clients affected: {{ facts.get('affected_clients_pct') | ph('updated percentage of clients affected') }}%
+- Clients affected (number): {{ facts.get('affected_clients_count') | ph('updated number of clients affected') }}
+- Transactions affected by number: {{ facts.get('affected_transactions_count_pct') | ph('updated percentage of the daily average number of transactions affected') }}%
+- Transactions affected by value: {{ facts.get('affected_transactions_value_pct') | ph('updated percentage of the daily average value of transactions affected') }}%
+- Incident duration so far: {{ facts.get('incident_duration_hours') | ph('updated incident duration in hours') }} hours
 - Downtime (cumulative, minutes): {{ facts.get('downtime_minutes') | ph('updated cumulative downtime in minutes') }}
 - Estimated economic impact: EUR {{ facts.get('economic_impact_amount_eur') | ph('updated estimated economic impact in EUR') }}
 

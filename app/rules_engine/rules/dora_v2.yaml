@@ -1,0 +1,114 @@
+version: 2
+framework: dora
+title: "DORA major ICT-related incident classification (Regulation 2022/2554, Delegated Regulation 2024/1772)"
+disclaimer: >
+  Follows Articles 6, 8(1) and 9 of Commission Delegated Regulation (EU)
+  2024/1772: an incident is major when it has affected critical services
+  and either meets the malicious unauthorised access threshold of
+  Article 9(5)(b) or meets two or more of the other Article 9 thresholds.
+  Recurring incidents (Article 8(2)) are not assessed together here. Review
+  against the primary legal text and any national guidance before relying
+  on this for a live regulatory decision. Version 1 is kept for incidents
+  classified under it; edit a copy and bump `version` to tune.
+combinator: any  # not used: `decision` below combines the rules
+rules:
+  - id: dora.critical_services
+    description: >
+      Article 6: critical services are affected. The incident has affected
+      ICT services or network and information systems supporting critical
+      or important functions, or financial services that require
+      authorisation, registration or supervision, or it is a successful,
+      malicious and unauthorised access to the entity's network and
+      information systems.
+    logic:
+      any:
+        - {field: critical_services_affected, op: is_true}
+        - {field: malicious_unauthorised_access, op: is_true}
+
+  - id: dora.malicious_access
+    description: >
+      Article 9(5)(b): a successful, malicious and unauthorised access to
+      network and information systems that may result in data losses. On
+      its own (with critical services affected) this makes the incident
+      major.
+    logic:
+      {field: malicious_unauthorised_access, op: is_true}
+
+  - id: dora.clients_counterparts_transactions
+    description: >
+      Article 9(1): more than 10% of clients, or more than 100,000 clients,
+      or more than 30% of financial counterparts, or more than 10% of the
+      daily average number or value of transactions are affected, or a
+      relevant client or financial counterpart (Article 1(3)) is affected.
+    logic:
+      any:
+        - {field: affected_clients_pct, op: gt, value: 10}
+        - {field: affected_clients_count, op: gt, value: 100000}
+        - {field: affected_financial_counterparts_pct, op: gt, value: 30}
+        - {field: affected_transactions_count_pct, op: gt, value: 10}
+        - {field: affected_transactions_value_pct, op: gt, value: 10}
+        - {field: relevant_clients_or_counterparts_affected, op: is_true}
+
+  - id: dora.reputational_impact
+    description: >
+      Article 9(2): reputational impact as described in Article 2 (media
+      attention, repeated complaints, inability to meet regulatory
+      requirements, or likely loss of clients or counterparts).
+    logic:
+      {field: reputational_impact, op: is_true}
+
+  - id: dora.duration_and_downtime
+    description: >
+      Article 9(3): the incident lasts longer than 24 hours, or ICT services
+      supporting critical or important functions are down for more than
+      2 hours.
+    logic:
+      any:
+        - {field: incident_duration_hours, op: gt, value: 24}
+        - all:
+            - {field: downtime_minutes, op: gt, value: 120}
+            - {field: downtime_affects_critical_functions, op: is_true}
+
+  - id: dora.geographical_spread
+    description: "Article 9(4): impact in two or more Member States."
+    logic:
+      {field: member_states_affected_count, op: gte, value: 2}
+
+  - id: dora.data_losses
+    description: >
+      Article 9(5)(a): loss of availability, authenticity, integrity or
+      confidentiality of data with an adverse impact on the implementation
+      of business objectives or on meeting regulatory requirements.
+    logic:
+      all:
+        - any:
+            - {field: data_loss_confidentiality, op: is_true}
+            - {field: data_loss_integrity, op: is_true}
+            - {field: data_loss_availability, op: is_true}
+            - {field: data_loss_authenticity, op: is_true}
+        - {field: data_loss_adverse_impact, op: is_true}
+
+  - id: dora.economic_impact
+    description: "Article 9(6): costs and losses have exceeded, or are likely to exceed, EUR 100,000."
+    logic:
+      {field: economic_impact_amount_eur, op: gt, value: 100000}
+
+# Article 8(1): critical services AND (9(5)(b) OR two or more of the others).
+decision:
+  all:
+    - {rule: dora.critical_services}
+    - any:
+        - {rule: dora.malicious_access}
+        - at_least: 2
+          of:
+            - {rule: dora.clients_counterparts_transactions}
+            - {rule: dora.reputational_impact}
+            - {rule: dora.duration_and_downtime}
+            - {rule: dora.geographical_spread}
+            - {rule: dora.data_losses}
+            - {rule: dora.economic_impact}
+
+outcome:
+  reportable_label: "DORA major incident"
+  not_reportable_label: "Not a DORA major incident on the data provided"
+  needs_human_input_label: "Cannot classify under DORA without more information"

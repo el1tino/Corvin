@@ -24,14 +24,20 @@ from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
 from ..config import get_settings
 from ..database import get_db
-from ..drafting.llm_client import residency_status
+from ..drafting.llm_client import llm_configured, residency_status
 from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
-from ..schemas.config import CustomerConfigIn
-from ..schemas.facts import IncidentFacts
-from ..services import clock_service, dashboard_service, draft_service, incident_service
-from ..services.config_service import update_customer_config
+from ..schemas.config import ENTITY_TYPES, REGIMES, CustomerConfigIn
+from ..schemas.facts import FACT_FIELDS, IncidentFacts
+from ..services import (
+    applicability_service,
+    clock_service,
+    dashboard_service,
+    draft_service,
+    incident_service,
+)
+from ..services.config_service import ConfigValidationError, update_customer_config
 from ..services.user_service import end_sessions
 from .deps import get_customer_config
 
@@ -66,6 +72,8 @@ templates.env.globals["dashboard_url"] = dashboard_url
 _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
 }
+templates.env.globals["fact_fields"] = FACT_FIELDS
+templates.env.globals["polish_diff"] = draft_service.polish_diff
 
 
 def _redirect(url: str, *, msg: str | None = None, err: str | None = None) -> RedirectResponse:
@@ -96,7 +104,13 @@ def _facts_from_form(form) -> dict:
     facts: dict = {}
     for field in IncidentFacts.model_fields:
         if field in _BOOL_FACTS:
-            facts[field] = field in form
+            # Unknown / Yes / No. Anything but an explicit answer stays
+            # missing, so the engine can ask for it rather than assume "No".
+            answer = form.get(field)
+            if answer in ("yes", "on", "true"):
+                facts[field] = True
+            elif answer in ("no", "false"):
+                facts[field] = False
             continue
         raw = form.get(field)
         if raw in (None, ""):
@@ -233,6 +247,17 @@ SETTINGS_SECTIONS = [
     ),
 ]
 _SETTINGS_FIELDS = [field for _, fields in SETTINGS_SECTIONS for field, _, _ in fields]
+_REGIME_LABELS = {"dora": "DORA", "nis2": "NIS2", "gdpr": "GDPR"}
+
+
+def _settings_values(config: CustomerConfig) -> dict[str, Any]:
+    values: dict[str, Any] = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
+    values["allow_non_eu_llm"] = config.allow_non_eu_llm
+    values["entity_type"] = config.entity_type or ""
+    values["regimes"] = list(config.regimes or [])
+    values["nis2_override_reason"] = config.nis2_override_reason or ""
+    values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
+    return values
 
 
 def _render_settings(request, user, config, values, errors, status_code=200):
@@ -245,9 +270,16 @@ def _render_settings(request, user, config, values, errors, status_code=200):
         sections=SETTINGS_SECTIONS,
         values=values,
         errors=errors,
+        entity_types=ENTITY_TYPES,
+        regime_labels=[(regime, _REGIME_LABELS[regime]) for regime in REGIMES],
+        # Judged on the form's values, like the residency result below.
+        applicability=applicability_service.assess(
+            values["entity_type"], values["regimes"], values["nis2_override_reason"]
+        ),
         reminders={
             "channels": [n.name for n in build_notifiers(settings)],
             "lead_minutes": settings.reminder_lead_minutes,
+            "signoff_lead_minutes": settings.reminder_signoff_lead_minutes,
             "include_title": settings.reminder_include_title,
             "scheduled": settings.reminder_interval_seconds > 0,
         },
@@ -259,8 +291,12 @@ def _render_settings(request, user, config, values, errors, status_code=200):
             "status": residency_status(settings, admin_allows_non_eu=values["allow_non_eu_llm"]),
             "drafting": (
                 f"{settings.anthropic_model}, effort {settings.anthropic_effort}"
-                if settings.anthropic_api_key
-                else "off: no API key, deterministic templates only"
+                if llm_configured(settings)
+                else (
+                    "off: Vertex AI needs VERTEX_PROJECT_ID and VERTEX_REGION, deterministic templates only"
+                    if settings.llm_provider == "vertex"
+                    else "off: no API key, deterministic templates only"
+                )
             ),
         },
     )
@@ -276,9 +312,7 @@ def settings_page(
 ):
     if user.role is not Role.ADMIN:
         return _redirect("/dashboard", err="Only an admin can change settings")
-    values = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
-    values["allow_non_eu_llm"] = config.allow_non_eu_llm
-    return _render_settings(request, user, config, values, errors={})
+    return _render_settings(request, user, config, _settings_values(config), errors={})
 
 
 @router.post("/settings")
@@ -294,12 +328,19 @@ async def settings_submit(
     values = {field: (form.get(field) or "").strip() for field in _SETTINGS_FIELDS}
     # An unticked checkbox is simply absent from the form.
     values["allow_non_eu_llm"] = form.get("allow_non_eu_llm") == "true"
+    values["entity_type"] = (form.get("entity_type") or "").strip()
+    values["regimes"] = form.getlist("regimes")
+    values["nis2_override_reason"] = (form.get("nis2_override_reason") or "").strip()
+    values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
     try:
         validated = CustomerConfigIn(**values)
     except ValidationError as exc:
         errors = {str(err["loc"][0]): err["msg"].removeprefix("Value error, ") for err in exc.errors()}
         return _render_settings(request, user, config, values, errors, status_code=422)
-    changes = update_customer_config(db, config, validated.model_dump(), user)
+    try:
+        changes = update_customer_config(db, config, validated.model_dump(), user)
+    except ConfigValidationError as exc:
+        return _render_settings(request, user, config, values, {exc.field: str(exc)}, status_code=422)
     if not changes:
         return _redirect("/settings", msg="No changes to save")
     return _redirect("/settings", msg=f"Saved {len(changes)} change(s); recorded in the audit trail")
@@ -484,8 +525,66 @@ def incident_edit_draft_submit(
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
         return draft
-    draft_service.edit_draft(db, draft, content=content, actor=user)
+    try:
+        draft_service.edit_draft(db, draft, content=content, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
     return _redirect(f"/incidents/{incident_id}", msg="Draft updated")
+
+
+def _polish_action(db: Session, incident_id: str, draft_id: str, user: User, action, done: str):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    try:
+        action(db, draft, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
+    return _redirect(f"/incidents/{incident_id}", msg=done)
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/accept-polish")
+def incident_accept_polish_submit(
+    incident_id: str,
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_dashboard_user),
+):
+    return _polish_action(
+        db, incident_id, draft_id, user, draft_service.accept_polish, "Polished text accepted"
+    )
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/discard-polish")
+def incident_discard_polish_submit(
+    incident_id: str,
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_dashboard_user),
+):
+    return _polish_action(
+        db, incident_id, draft_id, user, draft_service.discard_polish, "Polish discarded; template text kept"
+    )
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/correction")
+def incident_start_correction_submit(
+    incident_id: str,
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_dashboard_user),
+):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    try:
+        correction = draft_service.start_correction(db, draft, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident_id}",
+        msg=f"Correction started as {correction.stage.value} v{correction.version}",
+    )
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
