@@ -221,7 +221,8 @@ Everything else is a thin layer around them.
     and logging an error when the trail does not verify or a copy cannot be
     stored ([`app/services/checkpoint_job.py`](app/services/checkpoint_job.py)).
     The Audit page's download and `python -m scripts.audit_checkpoint --out FILE`
-    (for cron) still work.
+    (for cron) still work. Backups, restores and how to check a restored
+    trail against the checkpoints: [`docs/backup-and-restore.md`](docs/backup-and-restore.md).
   - *The database.* On Postgres, triggers raise an error on `UPDATE`,
     `DELETE` and `TRUNCATE` of the audit table (migration 0010). The rules
     used before ignored the first two silently and never saw `TRUNCATE`,
