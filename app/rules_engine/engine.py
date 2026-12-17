@@ -39,7 +39,9 @@ def evaluate_framework(facts: IncidentFacts, ruleset: RuleSet) -> FrameworkEvalu
                 f"{', '.join(sorted(rule_missing)) or 'n/a'}"
             )
 
-    if ruleset.combinator == "all":
+    if ruleset.decision is not None:
+        overall = ruleset.decision.evaluate(facts)
+    elif ruleset.combinator == "all":
         if Tri.FALSE in per_rule_results:
             overall = Tri.FALSE
         elif Tri.UNKNOWN in per_rule_results:

@@ -348,3 +348,9 @@ select { background: white; }
   .row-overdue td:first-child { box-shadow: none; }
   tr:hover td { background: none; }
 }
+
+/* Classification facts: one fieldset per framework, label above input. */
+.fact-group { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 14px 14px; margin: 14px 0; min-width: 0; }
+.fact-group legend { font-weight: 600; padding: 0 6px; }
+.fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 16px; align-items: end; }
+.fact label { font-size: 0.85rem; }

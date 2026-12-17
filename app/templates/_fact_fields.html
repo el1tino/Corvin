@@ -1,0 +1,29 @@
+{# Every classification fact, from app/schemas/facts.py FACT_FIELDS.
+   Yes/no questions are Unknown / Yes / No selects: leaving one on Unknown
+   keeps the fact missing, so the engine says "needs human input" instead
+   of reading a blank as "No". #}
+{% macro fact_inputs(values, prefix="") %}
+{% for group in ["DORA", "NIS2", "GDPR"] %}
+<fieldset class="fact-group">
+  <legend>{{ group }}</legend>
+  <div class="fact-grid">
+  {% for f in fact_fields if f.group == group %}
+    {% set v = values.get(f.name) %}
+    <div class="fact">
+      <label for="{{ prefix }}{{ f.name }}">{{ f.label }}</label>
+      {% if f.kind == "yesno" %}
+      <select id="{{ prefix }}{{ f.name }}" name="{{ f.name }}">
+        <option value="" {{ 'selected' if v is none }}>Unknown</option>
+        <option value="yes" {{ 'selected' if v is sameas true }}>Yes</option>
+        <option value="no" {{ 'selected' if v is sameas false }}>No</option>
+      </select>
+      {% else %}
+      <input type="number" min="0" {% if f.kind == "percent" %}max="100"{% endif %} step="{{ f.step }}"
+             id="{{ prefix }}{{ f.name }}" name="{{ f.name }}" value="{{ v if v is not none else '' }}">
+      {% endif %}
+    </div>
+  {% endfor %}
+  </div>
+</fieldset>
+{% endfor %}
+{% endmacro %}

@@ -5,7 +5,9 @@ recording a submission, closing, logout."""
 
 import re
 
-from conftest import PASSWORD, USERS
+from conftest import PASSWORD, USERS, bearer
+
+from app.schemas.facts import FACT_FIELDS
 
 
 def login(client, role="compliance"):
@@ -29,6 +31,55 @@ def test_bad_login_shows_error(app_client):
     assert "Incorrect email or password" in app_client.get(resp.headers["location"]).text
 
 
+# As the facts form posts them: yes/no questions are Unknown/Yes/No selects.
+# Critical services plus two DORA thresholds (clients > 10%, critical-function
+# downtime > 2 hours): a major incident under DORA ruleset v2.
+MAJOR_FORM_FACTS = {
+    "critical_services_affected": "yes",
+    "malicious_unauthorised_access": "no",
+    "downtime_minutes": "400",
+    "downtime_affects_critical_functions": "yes",
+    "affected_clients_pct": "12.5",
+    "member_states_affected_count": "1",
+    "economic_impact_amount_eur": "20000",
+}
+
+
+def test_fact_form_keeps_unknown_answers_unknown(app_client):
+    """A yes/no fact left on "Unknown" must stay missing, not become "No":
+    the engine can only ask for an answer it knows it does not have."""
+    login(app_client)
+    page = app_client.get("/incidents/new").text
+    for f in FACT_FIELDS:
+        assert f'name="{f.name}"' in page, f.name
+        if f.kind == "yesno":
+            select = re.search(rf'<select id="{f.name}" name="{f.name}">(.*?)</select>', page, re.S).group(1)
+            assert re.search(r'<option value="" selected>Unknown</option>', select), f.name
+
+    resp = app_client.post(
+        "/incidents/new",
+        data={
+            "title": "Half-known outage",
+            "critical_services_affected": "yes",
+            "reputational_impact": "no",
+            "malicious_unauthorised_access": "",
+        },
+        follow_redirects=False,
+    )
+    incident_id = resp.headers["location"].split("/")[-1].split("?")[0]
+    facts = app_client.get(f"/api/incidents/{incident_id}", headers=bearer(app_client, "analyst")).json()[
+        "facts"
+    ]
+    assert facts == {"critical_services_affected": True, "reputational_impact": False}
+
+    # The edit form shows the stored answers, including the unknown ones.
+    page = app_client.get(f"/incidents/{incident_id}").text
+    select = re.search(r'<select id="edit-reputational_impact".*?</select>', page, re.S).group(0)
+    assert '<option value="no" selected>No</option>' in select
+    select = re.search(r'<select id="edit-malicious_unauthorised_access".*?</select>', page, re.S).group(0)
+    assert '<option value="" selected>Unknown</option>' in select
+
+
 def test_full_walkthrough_through_the_html_forms(app_client):
     login(app_client)
     assert "No incidents yet" in app_client.get("/dashboard").text
@@ -40,11 +91,7 @@ def test_full_walkthrough_through_the_html_forms(app_client):
             "description": "Encrypted shares detected overnight",
             "detected_at": "2026-04-01T02:00",
             "awareness_at": "2026-04-01T02:30",
-            "critical_services_affected": "on",
-            "downtime_minutes": "400",
-            "affected_clients_pct": "12.5",
-            "member_states_affected_count": "1",
-            "economic_impact_amount_eur": "20000",
+            **MAJOR_FORM_FACTS,
         },
         follow_redirects=False,
     )
@@ -65,8 +112,8 @@ def test_full_walkthrough_through_the_html_forms(app_client):
     resp = app_client.post(
         f"{url}/facts",
         data={
+            **MAJOR_FORM_FACTS,
             "downtime_minutes": "500",
-            "critical_services_affected": "on",
             "awareness_at": "2026-04-01T02:30",
         },
         follow_redirects=False,

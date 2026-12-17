@@ -29,7 +29,7 @@ from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import CustomerConfigIn
-from ..schemas.facts import IncidentFacts
+from ..schemas.facts import FACT_FIELDS, IncidentFacts
 from ..services import clock_service, dashboard_service, draft_service, incident_service
 from ..services.config_service import update_customer_config
 from ..services.user_service import end_sessions
@@ -66,6 +66,7 @@ templates.env.globals["dashboard_url"] = dashboard_url
 _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
 }
+templates.env.globals["fact_fields"] = FACT_FIELDS
 
 
 def _redirect(url: str, *, msg: str | None = None, err: str | None = None) -> RedirectResponse:
@@ -96,7 +97,13 @@ def _facts_from_form(form) -> dict:
     facts: dict = {}
     for field in IncidentFacts.model_fields:
         if field in _BOOL_FACTS:
-            facts[field] = field in form
+            # Unknown / Yes / No. Anything but an explicit answer stays
+            # missing, so the engine can ask for it rather than assume "No".
+            answer = form.get(field)
+            if answer in ("yes", "on", "true"):
+                facts[field] = True
+            elif answer in ("no", "false"):
+                facts[field] = False
             continue
         raw = form.get(field)
         if raw in (None, ""):

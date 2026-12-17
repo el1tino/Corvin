@@ -36,6 +36,7 @@ def test_full_demo_walkthrough(app_client):
     assert run["results"]["gdpr"]["result"] == "reportable"
     assert run["results"]["nis2"]["result"] == "not_reportable"
     assert "dora.data_losses" in run["results"]["dora"]["fired_rules"]
+    assert "dora.malicious_access" in run["results"]["dora"]["fired_rules"]
 
     # 4. Named sign-off.
     resp = app_client.post(

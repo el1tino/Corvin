@@ -56,6 +56,8 @@ regulatory audience, and correct grammar.
 def _placeholder(value: Any, description: str) -> str:
     if value is None or value == "":
         return f"[PLACEHOLDER: {description}]"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
     return str(value)
 
 

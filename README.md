@@ -22,7 +22,7 @@ disagree on what counts, who to tell, and when the clock started:
 
 | Framework | Reportable when... | Clocks | Runs from |
 |---|---|---|---|
-| **DORA** (Reg. 2022/2554) | ICT incident crosses "major" thresholds: clients affected, downtime, geography, data loss, economic impact | Initial **4h** · Intermediate **72h** · Final **1 month** | Classification as major (capped at 24h from awareness), then *each previous report* |
+| **DORA** (Reg. 2022/2554) | Major under Delegated Reg. 2024/1772 Art. 8: critical services affected AND either malicious unauthorised access or two or more Art. 9 thresholds (clients/counterparts/transactions, reputation, duration/downtime, geography, data loss, economic impact) | Initial **4h** · Intermediate **72h** · Final **1 month** | Classification as major (capped at 24h from awareness), then *each previous report* |
 | **NIS2** (Dir. 2022/2555) | Severe operational/financial disruption, or considerable damage to others | Early warning **24h** · Notification **72h** · Final **1 month** | Awareness |
 | **GDPR** (Art. 33 and 34) | Personal data breach not unlikely to risk individuals | Supervisory authority **72h** · Data subjects *without undue delay* if high risk | Awareness |
 
@@ -231,6 +231,8 @@ X-Webhook-Token: <WEBHOOK_TOKEN>
   "facts": {
     "personal_data_involved": true,
     "breach_likely_risk_to_individuals": true,
+    "critical_services_affected": true,
+    "malicious_unauthorised_access": true,
     "affected_clients_pct": 12,
     "downtime_minutes": 45
   }

@@ -52,6 +52,11 @@ def build_payload(*, affected_mailboxes: int, records_exfiltrated: int) -> dict:
             "breach_likely_high_risk_to_individuals": records_exfiltrated > 1000,
             "data_subjects_affected_count": records_exfiltrated,
             "data_loss_confidentiality": True,
+            # A confirmed mailbox compromise used to exfiltrate data is a
+            # successful, malicious and unauthorised access (DORA, Delegated
+            # Regulation 2024/1772 Article 9(5)(b)). The DORA facts the
+            # scanner cannot know are left out for a person to answer.
+            "malicious_unauthorised_access": True,
             "critical_services_affected": False,
             "affected_clients_pct": round(min(affected_mailboxes / 500 * 100, 100), 1),
             "downtime_minutes": 0,

@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ incident.title }}{% endblock %}
 {% block content %}
+{% from "_fact_fields.html" import fact_inputs %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
@@ -59,35 +60,7 @@
           <input type="datetime-local" name="awareness_at" value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') if incident.awareness_at else '' }}">
         </div>
       </div>
-      <div class="grid">
-        <div>
-          <label>Clients affected (%)</label>
-          <input type="number" step="0.1" name="affected_clients_pct" value="{{ incident.facts.get('affected_clients_pct', '') }}">
-          <label>Financial counterparts affected (%)</label>
-          <input type="number" step="0.1" name="affected_financial_counterparts_pct" value="{{ incident.facts.get('affected_financial_counterparts_pct', '') }}">
-          <label>Downtime (minutes)</label>
-          <input type="number" name="downtime_minutes" value="{{ incident.facts.get('downtime_minutes', '') }}">
-          <div class="checkbox-row"><input type="checkbox" name="critical_services_affected" {{ 'checked' if incident.facts.get('critical_services_affected') }}><label style="margin:0">Critical/important function affected</label></div>
-          <label>EU member states affected</label>
-          <input type="number" name="member_states_affected_count" value="{{ incident.facts.get('member_states_affected_count', '') }}">
-          <label>Estimated economic impact (EUR)</label>
-          <input type="number" name="economic_impact_amount_eur" value="{{ incident.facts.get('economic_impact_amount_eur', '') }}">
-          <label>Data subjects affected (count)</label>
-          <input type="number" name="data_subjects_affected_count" value="{{ incident.facts.get('data_subjects_affected_count', '') }}">
-        </div>
-        <div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_confidentiality" {{ 'checked' if incident.facts.get('data_loss_confidentiality') }}><label style="margin:0">Data loss: confidentiality</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_integrity" {{ 'checked' if incident.facts.get('data_loss_integrity') }}><label style="margin:0">Data loss: integrity</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_availability" {{ 'checked' if incident.facts.get('data_loss_availability') }}><label style="margin:0">Data loss: availability</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_authenticity" {{ 'checked' if incident.facts.get('data_loss_authenticity') }}><label style="margin:0">Data loss: authenticity</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="severe_operational_disruption" {{ 'checked' if incident.facts.get('severe_operational_disruption') }}><label style="margin:0">Severe operational disruption (NIS2)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="significant_financial_loss" {{ 'checked' if incident.facts.get('significant_financial_loss') }}><label style="margin:0">Significant financial loss (NIS2)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="affects_other_persons_considerable_damage" {{ 'checked' if incident.facts.get('affects_other_persons_considerable_damage') }}><label style="margin:0">Considerable damage to others (NIS2)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="personal_data_involved" {{ 'checked' if incident.facts.get('personal_data_involved') }}><label style="margin:0">Personal data involved (GDPR)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="breach_likely_risk_to_individuals" {{ 'checked' if incident.facts.get('breach_likely_risk_to_individuals') }}><label style="margin:0">Likely risk to individuals (Art. 33)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="breach_likely_high_risk_to_individuals" {{ 'checked' if incident.facts.get('breach_likely_high_risk_to_individuals') }}><label style="margin:0">Likely HIGH risk (Art. 34)</label></div>
-        </div>
-      </div>
+      {{ fact_inputs(incident.facts, prefix="edit-") }}
       <button class="btn secondary" type="submit">Save facts</button>
     </form>
   </details>

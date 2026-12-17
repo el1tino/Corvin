@@ -7,7 +7,15 @@ MANUAL_INCIDENT = {
     "title": "Payments API outage",
     "description": "Failed migration took payments down.",
     "awareness_at": "2026-04-01T02:30:00Z",
-    "facts": {"critical_services_affected": True, "downtime_minutes": 400},
+    # Critical services plus two DORA Article 9 thresholds (clients > 10%,
+    # critical-function downtime > 2 hours): major under ruleset v2.
+    "facts": {
+        "critical_services_affected": True,
+        "malicious_unauthorised_access": False,
+        "affected_clients_pct": 20,
+        "downtime_minutes": 400,
+        "downtime_affects_critical_functions": True,
+    },
 }
 
 

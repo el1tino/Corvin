@@ -5,6 +5,7 @@ submitted notification has met is never reported as due again."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from conftest import DORA_V2_NOT_MET
 
 from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, Role, User
@@ -12,7 +13,11 @@ from app.models.customer_config import SINGLETON_ID
 from app.services import clock_service, dashboard_service, draft_service, incident_service
 from app.services.dashboard_service import relative_due
 
+# Two Article 9 thresholds (clients > 10%, critical-function downtime > 2h)
+# with critical services affected: a DORA major incident under ruleset v2.
 DORA_ONLY = {
+    **DORA_V2_NOT_MET,
+    "downtime_affects_critical_functions": True,
     "affected_clients_pct": 20,
     "critical_services_affected": True,
     "downtime_minutes": 300,
