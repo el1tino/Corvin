@@ -2,6 +2,7 @@
 review flagged are pinned here: no unsourced statistics, no claim that the
 audit trail "proves" knowledge, and the known limitations stated."""
 
+import re
 from pathlib import Path
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
@@ -49,3 +50,13 @@ def test_audit_section_matches_the_v2_trail():
     limitations = README.split("## Scope and honest limitations", 1)[1]
     for phrase in ("after the last checkpoint", "owns the audit table"):
         assert phrase in limitations, phrase
+
+
+def test_links_to_repository_files_resolve():
+    """Every relative link in the README and docs/ points at a file that exists."""
+    root = Path(__file__).resolve().parent.parent
+    for page in [root / "README.md", *sorted((root / "docs").glob("*.md"))]:
+        for target in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", page.read_text()):
+            if "://" in target or target.startswith("mailto:"):
+                continue
+            assert (page.parent / target).exists(), f"{page.name} links to missing {target}"

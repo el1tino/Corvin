@@ -98,6 +98,13 @@ class Settings(BaseSettings):
     # key, base64. Empty turns checkpoints off. Keep it out of the database
     # and its backups; make one with `python -m scripts.audit_checkpoint --generate-key`.
     audit_signing_key: str = ""
+    # Scheduled checkpoints (app/services/checkpoint_job.py): where the app
+    # stores each one outside the database, a file it appends to (put it on
+    # a volume the database host cannot write) and/or a URL it POSTs to.
+    # Either one turns the schedule on; both need AUDIT_SIGNING_KEY.
+    audit_checkpoint_file: str = ""
+    audit_checkpoint_webhook_url: str = ""  # a secret if it carries a token
+    audit_checkpoint_interval_seconds: int = 900  # 0: no in-app loop (use the CLI from cron)
 
     @property
     def is_production(self) -> bool:

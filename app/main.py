@@ -28,9 +28,17 @@ from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
 from .config import get_settings
-from .database import get_db
+from .database import get_db, get_session_factory
 from .notifications import build_notifiers
+from .security_headers import apply_security_headers
 from .services import reminder_service
+from .services.audit_log_service import CheckpointRefused
+from .services.checkpoint_job import (
+    CheckpointConfigError,
+    CheckpointDeliveryFailed,
+    CheckpointJob,
+    build_checkpoint_sinks,
+)
 
 logger = logging.getLogger("corvin")
 
@@ -81,13 +89,28 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if channels and interval > 0:
         logger.info("Deadline reminders on (%s), checked every %ss", ", ".join(channels), interval)
         reminders = asyncio.create_task(_reminder_loop(interval))
+
+    try:
+        sinks = build_checkpoint_sinks(settings)
+    except CheckpointConfigError as exc:
+        raise RuntimeError(f"Refusing to start: {exc}.") from exc
+    checkpoints = None
+    checkpoint_interval = settings.audit_checkpoint_interval_seconds
+    if sinks and checkpoint_interval > 0:
+        logger.info(
+            "Signed audit checkpoints on (%s), every %ss",
+            ", ".join(sink.name for sink in sinks),
+            checkpoint_interval,
+        )
+        checkpoints = asyncio.create_task(_checkpoint_loop(CheckpointJob(sinks), checkpoint_interval))
     try:
         yield
     finally:
-        if reminders is not None:
-            reminders.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await reminders
+        for task in (reminders, checkpoints):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
 
 async def _reminder_loop(interval_seconds: int) -> None:
@@ -98,6 +121,29 @@ async def _reminder_loop(interval_seconds: int) -> None:
             await asyncio.to_thread(reminder_service.run_once)
         except Exception:
             logger.exception("Deadline reminder pass failed")
+        await asyncio.sleep(interval_seconds)
+
+
+def _checkpoint_pass(job: CheckpointJob) -> None:
+    db = get_session_factory()()
+    try:
+        checkpoint = job.run_once(db, get_settings())
+    finally:
+        db.close()
+    if checkpoint is not None:
+        logger.info("Signed audit checkpoint at event #%s stored", checkpoint["seq"])
+
+
+async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
+    """Like the reminder loop: blocking work in a worker thread, and a
+    failed pass is logged (as an error: tampering evidence is at stake), not fatal."""
+    while True:
+        try:
+            await asyncio.to_thread(_checkpoint_pass, job)
+        except (CheckpointRefused, CheckpointDeliveryFailed) as exc:
+            logger.error("Audit checkpoint failed: %s", exc)
+        except Exception:
+            logger.exception("Audit checkpoint pass failed")
         await asyncio.sleep(interval_seconds)
 
 
@@ -122,6 +168,14 @@ async def _refuse_cross_site_requests(request: Request, call_next):
         )
         return cross_site_refusal()
     return await call_next(request)
+
+
+# Added after the cross-site check so it wraps it: a refusal gets the headers too.
+@app.middleware("http")
+async def _add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    apply_security_headers(response.headers, request.url.path, production=get_settings().is_production)
+    return response
 
 
 app.include_router(auth_router)
