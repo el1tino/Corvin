@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ incident.title }}{% endblock %}
 {% block content %}
+{% from "_fact_fields.html" import fact_inputs %}
 
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px">
@@ -59,35 +60,7 @@
           <input type="datetime-local" name="awareness_at" value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') if incident.awareness_at else '' }}">
         </div>
       </div>
-      <div class="grid">
-        <div>
-          <label>Clients affected (%)</label>
-          <input type="number" step="0.1" name="affected_clients_pct" value="{{ incident.facts.get('affected_clients_pct', '') }}">
-          <label>Financial counterparts affected (%)</label>
-          <input type="number" step="0.1" name="affected_financial_counterparts_pct" value="{{ incident.facts.get('affected_financial_counterparts_pct', '') }}">
-          <label>Downtime (minutes)</label>
-          <input type="number" name="downtime_minutes" value="{{ incident.facts.get('downtime_minutes', '') }}">
-          <div class="checkbox-row"><input type="checkbox" name="critical_services_affected" {{ 'checked' if incident.facts.get('critical_services_affected') }}><label style="margin:0">Critical/important function affected</label></div>
-          <label>EU member states affected</label>
-          <input type="number" name="member_states_affected_count" value="{{ incident.facts.get('member_states_affected_count', '') }}">
-          <label>Estimated economic impact (EUR)</label>
-          <input type="number" name="economic_impact_amount_eur" value="{{ incident.facts.get('economic_impact_amount_eur', '') }}">
-          <label>Data subjects affected (count)</label>
-          <input type="number" name="data_subjects_affected_count" value="{{ incident.facts.get('data_subjects_affected_count', '') }}">
-        </div>
-        <div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_confidentiality" {{ 'checked' if incident.facts.get('data_loss_confidentiality') }}><label style="margin:0">Data loss: confidentiality</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_integrity" {{ 'checked' if incident.facts.get('data_loss_integrity') }}><label style="margin:0">Data loss: integrity</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_availability" {{ 'checked' if incident.facts.get('data_loss_availability') }}><label style="margin:0">Data loss: availability</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="data_loss_authenticity" {{ 'checked' if incident.facts.get('data_loss_authenticity') }}><label style="margin:0">Data loss: authenticity</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="severe_operational_disruption" {{ 'checked' if incident.facts.get('severe_operational_disruption') }}><label style="margin:0">Severe operational disruption (NIS2)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="significant_financial_loss" {{ 'checked' if incident.facts.get('significant_financial_loss') }}><label style="margin:0">Significant financial loss (NIS2)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="affects_other_persons_considerable_damage" {{ 'checked' if incident.facts.get('affects_other_persons_considerable_damage') }}><label style="margin:0">Considerable damage to others (NIS2)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="personal_data_involved" {{ 'checked' if incident.facts.get('personal_data_involved') }}><label style="margin:0">Personal data involved (GDPR)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="breach_likely_risk_to_individuals" {{ 'checked' if incident.facts.get('breach_likely_risk_to_individuals') }}><label style="margin:0">Likely risk to individuals (Art. 33)</label></div>
-          <div class="checkbox-row"><input type="checkbox" name="breach_likely_high_risk_to_individuals" {{ 'checked' if incident.facts.get('breach_likely_high_risk_to_individuals') }}><label style="margin:0">Likely HIGH risk (Art. 34)</label></div>
-        </div>
-      </div>
+      {{ fact_inputs(incident.facts, prefix="edit-") }}
       <button class="btn secondary" type="submit">Save facts</button>
     </form>
   </details>
@@ -103,12 +76,16 @@
     {% if facts_changed_since_run %}
       <p class="flash flash-error">Facts have changed since this run. Re-run classification before confirming.</p>
     {% endif %}
+    {% if latest_run.applicability and latest_run.applicability.warning %}
+      <p class="flash flash-warn" role="note">{{ latest_run.applicability.warning }}</p>
+    {% endif %}
     <div class="grid" style="margin-top:16px">
       {% for fw, result in latest_run.results.items() %}
       <div class="card" style="margin-bottom:0">
         <strong>{{ fw.upper() }}</strong>
         <span class="badge badge-{{ result.result }}">{{ result.result.replace('_',' ') }}</span>
-        <p style="font-size:0.85rem">{{ result.label }} <span class="muted">(ruleset v{{ latest_run.ruleset_versions.get(fw) }})</span></p>
+        <p style="font-size:0.85rem">{{ result.label }}
+          {% if fw in latest_run.ruleset_versions %}<span class="muted">(ruleset v{{ latest_run.ruleset_versions[fw] }})</span>{% endif %}</p>
         <ul class="explanations">
           {% for line in result.explanations %}
           <li>{{ line }}</li>
@@ -143,7 +120,10 @@
   <h3>Deadline clocks</h3>
   {% for fw, clock in clocks.items() %}
   <h4>{{ fw.upper() }}{% if clock.capped_by_24h_rule is defined and clock.capped_by_24h_rule %}
-    <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}</h4>
+    <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}
+    {% if clock.classified_after_24h is defined and clock.classified_after_24h %}
+    <span class="badge badge-needs_human_input">Classified after 24h: initial due 4h from classification</span>{% endif %}</h4>
+  <div class="table-wrap">
   <table>
     <thead><tr><th>Milestone</th><th>Due ({{ tz }})</th><th>Remaining</th><th>Basis</th></tr></thead>
     <tbody>
@@ -152,7 +132,8 @@
       {% set late = d.due_at < now and not is_met %}
       <tr>
         <td>{{ d.label }}{% if d.provisional and not is_met %} <em class="muted">(provisional)</em>{% endif %}</td>
-        <td class="deadline {{ 'overdue' if late }}">{{ d.due_at|localtime(tz) }}</td>
+        <td class="deadline {{ 'overdue' if late }}">{{ d.due_at|localtime(tz) }}
+          {% if d.adjustment %}<p class="deadline-note{{ ' deadline-moved' if d.original_due_at }}">{{ d.adjustment }}</p>{% endif %}</td>
         <td class="deadline {{ 'overdue' if late }}">
           {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}{% endif %}
         </td>
@@ -161,6 +142,7 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% if clock.data_subject_notification_required is defined and clock.data_subject_notification_required %}
   <p class="flash flash-error" style="margin-top:8px">Assessed as high risk to individuals: data subjects must be informed
     without undue delay (Art. 34). No fixed statutory deadline; treat as an open action.</p>
@@ -195,7 +177,45 @@
       Text: {{ draft.model_used }} &middot; {{ draft.placeholders|length }} open placeholder(s)
       {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
       {% if draft.submitted_at %} &middot; <strong>submitted {{ draft.submitted_at|localtime(tz) }}</strong>{% endif %}
+      {% if draft.polish_review == 'accepted' and draft.polish_accepted_by %} &middot; AI-polished text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
     </p>
+    {% if draft.polish_review == 'pending' %}
+    <div class="polish-review" role="region" aria-label="AI polish review">
+      <p><strong>Review the AI-polished text.</strong> The model may only reword prose; Corvin has already
+        checked that field lines, numbers, dates, names, identifiers and yes/no answers are unchanged.
+        A named person must accept the polished text before this draft can be exported.</p>
+      {% set diff = polish_diff(draft) %}
+      {% if diff %}
+      <p class="muted">Changes from the template text (<span class="diff-del">removed</span>, <span class="diff-add">added</span>):</p>
+      <pre class="diff">{% for op, line in diff %}{% if op == '-' %}<span class="diff-del">- {{ line }}</span>
+{% elif op == '+' %}<span class="diff-add">+ {{ line }}</span>
+{% else %}  {{ line }}
+{% endif %}{% endfor %}</pre>
+      {% else %}
+      <p class="muted">No template text is stored for this draft (it was generated before polish checks existed). Read the whole text before accepting it.</p>
+      {% endif %}
+      <div class="btn-row">
+        <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/accept-polish">
+          <button class="btn" type="submit">Accept polished text as {{ user.full_name }}</button>
+        </form>
+        {% if draft.deterministic_content is not none %}
+        <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/discard-polish">
+          <button class="btn secondary" type="submit">Discard polish, keep template text</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+    {% if draft.submitted_at %}
+    <details>
+      <summary style="cursor:pointer">View content (as submitted, read only)</summary>
+      <pre class="draft-text">{{ draft.content }}</pre>
+    </details>
+    <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/correction">
+      <p class="muted">Submitted drafts are locked. A correction starts a new version from this text.</p>
+      <button class="btn secondary" type="submit">Start a correction (new version)</button>
+    </form>
+    {% else %}
     <details>
       <summary style="cursor:pointer">View / edit content</summary>
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/edit">
@@ -203,7 +223,9 @@
         <button class="btn secondary" type="submit">Save edits</button>
       </form>
     </details>
+    {% endif %}
     <div class="btn-row">
+      {% if draft.polish_review != 'pending' %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/export">
         <input type="hidden" name="fmt" value="pdf">
         <button class="btn" type="submit">Export PDF</button>
@@ -212,6 +234,7 @@
         <input type="hidden" name="fmt" value="docx">
         <button class="btn" type="submit">Export DOCX</button>
       </form>
+      {% endif %}
       {% if not draft.submitted_at %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted"
             onsubmit="return confirm('Record that this draft was submitted to the authority now?')">

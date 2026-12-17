@@ -13,18 +13,33 @@ from typing import Any
 
 import yaml
 
-from .models import Combinator, Condition, LogicNode, Rule, RuleSet
+from .models import AtLeast, Combinator, Condition, LogicNode, Rule, RuleRef, RuleSet
 
 RULES_DIR = Path(__file__).parent / "rules"
 
 
-def _parse_logic(node: dict[str, Any]) -> LogicNode:
+def _parse_logic(node: dict[str, Any], rules: dict[str, Rule] | None = None) -> LogicNode:
+    """`rules` is only given when parsing a ruleset's `decision`, the one
+    place where `{rule: <id>}` references are allowed."""
+
+    def parse(child: dict[str, Any]) -> LogicNode:
+        return _parse_logic(child, rules)
+
     if "any" in node:
-        return Combinator(kind="any", children=tuple(_parse_logic(c) for c in node["any"]))
+        return Combinator(kind="any", children=tuple(parse(c) for c in node["any"]))
     if "all" in node:
-        return Combinator(kind="all", children=tuple(_parse_logic(c) for c in node["all"]))
+        return Combinator(kind="all", children=tuple(parse(c) for c in node["all"]))
     if "not" in node:
-        return Combinator(kind="not", children=(_parse_logic(node["not"]),))
+        return Combinator(kind="not", children=(parse(node["not"]),))
+    if "at_least" in node:
+        n, children = int(node["at_least"]), tuple(parse(c) for c in node["of"])
+        if not 1 <= n <= len(children):
+            raise ValueError(f"at_least must be between 1 and {len(children)}, got {n}")
+        return AtLeast(n=n, children=children)
+    if "rule" in node and rules is not None:
+        if node["rule"] not in rules:
+            raise ValueError(f"Decision refers to an unknown rule: {node['rule']!r}")
+        return RuleRef(rule_id=node["rule"], logic=rules[node["rule"]].logic)
     if "field" in node:
         return Condition(field=node["field"], op=node["op"], value=node.get("value"))
     raise ValueError(f"Unrecognized logic node: {node!r}")
@@ -36,8 +51,12 @@ def parse_ruleset(data: dict[str, Any]) -> RuleSet:
         Rule(id=r["id"], description=r["description"].strip(), logic=_parse_logic(r["logic"]))
         for r in data["rules"]
     )
+    decision = None
+    if "decision" in data:
+        decision = _parse_logic(data["decision"], {r.id: r for r in rules})
     return RuleSet(
         framework=data["framework"],
+        decision=decision,
         version=int(data["version"]),
         title=data.get("title", data["framework"]),
         combinator=data.get("combinator", "any"),

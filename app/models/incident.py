@@ -40,6 +40,12 @@ class Incident(Base, UUIDPk, Timestamped):
     )
     source_system: Mapped[str] = mapped_column(String(100), default="")
     source_reference: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # sha256 of (source_system, source_reference) for webhook incidents that
+    # carry a reference; unique, so a repeat delivery of the same alert
+    # finds the incident it already created, even under concurrent requests.
+    # NULL without a reference (nothing to match on) and on duplicates that
+    # existed before this column (see migration 0009).
+    source_key: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
     raw_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     # The classification-engine input. See app.rules_engine.IncidentFacts for

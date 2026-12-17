@@ -1,10 +1,19 @@
-from .hashing import GENESIS_HASH, compute_event_hash
+from .hashing import (
+    CURRENT_HASH_VERSION,
+    GENESIS_HASH,
+    compute_body_hash_v2,
+    compute_event_hash,
+    compute_link_hash_v2,
+)
 from .models import AuditEventRecord
 from .verify import VerificationResult, verify_chain
 
 __all__ = [
+    "CURRENT_HASH_VERSION",
     "GENESIS_HASH",
+    "compute_body_hash_v2",
     "compute_event_hash",
+    "compute_link_hash_v2",
     "AuditEventRecord",
     "VerificationResult",
     "verify_chain",

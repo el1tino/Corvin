@@ -78,7 +78,7 @@ class Summary:
 def _framework_badges(run: ClassificationRun | None) -> dict[str, dict]:
     if run is None:
         return {}
-    return {fw: r for fw, r in run.results.items() if r["result"] != "not_reportable"}
+    return {fw: r for fw, r in run.results.items() if r["result"] not in ("not_reportable", "not_applicable")}
 
 
 def next_action(incident: Incident, nearest: OpenDeadline | None, now: datetime) -> NextAction:

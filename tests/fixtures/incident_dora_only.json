@@ -2,15 +2,24 @@
   "title": "Core payments API outage after failed database migration",
   "description": "A botched schema migration on the primary payments database took the core payments API down across all EU regions for over three hours.",
   "facts": {
-    "affected_clients_pct": 18.5,
-    "affected_financial_counterparts_pct": 4.0,
-    "downtime_minutes": 210,
     "critical_services_affected": true,
+    "malicious_unauthorised_access": false,
+    "affected_clients_pct": 18.5,
+    "affected_clients_count": 45000,
+    "affected_financial_counterparts_pct": 4.0,
+    "affected_transactions_count_pct": 22.0,
+    "affected_transactions_value_pct": 15.0,
+    "relevant_clients_or_counterparts_affected": false,
+    "reputational_impact": false,
+    "incident_duration_hours": 3.5,
+    "downtime_minutes": 210,
+    "downtime_affects_critical_functions": true,
     "member_states_affected_count": 3,
     "data_loss_confidentiality": false,
     "data_loss_integrity": false,
     "data_loss_availability": false,
     "data_loss_authenticity": false,
+    "data_loss_adverse_impact": false,
     "economic_impact_amount_eur": 340000,
     "severe_operational_disruption": false,
     "significant_financial_loss": false,
@@ -18,5 +27,9 @@
     "personal_data_involved": false,
     "breach_likely_risk_to_individuals": false
   },
-  "expected": { "dora": "reportable", "nis2": "not_reportable", "gdpr": "not_reportable" }
+  "expected": {
+    "dora": "reportable",
+    "nis2": "not_reportable",
+    "gdpr": "not_reportable"
+  }
 }

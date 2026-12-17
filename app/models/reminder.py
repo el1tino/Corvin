@@ -30,6 +30,10 @@ class DeadlineReminder(Base, UUIDPk, Timestamped):
     incident_id: Mapped[str] = mapped_column(ForeignKey("incidents.id"), nullable=False, index=True)
     framework: Mapped[str] = mapped_column(String(20), nullable=False)
     milestone: Mapped[str] = mapped_column(String(100), nullable=False)
-    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # "due_soon" or "overdue"
+    # "due_soon" or "overdue" for a statutory deadline; before sign-off,
+    # "signoff_due_soon" or "signoff_passed" (framework "signoff"), and
+    # "no_awareness" (framework "incident") for an incident with no
+    # awareness time. See app/services/reminder_service.py.
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
     due_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     channels: Mapped[list] = mapped_column(JSON, default=list)

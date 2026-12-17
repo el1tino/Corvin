@@ -126,14 +126,18 @@ def test_a_submitted_notification_is_never_reminded_about(app_client, db, incide
     )
 
 
-def test_closed_and_unconfirmed_incidents_get_no_reminders(app_client, db, incident_id):
+def test_closed_and_unconfirmed_incidents_get_no_deadline_reminders(app_client, db, incident_id):
     far_future = outstanding(db, incident_id)[-1].deadline.due_at + timedelta(days=30)
     app_client.post(f"/api/incidents/{incident_id}/close", headers=bearer(app_client, "compliance"))
     unconfirmed = post_webhook(app_client, {**_payload(), "source_reference": "PS-0002"})
     app_client.post(f"/api/incidents/{unconfirmed['id']}/classify", headers=bearer(app_client, "compliance"))
 
     channel = FakeChannel()
-    assert send(db, [channel], far_future) == [] and channel.sent == []
+    send(db, [channel], far_future)
+    # The closed incident gets nothing. The unconfirmed one gets no deadline
+    # reminder, only "classification not confirmed" (tests/test_signoff_reminders.py).
+    assert [s.split(",")[0] for s, _ in channel.sent] == ["Corvin: classification not confirmed"]
+    assert unconfirmed["id"] in channel.sent[0][1]
 
 
 def _payload():

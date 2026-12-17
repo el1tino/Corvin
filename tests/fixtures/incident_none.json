@@ -2,15 +2,24 @@
   "title": "Single employee laptop briefly disconnected from VPN",
   "description": "A field sales laptop lost VPN connectivity for four minutes during a routine ISP failover; no service impact, no data involved, fully resolved automatically.",
   "facts": {
-    "affected_clients_pct": 0,
-    "affected_financial_counterparts_pct": 0,
-    "downtime_minutes": 4,
     "critical_services_affected": false,
+    "malicious_unauthorised_access": false,
+    "affected_clients_pct": 0,
+    "affected_clients_count": 0,
+    "affected_financial_counterparts_pct": 0,
+    "affected_transactions_count_pct": 0,
+    "affected_transactions_value_pct": 0,
+    "relevant_clients_or_counterparts_affected": false,
+    "reputational_impact": false,
+    "incident_duration_hours": 0.1,
+    "downtime_minutes": 4,
+    "downtime_affects_critical_functions": false,
     "member_states_affected_count": 0,
     "data_loss_confidentiality": false,
     "data_loss_integrity": false,
     "data_loss_availability": false,
     "data_loss_authenticity": false,
+    "data_loss_adverse_impact": false,
     "economic_impact_amount_eur": 0,
     "severe_operational_disruption": false,
     "significant_financial_loss": false,
@@ -18,5 +27,9 @@
     "personal_data_involved": false,
     "breach_likely_risk_to_individuals": false
   },
-  "expected": { "dora": "not_reportable", "nis2": "not_reportable", "gdpr": "not_reportable" }
+  "expected": {
+    "dora": "not_reportable",
+    "nis2": "not_reportable",
+    "gdpr": "not_reportable"
+  }
 }

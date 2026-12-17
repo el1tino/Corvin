@@ -3,7 +3,7 @@
 **Compliance-aware incident-response orchestrator for EU financial entities.**
 Security incidents flow from detection (SIEM/EDR webhook or manual entry) into
 pre-classified, deadline-tracked DORA / NIS2 / GDPR notifications, backed by a
-hash-chained audit trail that proves what the team knew and when.
+hash-chained audit trail that keeps a tamper-evident record of decisions and actions.
 
 [![CI](https://github.com/el1tino/Corvin/actions/workflows/ci.yml/badge.svg)](https://github.com/el1tino/Corvin/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -22,13 +22,14 @@ disagree on what counts, who to tell, and when the clock started:
 
 | Framework | Reportable when... | Clocks | Runs from |
 |---|---|---|---|
-| **DORA** (Reg. 2022/2554) | ICT incident crosses "major" thresholds: clients affected, downtime, geography, data loss, economic impact | Initial **4h** · Intermediate **72h** · Final **1 month** | Classification as major (capped at 24h from awareness), then *each previous report* |
-| **NIS2** (Dir. 2022/2555) | Severe operational/financial disruption, or considerable damage to others | Early warning **24h** · Notification **72h** · Final **1 month** | Awareness |
+| **DORA** (Reg. 2022/2554) | Major under Delegated Reg. 2024/1772 Art. 8: critical services affected AND either malicious unauthorised access or two or more Art. 9 thresholds (clients/counterparts/transactions, reputation, duration/downtime, geography, data loss, economic impact) | Initial **4h** · Intermediate **72h** · Final **1 month** (Delegated Reg. 2025/301 Art. 5) | Classification as major (capped at 24h from awareness unless classified later), then *the previous report actually sent* |
+| **NIS2** (Dir. 2022/2555) | Severe operational/financial disruption, or considerable damage to others | Early warning **24h** · Notification **72h** · Final **1 month** (Art. 23(4)) | Awareness; the final report runs from the notification actually submitted |
 | **GDPR** (Art. 33 and 34) | Personal data breach not unlikely to risk individuals | Supervisory authority **72h** · Data subjects *without undue delay* if high risk | Awareness |
 
-Roughly 62% of ICT incidents at financial institutions involve personal data,
-so an incident is routinely reportable under several regimes at the same time.
-Existing GRC tools are registers someone types into after the fact. Corvin is
+One incident can be reportable under more than one regime at the same time:
+a DORA major incident can also be a GDPR personal data breach. For financial
+entities covered by DORA, NIS2 incident reporting gives way to DORA (NIS2
+Art. 4(1)), so which regimes apply depends on the entity. Existing GRC tools are registers someone types into after the fact. Corvin is
 the bridge from the SOC: intake, classification, and deadline math happen
 automatically; a **named human** confirms before anything becomes authoritative;
 the tool drafts and exports, and a person submits.
@@ -36,22 +37,42 @@ the tool drafts and exports, and a person submits.
 ## What it does
 
 1. **Intake.** One documented JSON webhook any SIEM/EDR/scanner can post to, plus a manual form.
+   The same alert sent twice (same `source_system` and `source_reference`)
+   returns the existing incident and logs the repeat delivery without
+   touching its facts, also when the two arrive at the same moment.
 2. **Classification.** A transparent, versioned, *rules-as-data* engine returns
    `reportable` / `not_reportable` / `needs_human_input` per framework, with
    which rules fired and which facts are still missing, in plain language.
+   DORA follows Delegated Regulation 2024/1772 Articles 6, 8(1) and 9 (ruleset
+   version 2; incidents classified under version 1 keep it). Only the regimes
+   that apply to the entity are evaluated: for a financial entity under DORA,
+   NIS2 shows as "not applicable, DORA applies instead" unless an admin records
+   an override for national rules. With no entity type set, all three are
+   evaluated and a warning says so.
 3. **Sign-off.** Nothing downstream is authoritative until a named user confirms
    the classification. Editing facts after a run invalidates it.
 4. **Clocks.** Statutory deadlines per framework, computed in UTC from the
    correct start moment for each regime, displayed in the customer's timezone.
+   A DORA deadline on a weekend or bank holiday in the entity's member state
+   moves to noon of the next working day (2025/301 Art. 5(4)), except the
+   initial and intermediate reports of the entities Art. 5(5) excludes; the
+   reason is shown next to the deadline. Changing the detection or awareness
+   time is recorded with the old and new value.
 5. **Drafts.** Authority-specific notifications filled verbatim from the
    incident's own data; anything unknown is a visible `[PLACEHOLDER]`. Exported
-   as DOCX/PDF. Recording a submission anchors the follow-up clocks.
+   as DOCX/PDF. Recording a submission anchors the follow-up clocks and locks
+   that draft: a correction is a new version. Optional AI polish may reword
+   prose only; it is shown as a diff and must be accepted by a named person
+   before export.
 6. **Audit trail.** Every write, run, sign-off, draft, export and submission is
-   an append-only, hash-chained event, verifiable offline and enforced
-   immutable at the database level. An Audit page shows the whole trail,
+   an append-only, hash-chained event that keeps a tamper-evident record of
+   decisions and actions, with a SHA-256 of every draft text and exported
+   file. An Audit page shows the whole trail,
    account and settings changes included, with search and filters; one click
-   recomputes every hash and records who checked and what they found, and the
-   full chain downloads as one JSON file an auditor can re-verify.
+   recomputes every hash and records who checked and what they found. The full
+   trail, or one incident's, downloads as a JSON file an auditor can check
+   without Corvin using `scripts/verify_audit_export.py`, and signed
+   checkpoints kept outside the database show whether events were deleted.
 7. **A dashboard that answers "what needs me?"** Summary tiles count what's
    overdue, due within 24 hours, awaiting sign-off and not yet classified, and
    each one filters the list. Incidents are ordered by urgency, each shows the
@@ -62,17 +83,20 @@ the tool drafts and exports, and a person submits.
    incidents by title, description, source or ID, and long lists are paged:
    closed incidents are counted and paged in the database, so the page stays
    fast as history builds up.
-8. **Settings for admins.** Authorities, entity and display timezone are edited
-   in the app, validated (an unknown timezone is rejected instead of breaking
-   every page) and audited field by field. The admin's half of the
-   data-residency control lives here too, with a plain-language result
-   ("Blocked: no admin has confirmed non-EU drafting").
-9. **Deadline reminders, so nobody has to be watching.** When a statutory
+8. **Settings for admins.** Authorities, entity, entity type, the regimes that
+   apply, and display timezone are edited in the app, validated (an unknown
+   timezone is rejected instead of breaking every page) and audited field by
+   field. The admin's half of the data-residency control lives here too, with
+   a plain-language result ("Blocked: no admin has confirmed non-EU drafting").
+9. **Reminders, so nobody has to be watching.** When a statutory
    deadline is within two hours, and again if it passes, Corvin posts to Slack
    (or any Slack-compatible webhook) and/or sends an email, once per deadline,
-   and records each reminder in the audit trail. A failed delivery is retried
-   on the next pass. Messages leave out the incident title by default, since a
-   chat or mail provider may sit outside the EU.
+   and records each reminder in the audit trail. While a classification is not
+   confirmed no deadline reminder goes out; instead Corvin warns "classification
+   not confirmed" before the 24-hour mark after awareness (4 hours before, by
+   default) and when it passes, and flags an open incident with no awareness
+   time. A failed delivery is retried on the next pass. Messages leave out the
+   incident title by default, since a chat or mail provider may sit outside the EU.
 10. **Accounts managed in the app.** Admins add people, change roles, reset
     passwords and deactivate accounts from a Users page, every change audited
     (never the password itself). A password an admin sets is one-time: its
@@ -120,7 +144,7 @@ app/
   drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  233 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  about 400 tests, 6 realistic fixtures
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
@@ -138,28 +162,57 @@ Everything else is a thin layer around them.
   disagree on which one starts the clock. All arithmetic is done in UTC, so a
   4-hour window that spans a DST change is still exactly 4 hours, and only
   display is localized ([`app/clocks/utils.py`](app/clocks/utils.py)).
-- **DORA's 24h cap.** Initial notification is due 4h after classification *but*
-  no later than 24h after awareness; the clock takes the earlier and says so.
-  Intermediate/final reports run from the previous report actually being sent,
-  so a human "records as submitted" and the provisional projection becomes the
-  real deadline.
+- **DORA's 24h cap, and what happens after it.** Initial notification is due
+  4h after classification *but* no later than 24h after awareness; the clock
+  takes the earlier and says so. Classified as major more than 24h after
+  awareness, it is due 4h after classification (2025/301 Art. 5(2)), so a
+  deadline is never one that had already passed. Intermediate reports run from
+  the initial notification actually sent and the final report from the latest
+  intermediate report sent, so a human "records as submitted" and the
+  provisional projection becomes the real deadline. NIS2's final report runs
+  from the incident notification actually submitted (Art. 23(4)(d)).
+- **Weekends and bank holidays, with the reason on screen.** A DORA deadline
+  on a Saturday, Sunday or national bank holiday in the entity's member state
+  moves to noon the next working day in that state's time zone. Credit
+  institutions, central counterparties, trading venues and entities
+  identified under NIS2 Art. 3 don't get this for initial and intermediate
+  reports (2025/301 Art. 5(5)); everyone gets it for the final report. With no
+  entity type set, Corvin assumes the stricter rule and says why.
 - **Deterministic-first drafting.** The LLM never decides what the facts are.
   Jinja2 fills every field from the incident and marks gaps as `[PLACEHOLDER]`;
-  the model may only polish prose, and its output is rejected if the placeholder
-  set changes ([`app/drafting/generator.py`](app/drafting/generator.py)). No API
-  key configured? Drafting still works. That is a supported mode, not a fallback.
-- **EU data residency is a two-key gate.** Incident data goes to a non-EU LLM
-  region only when the deployment permits it (`ALLOW_NON_EU_LLM=true`) *and* an
-  admin confirms it in Settings, a change recorded in the audit trail. Either
-  key alone keeps drafting on the templates, so the in-app setting can only
-  narrow what the server allows, never widen it. A refusal is logged and
-  recorded in the draft's provenance, naming the missing key
+  the model may only polish prose. Its output is rejected if the placeholder
+  set or any field line changes, or if the prose loses or alters a number,
+  date, name, identifier or negation ([`app/drafting/polish_guard.py`](app/drafting/polish_guard.py)).
+  Accepted polish still needs a named person to accept the diff before export.
+  No API key configured? Drafting still works. That is a supported mode, not a fallback.
+- **EU data residency is decided by the endpoint, not a label.** A provider
+  counts as EU only when the endpoint the SDK client really connects to
+  guarantees EU processing; today that is Claude on Google Vertex AI with
+  `VERTEX_REGION=eu`. The Claude API has no EU-only option, so it, and any
+  other endpoint, gets incident data only when the deployment permits it
+  (`ALLOW_NON_EU_LLM=true`) *and* an admin confirms it in Settings, a change
+  recorded in the audit trail. Either key alone keeps drafting on the
+  templates. Each external call is logged with provider, endpoint, model and a
+  SHA-256 of what was sent and received, never the content, and the same
+  record goes into the draft's audit event
   ([`app/drafting/llm_client.py`](app/drafting/llm_client.py)).
-- **Tamper evidence in two layers.** Each audit event hashes the previous one
-  (`SHA-256` over a canonical JSON body), and the Postgres migration adds
-  `DO INSTEAD NOTHING` rules on `UPDATE`/`DELETE` for the table. The per-incident
-  export ships the human timeline *and* the machine-verifiable chain, and the
-  full export carries every field needed to recompute each hash offline.
+- **Tamper evidence in three layers.**
+  - *The chain.* Each event gets a random salt and a body hash over all its
+    fields (who, what, when, sequence number, payload). Its chain hash covers
+    the previous hash, the sequence number and that body hash. So an
+    incident's export can carry the whole chain, as hashes only, and still
+    reveal nothing about other incidents; `scripts/verify_audit_export.py`
+    (standard library only) checks it on its own. Events written before this
+    format (hash format 1) keep their hashes and still verify.
+  - *Signed checkpoints.* With `AUDIT_SIGNING_KEY` set, a checkpoint signs the
+    current end of the chain with Ed25519. Kept outside the database (the
+    Audit page's download, or `python -m scripts.audit_checkpoint --out FILE`
+    from cron), it shows when the newest events were deleted or history was
+    rewritten, which a shorter but intact chain would hide.
+  - *The database.* On Postgres, triggers raise an error on `UPDATE`,
+    `DELETE` and `TRUNCATE` of the audit table (migration 0010). The rules
+    used before ignored the first two silently and never saw `TRUNCATE`,
+    which emptied the table.
 - **Sign-in resists password guessing.** After 5 failed attempts an account is
   locked for 15 minutes, even for the right password; one IP is capped across
   all accounts too. Unknown email addresses lock the same way, so the response
@@ -231,11 +284,20 @@ X-Webhook-Token: <WEBHOOK_TOKEN>
   "facts": {
     "personal_data_involved": true,
     "breach_likely_risk_to_individuals": true,
+    "critical_services_affected": true,
+    "malicious_unauthorised_access": true,
     "affected_clients_pct": 12,
     "downtime_minutes": 45
   }
 }
 ```
+
+A new incident answers `201` with `"repeat_delivery": false`. Sending an alert
+with the same `source_system` and `source_reference` again answers `200` with
+the existing incident and `"repeat_delivery": true`; the repeat is in the audit
+trail with a hash of its payload and the names of any facts that differed, and
+the incident's facts are not changed. An alert without `source_reference`
+always creates a new incident.
 
 Only `title` and `source_system` are required. Every `facts` field is optional;
 what the sender doesn't know comes back as *needs human input* rather than a
@@ -259,6 +321,14 @@ Compliance and admins read the whole trail with `GET /api/audit` (`kind`:
 `incidents`, `accounts`, `settings` or `verifications`; `q`, `limit`, `offset`;
 total in `X-Total-Count`), check it with `POST /api/audit/verify` (recorded as
 an event) and download it with `GET /api/audit/export`.
+`POST /api/audit/checkpoint` signs and returns a checkpoint (409 when
+`AUDIT_SIGNING_KEY` is unset or the chain does not verify). Check any export
+offline:
+
+```bash
+python scripts/verify_audit_export.py export.json --checkpoints corvin.jsonl --public-key <base64 key>
+# exit 0: verified · 1: a check failed (the first problem is printed) · 2: unreadable file
+```
 
 `GET /healthz` answers 200 with the schema's migration revision when the
 database responds and 503 when it doesn't; the Docker image uses it as its
@@ -271,7 +341,9 @@ health check.
 | `DATABASE_URL` | SQLAlchemy URL (Postgres in prod, SQLite works for local/tests) | compose-internal Postgres |
 | `JWT_SECRET_KEY`, `WEBHOOK_TOKEN` | Session signing (HS256, at least 32 bytes) / webhook shared secret | placeholders (refused in production) |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` | Optional prose polish for drafts; a classifier refusal is retried server-side on a fallback model, and the draft records which model wrote it | unset (templates only) · `claude-opus-5-5` · `medium` |
-| `LLM_PROVIDER_REGION`, `ALLOW_NON_EU_LLM` | Data-residency gate (the environment key; an admin must also confirm in Settings) | `non-eu`, `false` |
+| `LLM_PROVIDER`, `VERTEX_PROJECT_ID`, `VERTEX_REGION` | Which endpoint drafting calls: the Claude API, or Claude on Vertex AI (Google credentials). Only Vertex AI with `VERTEX_REGION=eu` counts as EU | `anthropic`, unset, unset |
+| `ALLOW_NON_EU_LLM` | Data-residency gate for any endpoint without an EU guarantee (the environment key; an admin must also confirm in Settings) | `false` |
+| `LLM_PROVIDER_REGION` | Shown in Settings only; declaring `eu` does not skip the two keys | `non-eu` |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
 | `APP_ENV` | `production` enables the secret check and secure cookies | `development` |
 | `LOGIN_MAX_FAILURES_PER_ACCOUNT`, `LOGIN_MAX_FAILURES_PER_IP`, `LOGIN_LOCKOUT_MINUTES` | Sign-in brute-force limits within a sliding window | `5`, `50`, `15` |
@@ -279,14 +351,16 @@ health check.
 | `REMINDER_WEBHOOK_URL` | Slack-compatible incoming webhook for deadline reminders (a secret) | unset (off) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `REMINDER_EMAIL_TO`, `REMINDER_EMAIL_FROM` | Email reminders; on when `SMTP_HOST` and `REMINDER_EMAIL_TO` are set | unset (off) · `587` · STARTTLS on |
 | `REMINDER_LEAD_MINUTES`, `REMINDER_INTERVAL_SECONDS` | How early to remind; how often the app checks (`0`: no in-app loop, run `python -m scripts.send_reminders` from cron) | `120`, `300` |
+| `REMINDER_SIGNOFF_LEAD_MINUTES` | While a classification is not confirmed: how long before the 24-hour mark after awareness to send "classification not confirmed" (sent again when it passes) | `240` |
 | `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
+| `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
 | `FORWARDED_ALLOW_IPS` | Read by uvicorn: behind a reverse proxy, set it to the proxy's address so the per-IP limit sees real client IPs | `127.0.0.1` |
 
 ## Development
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                # ~10s on SQLite, no services needed; 98% line coverage
+pytest                # a few minutes on SQLite, no services needed
 ruff check . && ruff format --check .
 
 # Same suite against the production engine (CI does this too):
@@ -296,23 +370,29 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | Tests | Cover |
 |---|---|
 | `test_rules_engine.py`, `test_rules_engine_conditions.py`, `test_fixtures.py` | Every operator and combinator, YAML loading and version precedence, and six realistic incidents: DORA-only, GDPR-only, NIS2-only, all three, none, needs-human-input |
-| `test_clocks.py` | 24h cap, calendar-month arithmetic, DST-spanning windows, backdated awareness, naive-timestamp rejection |
-| `test_audit_trail.py`, `test_audit_service_db.py`, `test_postgres_immutability.py` | Chain verification; edit/delete/reorder detection; raw SQL `UPDATE`/`DELETE` bouncing off the Postgres rules |
-| `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key EU residency gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
+| `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |
+| `test_applicability.py` | Entity type and regimes: NIS2 not applicable for DORA financial entities, the audited override, GDPR unaffected, the warning and all three evaluated when nothing is set, validation, the migration |
+| `test_clocks.py`, `test_weekend_rule.py` | 24h cap, late classification, final reports from the latest submission, calendar-month arithmetic, DST-spanning windows, backdated awareness, naive-timestamp rejection; weekend and bank holiday moves to noon, local time deciding the day, the Art. 5(5) exclusions by stage, the reason shown on the incident page and in the API |
+| `test_audit_trail.py`, `test_audit_service_db.py`, `test_audit_v2.py`, `test_postgres_immutability.py`, `test_timestamp_audit.py` | Chain verification; edit/delete/reorder detection; hash format 2 covering the actor name and sequence number; format 1 events still verifying; deleting the newest events detected; concurrent appends getting consecutive numbers; raw SQL `UPDATE`, `DELETE` and `TRUNCATE` raising on Postgres; changes to detection and awareness times recorded with old and new values |
+| `test_audit_export.py` | One incident's export verified by the standalone script without other incidents' content; edits, broken links, deleted events and rewritten history caught; signed checkpoints from the API, the Audit page and the command, forged signatures and wrong keys refused |
+| `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
+| `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |
+| `test_polish_guard.py`, `test_polish_review.py`, `test_draft_lock.py` | AI polish limited to prose (field lines, numbers, dates, names and negations kept); the diff and named acceptance before export; submitted drafts locked, corrections as new versions, and SHA-256 of every draft text and exported file in the audit trail |
+| `test_duplicate_alerts.py` | The same alert twice returning the existing incident, the repeat logged without overwriting facts, concurrent deliveries creating one incident, alerts without a reference still creating new ones |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
 | `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed); config API updates change only the fields sent |
 | `test_login_throttle.py` | Lockout after repeated failures on either sign-in form, even for the right password; the lock lifting on time; unknown emails and other letter case treated alike; per-IP spraying across accounts; bounded memory |
 | `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
 | `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
-| `test_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met, closed or unconfirmed deadlines; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
+| `test_reminders.py`, `test_signoff_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met or closed deadlines, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" before and after the 24-hour mark, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
 | `test_users.py` | Users pages and API for admins only; creating, editing, resetting and deactivating accounts; duplicates (any letter case) and weak passwords refused with the form kept but the password never echoed; the last active admin protected; a refused change saving nothing; every change audited without passwords and the chain still verifying; the `create_admin` command |
 | `test_sessions.py` | Logout through the API or the dashboard ends every token of that user, copied cookies included; a dead session can still log out; changing your password keeps you signed in and signs out everything else; role changes, resets and deactivation end the target's sessions, and reactivating doesn't revive old tokens |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
 | `test_audit_page.py` | The Audit page and API for compliance and admins only; account and settings events shown alongside incident ones; filters, literal search and paging; verification recorded with who and what they found, tampering reported as broken at the right event; the export re-verified offline from the file alone, and a one-character edit caught |
 | `test_temporary_passwords.py` | Admin-set passwords lock the API (403) and every page (to Account) until the owner picks a different one; resets make it temporary again, except an admin's own; the command-line admin unaffected |
 | `test_health.py` | `/healthz` reports the migration revision after `alembic upgrade`, and 503 with the reason logged, not returned, when the database is unreachable |
-| `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
+| `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly, and existing data still works after the upgrades that change it; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |
 
 CI runs lint, a `pip-audit` scan of every pinned dependency, the suite on SQLite
 with coverage (failing below 95%), the suite again on Postgres 16, and a Docker
@@ -332,8 +412,29 @@ Screenshots in `docs/screenshots/` are regenerated with
 - Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
   the DORA Register of Information (xBRL-CSV), and any direct submission to an
   authority portal are out of scope.
+- Recurring incidents (2024/1772 Art. 8(2)) are not assessed together: each
+  incident is classified on its own facts.
+- NIS2 intermediate reports on request and progress reports for ongoing
+  incidents (Art. 23(4)(c) and (e)) are not tracked.
+- Deadline lengths (4h, 24h, 72h, one month) are in code
+  ([`app/clocks/`](app/clocks)), not in the YAML rules, so changing one is a
+  code change with tests.
+- National rules may differ from the EU texts. Finnish guidance, for example,
+  counts the NIS2 clocks from detection rather than awareness; that needs a
+  legal check before Corvin is used there. The weekend rule uses national bank
+  holidays from the `holidays` package and the capital's time zone, so
+  regional holidays are not included.
+- Only Vertex AI's `eu` multi-region counts as an EU endpoint. Single EU
+  regions are not on the list yet, so they need both consent keys.
 - Sign-in is email and password only; there is no two-factor
   authentication or single sign-on yet.
+- The audit trail is tamper-evident, not tamper-proof. Anyone holding the
+  database and the signing key can rewrite events after the last checkpoint
+  stored elsewhere, so store checkpoints often and keep the key apart from
+  the database. The role that owns the audit table can drop its triggers:
+  run Corvin as a role that does not own the tables. An incident's export
+  cannot prove it includes all of that incident's events, and other
+  incidents' hash format 1 events are checked by linkage only.
 - Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens; the
   webhook rate limiter is in-process. Both are adequate for a single-instance
   MVP and called out in code where they'd need replacing.

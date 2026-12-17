@@ -4,11 +4,18 @@ from typing import Any
 
 from ..clocks import Deadline, DoraClock, GdprClock
 from ..models import ClassificationRun, Draft, Incident
-from ..services import clock_service, incident_service
+from ..services import clock_service, draft_service, incident_service
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
-    return {"label": d.label, "due_at": d.due_at.isoformat(), "basis": d.basis, "provisional": d.provisional}
+    return {
+        "label": d.label,
+        "due_at": d.due_at.isoformat(),
+        "basis": d.basis,
+        "provisional": d.provisional,
+        "original_due_at": d.original_due_at.isoformat() if d.original_due_at else None,
+        "adjustment": d.adjustment,
+    }
 
 
 def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.FrameworkClock]) -> dict[str, Any]:
@@ -22,6 +29,7 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
         }
         if isinstance(clock, DoraClock):
             entry["capped_by_24h_rule"] = clock.capped_by_24h_rule
+            entry["classified_after_24h"] = clock.classified_after_24h
         if isinstance(clock, GdprClock):
             entry["data_subject_notification_required"] = clock.data_subject_notification_required
         frameworks[framework] = entry
@@ -40,6 +48,7 @@ def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
         "created_at": run.created_at.isoformat(),
         "ruleset_versions": run.ruleset_versions,
         "results": run.results,
+        "applicability": run.applicability,
         "is_confirmed": run.is_confirmed,
         "confirmed_by": run.confirmed_by.display_label() if run.confirmed_by else None,
         "confirmed_at": run.confirmed_at.isoformat() if run.confirmed_at else None,
@@ -60,6 +69,11 @@ def serialize_draft(draft: Draft) -> dict[str, Any]:
         "exported_at": draft.exported_at.isoformat() if draft.exported_at else None,
         "exported_format": draft.exported_format,
         "submitted_at": draft.submitted_at.isoformat() if draft.submitted_at else None,
+        # "pending": AI-polished text a named person must accept before export.
+        "polish_review": draft.polish_review,
+        "polish_accepted_by": draft.polish_accepted_by.display_label() if draft.polish_accepted_by else None,
+        "polish_accepted_at": draft.polish_accepted_at.isoformat() if draft.polish_accepted_at else None,
+        "polish_diff": [list(line) for line in draft_service.polish_diff(draft)],
     }
 
 

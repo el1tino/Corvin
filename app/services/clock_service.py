@@ -4,16 +4,20 @@ Deadlines are only computed, and only shown as authoritative, for a
 framework whose *confirmed* classification result is "reportable". An
 unconfirmed engine recommendation must never start a statutory clock.
 
-DORA's intermediate and final clocks run from the previous report actually
-being sent, so they are anchored on the moment a human recorded a draft as
-submitted (Draft.submitted_at). Until that happens they are projected off
-the previous stage's due date and flagged as provisional.
+DORA's intermediate and final clocks, and the NIS2 final report, run from
+an earlier report actually being sent, so they are anchored on the moment a
+human recorded a draft as submitted (Draft.submitted_at). Until that
+happens they are projected off the previous stage's due date and flagged as
+provisional. DORA's final report runs from the latest intermediate report,
+since an updated intermediate report restarts it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+
+from sqlalchemy.orm import object_session
 
 from ..clocks import (
     Deadline,
@@ -24,7 +28,9 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
-from ..models import ClassificationRun, Incident
+from ..models import ClassificationRun, CustomerConfig, Incident
+from ..models.customer_config import SINGLETON_ID
+from .working_day_service import weekend_rule_for
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
 
@@ -63,9 +69,22 @@ class OpenDeadline:
     deadline: Deadline
 
 
+def _submissions(incident: Incident, stage: str) -> list[datetime]:
+    return [d.submitted_at for d in incident.drafts if d.stage.value == stage and d.submitted_at is not None]
+
+
 def _earliest_submission(incident: Incident, stage: str) -> datetime | None:
-    times = [d.submitted_at for d in incident.drafts if d.stage.value == stage and d.submitted_at is not None]
+    """The first time this stage reached the authority, for clocks that run
+    from the first report (a later correction does not restart them)."""
+    times = _submissions(incident, stage)
     return min(times) if times else None
+
+
+def _latest_submission(incident: Incident, stage: str) -> datetime | None:
+    """The most recent submission, for DORA's final report: one month after
+    "the latest updated intermediate report" (2025/301 Article 5(1)(c))."""
+    times = _submissions(incident, stage)
+    return max(times) if times else None
 
 
 def compute_incident_clocks(
@@ -80,14 +99,22 @@ def compute_incident_clocks(
     clocks: dict[str, FrameworkClock] = {}
 
     if reportable("dora") and incident.classification_confirmed_at:
+        # The weekend and holiday rule follows the current settings (member
+        # state, entity type), read through the incident's own session.
+        session = object_session(incident)
+        config = session.get(CustomerConfig, SINGLETON_ID) if session is not None else None
         clocks["dora"] = compute_dora_clock(
             awareness_at=incident.awareness_at,
             classification_at=incident.classification_confirmed_at,
             initial_notification_sent_at=_earliest_submission(incident, "dora_initial"),
-            intermediate_report_sent_at=_earliest_submission(incident, "dora_intermediate"),
+            intermediate_report_sent_at=_latest_submission(incident, "dora_intermediate"),
+            weekend_rule=weekend_rule_for(config),
         )
     if reportable("nis2"):
-        clocks["nis2"] = compute_nis2_clock(awareness_at=incident.awareness_at)
+        clocks["nis2"] = compute_nis2_clock(
+            awareness_at=incident.awareness_at,
+            incident_notification_sent_at=_earliest_submission(incident, "nis2_notification"),
+        )
     if reportable("gdpr"):
         clocks["gdpr"] = compute_gdpr_clock(
             awareness_at=incident.awareness_at,

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .facts import IncidentFacts
 
@@ -33,3 +33,16 @@ class WebhookIncidentIn(BaseModel):
         description="When the organization became aware, if known/different from detection",
     )
     facts: IncidentFacts = IncidentFacts()
+
+    @field_validator("source_system")
+    @classmethod
+    def _strip_system(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("source_reference")
+    @classmethod
+    def _blank_reference_is_none(cls, value: str | None) -> str | None:
+        # A repeat delivery is matched on the reference, so " A-1 " and "A-1"
+        # must be the same alert and an empty one must match nothing.
+        value = (value or "").strip()
+        return value or None

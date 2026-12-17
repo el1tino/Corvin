@@ -1,0 +1,165 @@
+"""Which incident-reporting regimes apply to this entity.
+
+Set once by an admin (entity type and regimes in Settings) and applied to
+every classification run:
+
+- DORA applies to financial entities (DORA Article 2(1)) and to nothing else.
+- NIS2 incident reporting does not apply to a DORA financial entity: DORA is
+  the sector-specific act that displaces it (NIS2 Article 4(1), recital 28).
+  An admin can still have NIS2 evaluated, for example where a national rule
+  asks for it, by recording a reason. That reason is audited with the
+  admin's name like every other settings change.
+- GDPR stands on its own: whether it applies does not depend on DORA or NIS2.
+- With no entity type or no regimes set, all three are evaluated, as before
+  this setting existed, and every run carries a warning saying so.
+
+This module only reads settings; it never changes state.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from ..models import CustomerConfig
+from ..schemas.config import ENTITY_TYPES, REGIMES
+
+NOT_CONFIGURED_WARNING = (
+    "Applicability is not set, so all three regimes (DORA, NIS2 and GDPR) were evaluated. "
+    "An admin should set the entity type and regimes in Settings."
+)
+DORA_INSTEAD = (
+    "Not applicable, DORA applies instead. NIS2 Article 4(1) and recital 28: DORA is the "
+    "sector-specific act for ICT incident reporting by financial entities."
+)
+
+
+@dataclass(frozen=True)
+class FrameworkApplicability:
+    applies: bool
+    label: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class Applicability:
+    configured: bool
+    warning: str | None
+    entity_type: str
+    regimes: tuple[str, ...]
+    nis2_override_reason: str
+    frameworks: dict[str, FrameworkApplicability]
+
+    def applies(self, framework: str) -> bool:
+        found = self.frameworks.get(framework)
+        return found is None or found.applies
+
+    def to_dict(self) -> dict:
+        return {
+            "configured": self.configured,
+            "warning": self.warning,
+            "entity_type": self.entity_type,
+            "regimes": list(self.regimes),
+            "nis2_override_reason": self.nis2_override_reason,
+            "frameworks": {
+                fw: {"applies": a.applies, "label": a.label, "reason": a.reason}
+                for fw, a in self.frameworks.items()
+            },
+        }
+
+
+def is_dora_financial_entity(entity_type: str | None) -> bool:
+    return bool(entity_type) and ENTITY_TYPES.get(entity_type, ("", False))[1]
+
+
+def entity_type_label(entity_type: str | None) -> str:
+    return ENTITY_TYPES[entity_type][0] if entity_type in ENTITY_TYPES else ""
+
+
+def validate(entity_type: str | None, regimes: Iterable[str]) -> str | None:
+    """The one rule that ties the two settings together, or None if they agree.
+
+    Only checked once both are set: an admin may save them one at a time,
+    and until both are there nothing is narrowed anyway.
+    """
+    regimes = set(regimes)
+    if not entity_type or not regimes:
+        return None
+    financial = is_dora_financial_entity(entity_type)
+    label = entity_type_label(entity_type)
+    if financial and "dora" not in regimes:
+        return f"DORA applies to a {label.lower()} (DORA Article 2(1)); keep DORA selected"
+    if not financial and "dora" in regimes:
+        return (
+            "DORA incident reporting applies only to financial entities; "
+            "choose a financial entity type or untick DORA"
+        )
+    return None
+
+
+def _not_selected(framework: str) -> FrameworkApplicability:
+    return FrameworkApplicability(
+        False,
+        "Not applicable (not selected in Settings)",
+        f"{framework.upper()} is not selected in Settings.",
+    )
+
+
+def assess(
+    entity_type: str | None, regimes: Iterable[str], nis2_override_reason: str | None
+) -> Applicability:
+    entity_type = entity_type or ""
+    regimes = tuple(r for r in REGIMES if r in set(regimes or ()))
+    override = (nis2_override_reason or "").strip()
+
+    if not entity_type or not regimes:
+        evaluated = FrameworkApplicability(
+            True, "", "Applicability is not set; evaluated in case it applies."
+        )
+        return Applicability(
+            configured=False,
+            warning=NOT_CONFIGURED_WARNING,
+            entity_type=entity_type,
+            regimes=regimes,
+            nis2_override_reason=override,
+            frameworks=dict.fromkeys(REGIMES, evaluated),
+        )
+
+    label = entity_type_label(entity_type)
+    frameworks: dict[str, FrameworkApplicability] = {}
+    frameworks["dora"] = (
+        FrameworkApplicability(True, "", f"Selected in Settings: {label}.")
+        if "dora" in regimes
+        else _not_selected("dora")
+    )
+    if is_dora_financial_entity(entity_type):
+        frameworks["nis2"] = (
+            FrameworkApplicability(True, "", f"Evaluated by admin override although DORA applies: {override}")
+            if override
+            else FrameworkApplicability(False, "Not applicable, DORA applies instead", DORA_INSTEAD)
+        )
+    else:
+        frameworks["nis2"] = (
+            FrameworkApplicability(True, "", f"Selected in Settings: {label}.")
+            if "nis2" in regimes
+            else _not_selected("nis2")
+        )
+    frameworks["gdpr"] = (
+        FrameworkApplicability(True, "", "Selected in Settings.")
+        if "gdpr" in regimes
+        else _not_selected("gdpr")
+    )
+    return Applicability(
+        configured=True,
+        warning=None,
+        entity_type=entity_type,
+        regimes=regimes,
+        nis2_override_reason=override,
+        frameworks=frameworks,
+    )
+
+
+def for_config(config: CustomerConfig | None) -> Applicability:
+    if config is None:
+        return assess(None, (), None)
+    return assess(config.entity_type, config.regimes or (), config.nis2_override_reason)

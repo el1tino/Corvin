@@ -132,9 +132,14 @@ def test_eu_residency_guard_opens_only_when_environment_and_admin_agree():
     assert client.effort == "medium"
 
 
-def test_eu_hosted_provider_needs_no_opt_in():
-    settings = Settings(anthropic_api_key="sk-test", llm_provider_region="EU", allow_non_eu_llm=False)
+def test_eu_guaranteed_endpoint_needs_no_opt_in():
+    # Only an endpoint that guarantees EU processing skips the keys; a
+    # declared LLM_PROVIDER_REGION=EU on the Claude API does not (item 12).
+    settings = Settings(llm_provider="vertex", vertex_project_id="p", vertex_region="eu")
     assert build_llm_client(settings, admin_allows_non_eu=False) is not None
+    declared = Settings(anthropic_api_key="sk-test", llm_provider_region="EU", allow_non_eu_llm=False)
+    with pytest.raises(NonEuLlmBlocked):
+        build_llm_client(declared, admin_allows_non_eu=False)
 
 
 def test_residency_status_explains_itself():
@@ -150,8 +155,13 @@ def test_residency_status_explains_itself():
         == "Allowed: the server environment permits non-EU providers and an admin confirmed it."
     )
 
-    eu = residency_status(Settings(llm_provider_region="eu"), admin_allows_non_eu=False)
-    assert eu.allowed and eu.reason == "The LLM provider is EU-hosted."
+    eu = residency_status(
+        Settings(llm_provider="vertex", vertex_project_id="p", vertex_region="eu"), admin_allows_non_eu=False
+    )
+    assert eu.allowed and eu.reason == (
+        "The endpoint in use (aiplatform.eu.rep.googleapis.com) is the Vertex AI EU multi-region "
+        "endpoint, which serves requests only from EU regions."
+    )
 
 
 def test_no_api_key_means_no_client_not_an_error():

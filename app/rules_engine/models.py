@@ -125,7 +125,59 @@ class Combinator:
         return "(" + joiner.join(c.describe() for c in self.children) + ")"
 
 
-LogicNode = Condition | Combinator
+@dataclass(frozen=True)
+class AtLeast:
+    """True when at least `n` children are true, in three-valued logic.
+
+    Unknown children count against the result only when they could change
+    it: TRUE once `n` children are known true, FALSE once even every
+    unknown turning out true could not reach `n`, UNKNOWN in between. So an
+    unanswered fact leads to "needs human input" exactly when its answer
+    matters, never otherwise.
+    """
+
+    n: int
+    children: tuple[LogicNode, ...]
+
+    def evaluate(self, facts: IncidentFacts) -> Tri:
+        results = [c.evaluate(facts) for c in self.children]
+        true = results.count(Tri.TRUE)
+        unknown = results.count(Tri.UNKNOWN)
+        if true >= self.n:
+            return Tri.TRUE
+        if true + unknown < self.n:
+            return Tri.FALSE
+        return Tri.UNKNOWN
+
+    def missing_fields(self, facts: IncidentFacts) -> set[str]:
+        out: set[str] = set()
+        for c in self.children:
+            out |= c.missing_fields(facts)
+        return out
+
+    def describe(self) -> str:
+        return f"AT LEAST {self.n} OF (" + "; ".join(c.describe() for c in self.children) + ")"
+
+
+@dataclass(frozen=True)
+class RuleRef:
+    """A named rule used inside a ruleset's `decision`, so the decision can
+    combine criteria while each criterion keeps its own explanation line."""
+
+    rule_id: str
+    logic: LogicNode
+
+    def evaluate(self, facts: IncidentFacts) -> Tri:
+        return self.logic.evaluate(facts)
+
+    def missing_fields(self, facts: IncidentFacts) -> set[str]:
+        return self.logic.missing_fields(facts)
+
+    def describe(self) -> str:
+        return self.rule_id
+
+
+LogicNode = Condition | Combinator | AtLeast | RuleRef
 
 
 @dataclass(frozen=True)
@@ -153,6 +205,10 @@ class RuleSet:
     combinator: str  # "any" | "all": how rule outcomes combine to a verdict
     rules: tuple[Rule, ...]
     disclaimer: str = ""
+    # How rule outcomes combine into the verdict when a plain any/all is not
+    # enough (e.g. DORA: a gate AND either one rule OR at least two others).
+    # When set, it replaces `combinator`.
+    decision: LogicNode | None = None
     reportable_label: str = ""
     not_reportable_label: str = ""
     needs_human_input_label: str = ""

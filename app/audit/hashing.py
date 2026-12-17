@@ -4,6 +4,24 @@ Pure functions, no database or web dependencies: each event's hash is a
 deterministic digest of its own fields plus the previous event's hash, so
 altering or removing any past event breaks every hash after it. This module
 only computes and checks digests; `service.py` wires it to the database.
+
+Two formats exist, recorded per event in `hash_version`:
+
+- Format 1 (events written before format 2 existed): one SHA-256 over the
+  previous hash and the event's fields. The actor's name and the sequence
+  number are not covered. Kept only so those events still verify.
+- Format 2 (every new event):
+    body_hash = SHA-256(canonical JSON of version, seq, event_type,
+                created_at, incident_id, actor_id, actor_label, summary,
+                payload and a random 16-byte salt)
+    hash      = SHA-256("corvin-audit-v2|" + prev_hash + "|" + seq + "|" + body_hash)
+  The chain can then be checked from (seq, prev_hash, body_hash, hash)
+  alone, so one incident's export can carry the whole chain without the
+  content of other incidents' events. The salt stops anyone holding such an
+  export from confirming a guess at another event's content by hashing it.
+
+scripts/verify_audit_export.py repeats these formulas with the standard
+library only; tests run it against real exports so the two cannot drift.
 """
 
 from __future__ import annotations
@@ -14,6 +32,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 GENESIS_HASH = "0" * 64
+CURRENT_HASH_VERSION = 2
+LINK_PREFIX = "corvin-audit-v2"
 
 
 def canonical_json(data: dict[str, Any]) -> str:
@@ -21,7 +41,7 @@ def canonical_json(data: dict[str, Any]) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
 
 
-def _canonical_timestamp(dt: datetime) -> str:
+def canonical_timestamp(dt: datetime) -> str:
     """Canonicalize to a UTC ISO-8601 string before hashing.
 
     Some storage backends (notably SQLite, used in tests; production
@@ -51,7 +71,7 @@ def compute_event_hash(
         {
             "prev_hash": prev_hash,
             "event_type": event_type,
-            "created_at": _canonical_timestamp(created_at),
+            "created_at": canonical_timestamp(created_at),
             "incident_id": incident_id,
             "actor_id": actor_id,
             "summary": summary,
@@ -59,3 +79,43 @@ def compute_event_hash(
         }
     )
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def compute_body_hash_v2(
+    *,
+    seq: int,
+    event_type: str,
+    created_at: datetime,
+    incident_id: str | None,
+    actor_id: str | None,
+    actor_label: str,
+    summary: str,
+    payload: dict[str, Any],
+    salt: str,
+) -> str:
+    """Format 2: the digest of everything the event says, salted."""
+    return _sha256(
+        canonical_json(
+            {
+                "version": 2,
+                "seq": seq,
+                "event_type": event_type,
+                "created_at": canonical_timestamp(created_at),
+                "incident_id": incident_id,
+                "actor_id": actor_id,
+                "actor_label": actor_label,
+                "summary": summary,
+                "payload": payload,
+                "salt": salt,
+            }
+        )
+    )
+
+
+def compute_link_hash_v2(*, prev_hash: str, seq: int, body_hash: str) -> str:
+    """Format 2: the chain link, checkable without the event's content."""
+    return _sha256(f"{LINK_PREFIX}|{prev_hash}|{seq}|{body_hash}")

@@ -28,3 +28,210 @@ def test_migrations_apply_cleanly_and_match_the_models(app_env):
     with engine.connect() as conn:
         remaining = [t for t in conn.dialect.get_table_names(conn) if t != "alembic_version"]
     assert remaining == []
+
+
+def test_existing_polished_drafts_wait_for_acceptance_after_upgrade(app_env):
+    """Migration 0006 on existing data: a model-polished draft not yet
+    submitted needs a person to accept it; template-only and submitted
+    drafts are left alone and can be exported as before."""
+    from sqlalchemy import text
+
+    from app.database import get_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0005_user_must_change_password")
+
+    engine = get_engine()
+    now = "2026-03-10 08:00:00+00:00"
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, created_at, title, source, facts, status) "
+                "VALUES ('i1', :now, 'Outage', 'manual', '{}', 'new')"
+            ),
+            {"now": now},
+        )
+        for draft_id, model, submitted in [
+            ("polished", "claude-opus-5-5", None),
+            ("template", "deterministic-template", None),
+            ("sent", "claude-opus-5-5", now),
+        ]:
+            conn.execute(
+                text(
+                    "INSERT INTO drafts (id, created_at, incident_id, framework, stage, content, placeholders,"
+                    " model_used, status, submitted_at) VALUES (:id, :now, 'i1', 'dora', 'dora_initial', 'x',"
+                    " '[]', :model, 'generated', :submitted)"
+                ),
+                {"id": draft_id, "now": now, "model": model, "submitted": submitted},
+            )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        review = dict(conn.execute(text("SELECT id, polish_review FROM drafts")).all())
+    assert review == {"polished": "pending", "template": None, "sent": None}
+    command.downgrade(cfg, "base")
+
+
+def test_existing_config_and_runs_still_work_after_the_applicability_upgrade(app_env):
+    """Migration 0007 on existing data: the stored configuration reads as
+    "applicability not set" (evaluate everything, with a warning) and old
+    classification runs keep no applicability record."""
+    from sqlalchemy import text
+
+    from app.database import get_engine
+    from app.services.applicability_service import assess
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0006_draft_polish_review")
+
+    engine = get_engine()
+    now = "2026-03-10 08:00:00+00:00"
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO customer_config (id, entity_name) VALUES ('default', 'Acme')"))
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, created_at, title, source, facts, status) "
+                "VALUES ('i1', :now, 'Outage', 'manual', '{}', 'new')"
+            ),
+            {"now": now},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO classification_runs (id, created_at, incident_id, ruleset_versions, results,"
+                " facts_snapshot, is_confirmed) VALUES ('r1', :now, 'i1', '{}', '{}', '{}', :no)"
+            ),
+            {"now": now, "no": False},
+        )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        entity_type, regimes, override = conn.execute(
+            text("SELECT entity_type, regimes, nis2_override_reason FROM customer_config")
+        ).one()
+        run_applicability = conn.execute(text("SELECT applicability FROM classification_runs")).scalar_one()
+    assert (entity_type, override, run_applicability) == ("", "", None)
+    if isinstance(regimes, str):  # SQLite hands JSON back as text
+        import json
+
+        regimes = json.loads(regimes)
+    assert regimes == []
+    assessed = assess(entity_type, regimes, override)
+    assert not assessed.configured and all(assessed.applies(fw) for fw in ("dora", "nis2", "gdpr"))
+    command.downgrade(cfg, "base")
+
+
+def test_existing_duplicate_alerts_survive_the_source_key_upgrade(app_env):
+    """Migration 0009 on existing data: where one alert already made two
+    incidents, both stay; only the earliest gets the key, so the unique
+    index builds and a later repeat delivery finds that one."""
+    from sqlalchemy import text
+
+    from app.database import get_engine
+    from app.services.incident_service import source_key
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0008_nis2_identified_entity")
+
+    engine = get_engine()
+    with engine.begin() as conn:
+        for incident_id, created, system, reference in [
+            ("first", "2026-03-10 08:00:00+00:00", "siem", "A-1"),
+            ("second", "2026-03-10 09:00:00+00:00", "siem", "A-1"),
+            ("other", "2026-03-10 09:30:00+00:00", "siem", "A-2"),
+            ("manual", "2026-03-10 10:00:00+00:00", "", None),
+        ]:
+            conn.execute(
+                text(
+                    "INSERT INTO incidents (id, created_at, title, source, source_system, source_reference,"
+                    " facts, status) VALUES (:id, :created, 'x', 'webhook', :system, :reference, '{}', 'new')"
+                ),
+                {"id": incident_id, "created": created, "system": system, "reference": reference},
+            )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        keys = dict(conn.execute(text("SELECT id, source_key FROM incidents")).all())
+    assert keys == {
+        "first": source_key("siem", "A-1"),
+        "second": None,
+        "other": source_key("siem", "A-2"),
+        "manual": None,
+    }
+    command.downgrade(cfg, "base")
+
+
+def test_format_1_audit_events_survive_the_v2_upgrade(app_env):
+    """Migration 0010 on an existing trail: events written in hash format 1
+    keep their hashes and still verify, the chain head starts at the newest
+    of them, new events are format 2 and chain on, and the downgrade puts
+    the table back as it was."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text
+
+    from app.audit.hashing import GENESIS_HASH, compute_event_hash
+    from app.audit.service import append_event, verify_full_trail
+    from app.database import get_engine, get_session_factory
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0009_incident_source_key")
+
+    engine = get_engine()
+    prev = GENESIS_HASH
+    with engine.begin() as conn:
+        for seq in (1, 2):
+            created = datetime(2026, 3, 10, 8, seq, tzinfo=UTC)
+            digest = compute_event_hash(
+                prev_hash=prev,
+                event_type="incident.note",
+                created_at=created,
+                incident_id=None,
+                actor_id=None,
+                summary=f"old event {seq}",
+                payload={"n": seq},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO audit_events (id, created_at, seq, actor_label, event_type, summary, payload,"
+                    " prev_hash, hash) VALUES (:id, :created, :seq, 'system', 'incident.note', :summary,"
+                    " :payload, :prev, :hash)"
+                ),
+                {
+                    "id": f"old-{seq}",
+                    "created": created,
+                    "seq": seq,
+                    "summary": f"old event {seq}",
+                    "payload": f'{{"n": {seq}}}',
+                    "prev": prev,
+                    "hash": digest,
+                },
+            )
+            prev = digest
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT seq, hash FROM audit_chain_head")).one() == (2, prev)
+        assert conn.execute(text("SELECT hash_version FROM audit_events ORDER BY seq")).scalars().all() == [
+            1,
+            1,
+        ]
+
+    db = get_session_factory()()
+    try:
+        assert verify_full_trail(db).ok
+        new = append_event(db, event_type="incident.note", summary="new event")
+        db.commit()
+        assert (new.seq, new.hash_version, new.prev_hash) == (3, 2, prev)
+        result = verify_full_trail(db)
+        assert result.ok and result.events_checked == 3
+    finally:
+        db.close()
+
+    command.downgrade(cfg, "0009_incident_source_key")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
+    command.downgrade(cfg, "base")
