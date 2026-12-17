@@ -67,6 +67,7 @@ _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
 }
 templates.env.globals["fact_fields"] = FACT_FIELDS
+templates.env.globals["polish_diff"] = draft_service.polish_diff
 
 
 def _redirect(url: str, *, msg: str | None = None, err: str | None = None) -> RedirectResponse:
@@ -496,6 +497,41 @@ def incident_edit_draft_submit(
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc))
     return _redirect(f"/incidents/{incident_id}", msg="Draft updated")
+
+
+def _polish_action(db: Session, incident_id: str, draft_id: str, user: User, action, done: str):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    try:
+        action(db, draft, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
+    return _redirect(f"/incidents/{incident_id}", msg=done)
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/accept-polish")
+def incident_accept_polish_submit(
+    incident_id: str,
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_dashboard_user),
+):
+    return _polish_action(
+        db, incident_id, draft_id, user, draft_service.accept_polish, "Polished text accepted"
+    )
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/discard-polish")
+def incident_discard_polish_submit(
+    incident_id: str,
+    draft_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_dashboard_user),
+):
+    return _polish_action(
+        db, incident_id, draft_id, user, draft_service.discard_polish, "Polish discarded; template text kept"
+    )
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/correction")

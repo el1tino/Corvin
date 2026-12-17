@@ -4,7 +4,7 @@ from typing import Any
 
 from ..clocks import Deadline, DoraClock, GdprClock
 from ..models import ClassificationRun, Draft, Incident
-from ..services import clock_service, incident_service
+from ..services import clock_service, draft_service, incident_service
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
@@ -61,6 +61,11 @@ def serialize_draft(draft: Draft) -> dict[str, Any]:
         "exported_at": draft.exported_at.isoformat() if draft.exported_at else None,
         "exported_format": draft.exported_format,
         "submitted_at": draft.submitted_at.isoformat() if draft.submitted_at else None,
+        # "pending": AI-polished text a named person must accept before export.
+        "polish_review": draft.polish_review,
+        "polish_accepted_by": draft.polish_accepted_by.display_label() if draft.polish_accepted_by else None,
+        "polish_accepted_at": draft.polish_accepted_at.isoformat() if draft.polish_accepted_at else None,
+        "polish_diff": [list(line) for line in draft_service.polish_diff(draft)],
     }
 
 

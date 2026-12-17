@@ -170,7 +170,35 @@
       Text: {{ draft.model_used }} &middot; {{ draft.placeholders|length }} open placeholder(s)
       {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
       {% if draft.submitted_at %} &middot; <strong>submitted {{ draft.submitted_at|localtime(tz) }}</strong>{% endif %}
+      {% if draft.polish_review == 'accepted' and draft.polish_accepted_by %} &middot; AI-polished text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
     </p>
+    {% if draft.polish_review == 'pending' %}
+    <div class="polish-review" role="region" aria-label="AI polish review">
+      <p><strong>Review the AI-polished text.</strong> The model may only reword prose; Corvin has already
+        checked that field lines, numbers, dates, names, identifiers and yes/no answers are unchanged.
+        A named person must accept the polished text before this draft can be exported.</p>
+      {% set diff = polish_diff(draft) %}
+      {% if diff %}
+      <p class="muted">Changes from the template text (<span class="diff-del">removed</span>, <span class="diff-add">added</span>):</p>
+      <pre class="diff">{% for op, line in diff %}{% if op == '-' %}<span class="diff-del">- {{ line }}</span>
+{% elif op == '+' %}<span class="diff-add">+ {{ line }}</span>
+{% else %}  {{ line }}
+{% endif %}{% endfor %}</pre>
+      {% else %}
+      <p class="muted">No template text is stored for this draft (it was generated before polish checks existed). Read the whole text before accepting it.</p>
+      {% endif %}
+      <div class="btn-row">
+        <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/accept-polish">
+          <button class="btn" type="submit">Accept polished text as {{ user.full_name }}</button>
+        </form>
+        {% if draft.deterministic_content is not none %}
+        <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/discard-polish">
+          <button class="btn secondary" type="submit">Discard polish, keep template text</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
     {% if draft.submitted_at %}
     <details>
       <summary style="cursor:pointer">View content (as submitted, read only)</summary>
@@ -190,6 +218,7 @@
     </details>
     {% endif %}
     <div class="btn-row">
+      {% if draft.polish_review != 'pending' %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/export">
         <input type="hidden" name="fmt" value="pdf">
         <button class="btn" type="submit">Export PDF</button>
@@ -198,6 +227,7 @@
         <input type="hidden" name="fmt" value="docx">
         <button class="btn" type="submit">Export DOCX</button>
       </form>
+      {% endif %}
       {% if not draft.submitted_at %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted"
             onsubmit="return confirm('Record that this draft was submitted to the authority now?')">

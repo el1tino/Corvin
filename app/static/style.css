@@ -355,3 +355,7 @@ select { background: white; }
 .fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 16px; align-items: end; }
 .fact label { font-size: 0.85rem; }
 .draft-text { white-space: pre-wrap; word-break: break-word; background: white; border: 1px solid #e2e8f0; border-radius: 6px; padding: 12px; font-size: 0.85rem; max-height: 420px; overflow: auto; }
+.polish-review { border: 1px solid #f59e0b; background: #fffbeb; border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+.diff { white-space: pre-wrap; word-break: break-word; background: white; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px; font-size: 0.8rem; max-height: 420px; overflow: auto; }
+.diff-del { background: #fee2e2; color: #991b1b; text-decoration: line-through; }
+.diff-add { background: #dcfce7; color: #166534; }

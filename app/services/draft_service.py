@@ -10,6 +10,7 @@ skipped by a route forgetting to check.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 from datetime import UTC, datetime
 
@@ -19,7 +20,7 @@ from ..audit.service import append_event
 from ..config import get_settings
 from ..drafting import generate_draft
 from ..drafting.export import export_to_docx, export_to_pdf
-from ..drafting.generator import extract_placeholders
+from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders
 from ..drafting.llm_client import NonEuLlmBlocked, build_llm_client
 from ..models import ClassificationRun, CustomerConfig, Draft, DraftStage, DraftStatus, Incident, User
 from . import clock_service
@@ -39,6 +40,10 @@ class DraftNotAllowedError(Exception):
 class DraftLockedError(DraftNotAllowedError):
     """The draft is recorded as submitted, so its text is the record of what
     the authority received. A correction is a new draft version."""
+
+
+POLISH_PENDING = "pending"
+POLISH_ACCEPTED = "accepted"
 
 
 def sha256_hex(data: str | bytes) -> str:
@@ -149,6 +154,9 @@ def generate_incident_draft(
         model_used=result.model_used,
         status=DraftStatus.GENERATED,
         created_by_id=actor.id,
+        deterministic_content=result.deterministic_content,
+        # Polished text waits for a named person; template text needs nobody.
+        polish_review=POLISH_PENDING if result.polished else None,
     )
     db.add(draft)
     db.flush()
@@ -166,6 +174,8 @@ def generate_incident_draft(
             "llm_note": result.llm_note,
             "placeholder_count": len(result.placeholders),
             "content_sha256": sha256_hex(draft.content),
+            "polished": result.polished,
+            "deterministic_sha256": sha256_hex(result.deterministic_content),
         },
         incident_id=incident.id,
         actor_id=actor.id,
@@ -226,6 +236,10 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
         model_used=f"correction of v{draft.version}",
         status=DraftStatus.EDITED,
         created_by_id=actor.id,
+        deterministic_content=draft.deterministic_content,
+        polish_review=draft.polish_review,
+        polish_accepted_by_id=draft.polish_accepted_by_id,
+        polish_accepted_at=draft.polish_accepted_at,
     )
     db.add(correction)
     db.flush()
@@ -253,6 +267,91 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
     return correction
 
 
+def polish_diff(draft: Draft) -> list[tuple[str, str]]:
+    """Line diff from the template text to the current text: (" ", line)
+    unchanged, ("-", line) only in the template, ("+", line) only in the
+    current text. Empty when there is no template text to compare with."""
+    if draft.deterministic_content is None:
+        return []
+    out = []
+    for line in difflib.ndiff(draft.deterministic_content.splitlines(), draft.content.splitlines()):
+        op, text = line[:1], line[2:]
+        if op in (" ", "-", "+"):
+            out.append((op, text))
+    return out
+
+
+def _require_pending_polish(draft: Draft) -> None:
+    if draft.polish_review != POLISH_PENDING:
+        raise DraftNotAllowedError("There is no AI-polished text waiting for review on this draft")
+
+
+def accept_polish(db: Session, draft: Draft, *, actor: User) -> Draft:
+    """A named person accepts the polished text after reviewing the diff."""
+    _require_pending_polish(draft)
+    draft.polish_review = POLISH_ACCEPTED
+    draft.polish_accepted_by_id = actor.id
+    draft.polish_accepted_at = datetime.now(UTC)
+    db.flush()
+    append_event(
+        db,
+        event_type="draft.polish_accepted",
+        summary=(
+            f"{actor.display_label()} accepted the AI-polished text of {draft.stage.value} v{draft.version}"
+        ),
+        payload={
+            "draft_id": draft.id,
+            "model_used": draft.model_used,
+            "content_sha256": sha256_hex(draft.content),
+            "deterministic_sha256": sha256_hex(draft.deterministic_content)
+            if draft.deterministic_content is not None
+            else None,
+        },
+        incident_id=draft.incident_id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    db.commit()
+    db.refresh(draft)
+    return draft
+
+
+def discard_polish(db: Session, draft: Draft, *, actor: User) -> Draft:
+    """Throw the polish away and go back to the template text."""
+    _require_pending_polish(draft)
+    if draft.submitted_at is not None:
+        raise DraftLockedError("This draft is recorded as submitted and can no longer be changed")
+    if draft.deterministic_content is None:
+        raise DraftNotAllowedError("This draft predates stored template text; generate a new version instead")
+    discarded_hash = sha256_hex(draft.content)
+    polished_by = draft.model_used
+    draft.content = draft.deterministic_content
+    draft.placeholders = extract_placeholders(draft.content)
+    draft.model_used = DETERMINISTIC_MODEL_LABEL
+    draft.polish_review = None
+    db.flush()
+    append_event(
+        db,
+        event_type="draft.polish_discarded",
+        summary=(
+            f"{actor.display_label()} discarded the AI-polished text of {draft.stage.value} "
+            f"v{draft.version} and kept the template text"
+        ),
+        payload={
+            "draft_id": draft.id,
+            "discarded_model": polished_by,
+            "discarded_sha256": discarded_hash,
+            "content_sha256": sha256_hex(draft.content),
+        },
+        incident_id=draft.incident_id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    db.commit()
+    db.refresh(draft)
+    return draft
+
+
 def export_draft(
     db: Session,
     draft: Draft,
@@ -263,6 +362,11 @@ def export_draft(
     actor: User,
 ) -> bytes:
     _require_confirmed(confirmed_run)
+    if draft.polish_review == POLISH_PENDING:
+        raise DraftNotAllowedError(
+            "This draft contains AI-polished text. A named person must review the changes and "
+            "accept the polished text (or discard it) before it can be exported."
+        )
     if fmt not in MEDIA_TYPES:
         raise ValueError("Export format must be 'docx' or 'pdf'")
 

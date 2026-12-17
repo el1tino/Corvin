@@ -65,5 +65,16 @@ class Draft(Base, UUIDPk, Timestamped):
     # DORA's intermediate/final clocks run from this moment, not from awareness.
     submitted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
+    # AI polish review. `deterministic_content` is the template text the
+    # model started from, kept for the diff. `polish_review` is "pending"
+    # until a named person accepts the polished text ("accepted"); it is
+    # None when there is nothing to review (template text only). Export is
+    # refused while it is "pending".
+    deterministic_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    polish_review: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    polish_accepted_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    polish_accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
     incident: Mapped[Incident] = relationship(back_populates="drafts")
-    created_by: Mapped[User | None] = relationship()
+    created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    polish_accepted_by: Mapped[User | None] = relationship(foreign_keys=[polish_accepted_by_id])
