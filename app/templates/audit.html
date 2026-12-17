@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Audit trail{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Audit trail</h1>
+    <p class="muted">Everything anyone did in Corvin, newest first. Each event is hash-chained to the one before it.</p>
+  </div>
+  <form class="search" method="get" action="/audit" role="search">
+    {% if kind != 'all' %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+    <label class="visually-hidden" for="q">Search the audit trail</label>
+    <input type="search" id="q" name="q" value="{{ q }}" maxlength="200" placeholder="Search who, what, or an ID">
+    <button class="btn btn-sm" type="submit">Search</button>
+  </form>
+</div>
+
+<section class="card verify-card" aria-labelledby="verify-heading">
+  <div>
+    <h2 id="verify-heading">Integrity</h2>
+    {% if last_check %}
+      <p>Last verified {{ last_check.created_at|localtime(tz, '%Y-%m-%d %H:%M') }} by {{ last_check.actor_label }}:
+        {% if last_check.payload.ok %}<span class="action action-done">intact</span> ({{ last_check.payload.events_checked }} events)
+        {% else %}<span class="action action-urgent">broken</span> at event #{{ last_check.payload.first_broken_seq }}{% endif %}</p>
+    {% else %}
+      <p class="muted">Not verified yet. Verifying recomputes every hash in the chain and records that you checked.</p>
+    {% endif %}
+  </div>
+  <div class="verify-actions">
+    <form method="post" action="/audit/verify"><button class="btn" type="submit">Verify trail</button></form>
+    <a class="btn-ghost-dark" href="/api/audit/export">Download full trail (JSON)</a>
+  </div>
+</section>
+
+<nav class="tabs" aria-label="Filter events">
+  {% for key, (label, _) in kinds.items() %}
+    <a href="{{ audit_url(key, q) }}"{% if kind == key %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+
+{% if q %}
+<p class="search-note" role="status">Showing events matching <strong>{{ q }}</strong>.
+  <a href="{{ audit_url(kind) }}">Clear search</a></p>
+{% endif %}
+
+<div class="card card-flush">
+  {% if not page.events %}
+    <div class="empty"><p>No events {% if q or kind != 'all' %}match this filter{% else %}yet{% endif %}.</p></div>
+  {% else %}
+  <div class="table-wrap">
+    <table class="audit-table">
+      <thead>
+        <tr><th scope="col">#</th><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Incident</th><th scope="col">Hash</th></tr>
+      </thead>
+      <tbody>
+        {% for e in page.events %}
+        <tr>
+          <td class="cell-seq" data-label="Event">{{ e.seq }}</td>
+          <td class="cell-when">{{ e.created_at|localtime(tz, '%Y-%m-%d %H:%M:%S') }}</td>
+          <td class="cell-who"><strong>{{ e.actor_label }}</strong></td>
+          <td class="cell-what">{{ e.summary.removeprefix(e.actor_label ~ ' ') }} <code class="event-type">{{ e.event_type }}</code></td>
+          <td class="cell-incident">{% if e.incident_id %}<a href="/incidents/{{ e.incident_id }}">Open incident</a>{% else %}<span class="muted no-incident">none</span>{% endif %}</td>
+          <td class="cell-hash"><span class="hash" title="{{ e.hash }}">{{ e.hash[:12] }}</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.pages > 1 %}
+  <nav class="pager" aria-label="Pages">
+    <span class="muted">Showing {{ page.first_item }} to {{ page.last_item }} of {{ page.total }}</span>
+    <span class="pager-links">
+      {% if page.number > 1 %}<a class="btn-ghost-dark" href="{{ audit_url(kind, q, page.number - 1) }}" rel="prev">Previous</a>{% endif %}
+      <span>Page {{ page.number }} of {{ page.pages }}</span>
+      {% if page.number < page.pages %}<a class="btn-ghost-dark" href="{{ audit_url(kind, q, page.number + 1) }}" rel="next">Next</a>{% endif %}
+    </span>
+  </nav>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import enum
 
-from sqlalchemy import Boolean, Enum, Integer, String
+from sqlalchemy import Boolean, Enum, Integer, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -27,6 +27,12 @@ class User(Base, UUIDPk, Timestamped):
     # password change, role change, deactivation) ends all of the user's
     # sessions at once, without a token blocklist.
     session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    # Set when an admin chose the password (a new account or a reset): the
+    # user must replace it before doing anything else, so a password the
+    # admin knows never stays in use.
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
 
     def display_label(self) -> str:
         return f"{self.full_name} ({self.role.value})"

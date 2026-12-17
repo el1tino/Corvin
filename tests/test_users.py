@@ -127,8 +127,15 @@ def test_the_last_active_admin_cannot_be_demoted_or_deactivated(app_client):
     second_headers = {
         "Authorization": f"Bearer {app_client.post('/auth/token', data=form).json()['access_token']}"
     }
+    # (They choose their own password first: the admin set this one.)
+    resp = app_client.post(
+        "/auth/password",
+        headers=second_headers,
+        json={"current_password": TEMP_PASSWORD, "new_password": "second-admins-own-pass"},
+    )
+    second_headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
     resp = app_client.patch(f"/api/users/{second['id']}", headers=second_headers, json={"role": "analyst"})
-    assert resp.status_code == 422
+    assert resp.status_code == 422 and "only active admin" in resp.json()["detail"]
 
 
 def test_a_refused_patch_saves_nothing(app_client):

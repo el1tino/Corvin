@@ -87,14 +87,22 @@ def create_user(
     if problem := password_problem(password, email):
         raise UserError(problem)
 
-    user = User(email=email, full_name=full_name, role=role, hashed_password=hash_password(password))
+    user = User(
+        email=email,
+        full_name=full_name,
+        role=role,
+        hashed_password=hash_password(password),
+        # A password an admin chose is temporary; one typed in at the command
+        # line by the new admin themselves is not.
+        must_change_password=actor is not None,
+    )
     db.add(user)
     db.flush()
     who = actor.display_label() if actor else "Command line"
     _audit(
         db,
         "user.created",
-        f"{who} created {user.display_label()}",
+        f"{who} created {email} ({user.full_name}, {role.value})",
         {"user_id": user.id, "email": email, "role": role.value},
         actor,
     )
@@ -166,6 +174,8 @@ def reset_password(db: Session, user: User, new_password: str, *, actor: User) -
     if problem := password_problem(new_password, user.email):
         raise UserError(problem)
     user.hashed_password = hash_password(new_password)
+    # Temporary unless the admin reset their own.
+    user.must_change_password = user.id != actor.id
     end_sessions(db, user)
     _audit(
         db,
@@ -184,7 +194,10 @@ def change_own_password(db: Session, user: User, current: str, new: str) -> None
         raise UserError("Your current password is not correct.")
     if problem := password_problem(new, user.email):
         raise UserError(problem)
+    if verify_password(new, user.hashed_password):
+        raise UserError("Choose a password different from your current one.")
     user.hashed_password = hash_password(new)
+    user.must_change_password = False
     end_sessions(db, user)
     summary = f"{user.display_label()} changed their password"
     _audit(db, "user.password_changed", summary, {"user_id": user.id}, user)

@@ -196,6 +196,11 @@ def main() -> None:
                 page.goto(f"{base}/settings")
                 page.screenshot(path=str(OUT_DIR / "settings.png"), full_page=True)
 
+                page.goto(f"{base}/audit")
+                page.get_by_role("button", name="Verify trail").click()
+                page.wait_for_url(f"{base}/audit?msg=*")
+                page.screenshot(path=str(OUT_DIR / "audit-trail.png"))
+
                 phone = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
                 phone.context.add_cookies(page.context.cookies())
                 phone.goto(f"{base}/dashboard")

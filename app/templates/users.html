@@ -20,7 +20,7 @@
           <td><a class="incident-link" href="/users/{{ u.id }}">{{ u.full_name }}</a>{% if u.id == user.id %} <span class="muted">(you)</span>{% endif %}</td>
           <td data-label="Email">{{ u.email }}</td>
           <td data-label="Role"><span class="role-badge">{{ u.role.value }}</span></td>
-          <td data-label="Status">{% if u.is_active %}<span class="badge badge-confirmed">active</span>{% else %}<span class="badge badge-closed">deactivated</span>{% endif %}</td>
+          <td data-label="Status">{% if u.is_active %}<span class="badge badge-confirmed">active</span>{% else %}<span class="badge badge-closed">deactivated</span>{% endif %}{% if u.must_change_password and u.is_active %} <span class="badge badge-pending_confirmation">temporary password</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -52,7 +52,7 @@
     <div class="field">
       <label for="password">Temporary password</label>
       <input type="password" id="password" name="password" minlength="{{ min_password }}" required autocomplete="new-password" aria-describedby="password-help">
-      <p class="field-msg" id="password-help">At least {{ min_password }} characters. Pass it on securely; they can change it under Account.</p>
+      <p class="field-msg" id="password-help">At least {{ min_password }} characters. Pass it on securely; they choose their own at first sign-in.</p>
     </div>
   </div>
   <div class="form-actions"><button class="btn" type="submit">Add user</button></div>

@@ -8,12 +8,16 @@
   </div>
 </div>
 
+{% if user.must_change_password %}
+<div class="flash flash-warn" role="alert">An admin set your current password. Choose your own to continue; until then, nothing else in Corvin will open.</div>
+{% endif %}
+
 <form method="post" action="/account/password" class="card settings-form" novalidate>
-  <h2>Change password</h2>
+  <h2>{{ 'Choose your password' if user.must_change_password else 'Change password' }}</h2>
   <p class="muted">Signs you out on every other device. Ask an admin if you've forgotten your current password.</p>
   {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
   <div class="field">
-    <label for="current_password">Current password</label>
+    <label for="current_password">{{ 'Temporary password' if user.must_change_password else 'Current password' }}</label>
     <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
   </div>
   <div class="grid">

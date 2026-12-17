@@ -36,7 +36,13 @@ def login(
 
     token = issue_token(user)
     set_session_cookie(response, token)
-    return {"access_token": token, "token_type": "bearer", "role": user.role.value}
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "role": user.role.value,
+        # True: every other call answers 403 until POST /auth/password.
+        "must_change_password": user.must_change_password,
+    }
 
 
 @router.post("/logout")
@@ -55,7 +61,13 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)) 
 
 @router.get("/me")
 def me(user: User = Depends(get_current_user)) -> dict:
-    return {"id": user.id, "email": user.email, "full_name": user.full_name, "role": user.role.value}
+    return {
+        "id": user.id,
+        "email": user.email,
+        "full_name": user.full_name,
+        "role": user.role.value,
+        "must_change_password": user.must_change_password,
+    }
 
 
 class PasswordChangeIn(BaseModel):
