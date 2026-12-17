@@ -11,7 +11,9 @@ Commission Delegated Regulation (EU) 2025/301, Article 5.
   no longer applies, so the deadline is never one that has already passed.
 - Intermediate report: within 72 hours of the *initial notification*
   (i.e. of it actually being sent), not of awareness.
-- Final report: within one month of the *intermediate report* being sent.
+- Final report (Article 5(1)(c)): within one month of the intermediate
+  report being sent or, where an updated intermediate report was sent, the
+  latest one. The caller passes the latest submission.
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ def compute_dora_clock(
 
     if initial_notification_sent_at is not None:
         intermediate_basis_at = ensure_utc(initial_notification_sent_at)
-        intermediate_basis = "72 hours from the initial notification actually sent"
+        intermediate_basis = "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))"
         intermediate_provisional = False
     else:
         intermediate_basis_at = initial_due
@@ -73,7 +75,7 @@ def compute_dora_clock(
 
     if intermediate_report_sent_at is not None:
         final_basis_at = ensure_utc(intermediate_report_sent_at)
-        final_basis = "one month from the intermediate report actually sent"
+        final_basis = "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))"
         final_provisional = False
     else:
         final_basis_at = intermediate_due

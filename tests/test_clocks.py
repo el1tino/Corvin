@@ -70,12 +70,32 @@ def test_dora_final_report_uses_calendar_month_not_thirty_days():
     assert final.due_at.date().isoformat() == "2026-02-28"
 
 
-def test_nis2_all_clocks_run_from_awareness():
+def test_nis2_early_warning_and_notification_run_from_awareness():
     awareness = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
     clock = compute_nis2_clock(awareness)
     assert dl(clock, "Early warning").due_at == awareness + timedelta(hours=24)
     assert dl(clock, "Incident notification").due_at == awareness + timedelta(hours=72)
-    assert dl(clock, "Final report").due_at.date().isoformat() == "2026-04-01"
+
+
+def test_nis2_final_report_is_provisional_until_the_notification_is_submitted():
+    """NIS2 Article 23(4)(d): the final report is due one month after the
+    submission of the incident notification, not one month after awareness.
+    Until that submission is recorded, the date is projected from the
+    notification's own deadline and marked provisional."""
+    awareness = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+    final = dl(compute_nis2_clock(awareness), "Final report")
+    assert final.provisional
+    assert final.due_at == datetime(2026, 4, 4, 12, 0, tzinfo=UTC)  # (awareness + 72h) + 1 month
+    assert "provisional" in final.basis
+
+
+def test_nis2_final_report_runs_from_the_submitted_incident_notification():
+    awareness = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+    notified = datetime(2026, 3, 3, 9, 15, tzinfo=UTC)
+    final = dl(compute_nis2_clock(awareness, incident_notification_sent_at=notified), "Final report")
+    assert not final.provisional
+    assert final.due_at == datetime(2026, 4, 3, 9, 15, tzinfo=UTC)
+    assert "Article 23(4)(d)" in final.basis
 
 
 def test_gdpr_72_hour_clock_and_high_risk_flag():
