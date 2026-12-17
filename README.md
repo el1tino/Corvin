@@ -69,8 +69,10 @@ the tool drafts and exports, and a person submits.
    decisions and actions, with a SHA-256 of every draft text and exported
    file. An Audit page shows the whole trail,
    account and settings changes included, with search and filters; one click
-   recomputes every hash and records who checked and what they found, and the
-   full chain downloads as one JSON file an auditor can re-verify.
+   recomputes every hash and records who checked and what they found. The full
+   trail, or one incident's, downloads as a JSON file an auditor can check
+   without Corvin using `scripts/verify_audit_export.py`, and signed
+   checkpoints kept outside the database show whether events were deleted.
 7. **A dashboard that answers "what needs me?"** Summary tiles count what's
    overdue, due within 24 hours, awaiting sign-off and not yet classified, and
    each one filters the list. Incidents are ordered by urgency, each shows the
@@ -194,11 +196,23 @@ Everything else is a thin layer around them.
   SHA-256 of what was sent and received, never the content, and the same
   record goes into the draft's audit event
   ([`app/drafting/llm_client.py`](app/drafting/llm_client.py)).
-- **Tamper evidence in two layers.** Each audit event hashes the previous one
-  (`SHA-256` over a canonical JSON body), and the Postgres migration adds
-  `DO INSTEAD NOTHING` rules on `UPDATE`/`DELETE` for the table. The full
-  export carries every field needed to recompute each hash offline; the
-  per-incident export shows that incident's timeline and hashes.
+- **Tamper evidence in three layers.**
+  - *The chain.* Each event gets a random salt and a body hash over all its
+    fields (who, what, when, sequence number, payload). Its chain hash covers
+    the previous hash, the sequence number and that body hash. So an
+    incident's export can carry the whole chain, as hashes only, and still
+    reveal nothing about other incidents; `scripts/verify_audit_export.py`
+    (standard library only) checks it on its own. Events written before this
+    format (hash format 1) keep their hashes and still verify.
+  - *Signed checkpoints.* With `AUDIT_SIGNING_KEY` set, a checkpoint signs the
+    current end of the chain with Ed25519. Kept outside the database (the
+    Audit page's download, or `python -m scripts.audit_checkpoint --out FILE`
+    from cron), it shows when the newest events were deleted or history was
+    rewritten, which a shorter but intact chain would hide.
+  - *The database.* On Postgres, triggers raise an error on `UPDATE`,
+    `DELETE` and `TRUNCATE` of the audit table (migration 0010). The rules
+    used before ignored the first two silently and never saw `TRUNCATE`,
+    which emptied the table.
 - **Sign-in resists password guessing.** After 5 failed attempts an account is
   locked for 15 minutes, even for the right password; one IP is capped across
   all accounts too. Unknown email addresses lock the same way, so the response
@@ -307,6 +321,14 @@ Compliance and admins read the whole trail with `GET /api/audit` (`kind`:
 `incidents`, `accounts`, `settings` or `verifications`; `q`, `limit`, `offset`;
 total in `X-Total-Count`), check it with `POST /api/audit/verify` (recorded as
 an event) and download it with `GET /api/audit/export`.
+`POST /api/audit/checkpoint` signs and returns a checkpoint (409 when
+`AUDIT_SIGNING_KEY` is unset or the chain does not verify). Check any export
+offline:
+
+```bash
+python scripts/verify_audit_export.py export.json --checkpoints corvin.jsonl --public-key <base64 key>
+# exit 0: verified · 1: a check failed (the first problem is printed) · 2: unreadable file
+```
 
 `GET /healthz` answers 200 with the schema's migration revision when the
 database responds and 503 when it doesn't; the Docker image uses it as its
@@ -331,6 +353,7 @@ health check.
 | `REMINDER_LEAD_MINUTES`, `REMINDER_INTERVAL_SECONDS` | How early to remind; how often the app checks (`0`: no in-app loop, run `python -m scripts.send_reminders` from cron) | `120`, `300` |
 | `REMINDER_SIGNOFF_LEAD_MINUTES` | While a classification is not confirmed: how long before the 24-hour mark after awareness to send "classification not confirmed" (sent again when it passes) | `240` |
 | `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
+| `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
 | `FORWARDED_ALLOW_IPS` | Read by uvicorn: behind a reverse proxy, set it to the proxy's address so the per-IP limit sees real client IPs | `127.0.0.1` |
 
 ## Development
@@ -350,7 +373,8 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |
 | `test_applicability.py` | Entity type and regimes: NIS2 not applicable for DORA financial entities, the audited override, GDPR unaffected, the warning and all three evaluated when nothing is set, validation, the migration |
 | `test_clocks.py`, `test_weekend_rule.py` | 24h cap, late classification, final reports from the latest submission, calendar-month arithmetic, DST-spanning windows, backdated awareness, naive-timestamp rejection; weekend and bank holiday moves to noon, local time deciding the day, the Art. 5(5) exclusions by stage, the reason shown on the incident page and in the API |
-| `test_audit_trail.py`, `test_audit_service_db.py`, `test_postgres_immutability.py`, `test_timestamp_audit.py` | Chain verification; edit/delete/reorder detection; raw SQL `UPDATE`/`DELETE` bouncing off the Postgres rules; changes to detection and awareness times recorded with old and new values |
+| `test_audit_trail.py`, `test_audit_service_db.py`, `test_audit_v2.py`, `test_postgres_immutability.py`, `test_timestamp_audit.py` | Chain verification; edit/delete/reorder detection; hash format 2 covering the actor name and sequence number; format 1 events still verifying; deleting the newest events detected; concurrent appends getting consecutive numbers; raw SQL `UPDATE`, `DELETE` and `TRUNCATE` raising on Postgres; changes to detection and awareness times recorded with old and new values |
+| `test_audit_export.py` | One incident's export verified by the standalone script without other incidents' content; edits, broken links, deleted events and rewritten history caught; signed checkpoints from the API, the Audit page and the command, forged signatures and wrong keys refused |
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |
 | `test_polish_guard.py`, `test_polish_review.py`, `test_draft_lock.py` | AI polish limited to prose (field lines, numbers, dates, names and negations kept); the diff and named acceptance before export; submitted drafts locked, corrections as new versions, and SHA-256 of every draft text and exported file in the audit trail |
@@ -404,6 +428,13 @@ Screenshots in `docs/screenshots/` are regenerated with
   regions are not on the list yet, so they need both consent keys.
 - Sign-in is email and password only; there is no two-factor
   authentication or single sign-on yet.
+- The audit trail is tamper-evident, not tamper-proof. Anyone holding the
+  database and the signing key can rewrite events after the last checkpoint
+  stored elsewhere, so store checkpoints often and keep the key apart from
+  the database. The role that owns the audit table can drop its triggers:
+  run Corvin as a role that does not own the tables. An incident's export
+  cannot prove it includes all of that incident's events, and other
+  incidents' hash format 1 events are checked by linkage only.
 - Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens; the
   webhook rate limiter is in-process. Both are adequate for a single-instance
   MVP and called out in code where they'd need replacing.

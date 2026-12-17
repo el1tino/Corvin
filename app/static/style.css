@@ -270,6 +270,14 @@ select { background: white; }
 .verify-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .verify-actions form { margin: 0; }
 .verify-actions .btn { margin-top: 0; }
+.checkpoint-card { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px 24px; flex-wrap: wrap; }
+.checkpoint-card > div:first-child { flex: 1 1 32rem; min-width: 0; }
+.checkpoint-card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.checkpoint-card p { margin: 0 0 8px; }
+.checkpoint-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0; }
+.checkpoint-facts dt { font-weight: 600; }
+.checkpoint-facts dd { margin: 0; min-width: 0; }
+.checkpoint-card code { overflow-wrap: anywhere; }
 .audit-table td { vertical-align: top; font-size: 0.88rem; }
 .audit-table .cell-seq, .audit-table .cell-when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .audit-table .cell-who, .audit-table .cell-incident { white-space: nowrap; }

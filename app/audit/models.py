@@ -20,3 +20,7 @@ class AuditEventRecord:
     payload: dict[str, Any]
     prev_hash: str
     hash: str
+    # 1 for events written before format 2 (no salt, no body hash); see hashing.py.
+    hash_version: int = 1
+    salt: str | None = None
+    body_hash: str | None = None

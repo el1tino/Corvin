@@ -35,3 +35,17 @@ def test_behaviour_sections_describe_the_review_changes():
         "named person",  # AI polish acceptance
     ):
         assert phrase in README, phrase
+
+
+def test_audit_section_matches_the_v2_trail():
+    assert "DO INSTEAD NOTHING" not in README.split("## Scope and honest limitations", 1)[0]
+    for phrase in (
+        "scripts/verify_audit_export.py",
+        "AUDIT_SIGNING_KEY",
+        "TRUNCATE",
+        "hash format 1",
+    ):
+        assert phrase in README, phrase
+    limitations = README.split("## Scope and honest limitations", 1)[1]
+    for phrase in ("after the last checkpoint", "owns the audit table"):
+        assert phrase in limitations, phrase

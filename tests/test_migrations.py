@@ -161,3 +161,77 @@ def test_existing_duplicate_alerts_survive_the_source_key_upgrade(app_env):
         "manual": None,
     }
     command.downgrade(cfg, "base")
+
+
+def test_format_1_audit_events_survive_the_v2_upgrade(app_env):
+    """Migration 0010 on an existing trail: events written in hash format 1
+    keep their hashes and still verify, the chain head starts at the newest
+    of them, new events are format 2 and chain on, and the downgrade puts
+    the table back as it was."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text
+
+    from app.audit.hashing import GENESIS_HASH, compute_event_hash
+    from app.audit.service import append_event, verify_full_trail
+    from app.database import get_engine, get_session_factory
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0009_incident_source_key")
+
+    engine = get_engine()
+    prev = GENESIS_HASH
+    with engine.begin() as conn:
+        for seq in (1, 2):
+            created = datetime(2026, 3, 10, 8, seq, tzinfo=UTC)
+            digest = compute_event_hash(
+                prev_hash=prev,
+                event_type="incident.note",
+                created_at=created,
+                incident_id=None,
+                actor_id=None,
+                summary=f"old event {seq}",
+                payload={"n": seq},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO audit_events (id, created_at, seq, actor_label, event_type, summary, payload,"
+                    " prev_hash, hash) VALUES (:id, :created, :seq, 'system', 'incident.note', :summary,"
+                    " :payload, :prev, :hash)"
+                ),
+                {
+                    "id": f"old-{seq}",
+                    "created": created,
+                    "seq": seq,
+                    "summary": f"old event {seq}",
+                    "payload": f'{{"n": {seq}}}',
+                    "prev": prev,
+                    "hash": digest,
+                },
+            )
+            prev = digest
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT seq, hash FROM audit_chain_head")).one() == (2, prev)
+        assert conn.execute(text("SELECT hash_version FROM audit_events ORDER BY seq")).scalars().all() == [
+            1,
+            1,
+        ]
+
+    db = get_session_factory()()
+    try:
+        assert verify_full_trail(db).ok
+        new = append_event(db, event_type="incident.note", summary="new event")
+        db.commit()
+        assert (new.seq, new.hash_version, new.prev_hash) == (3, 2, prev)
+        result = verify_full_trail(db)
+        assert result.ok and result.events_checked == 3
+    finally:
+        db.close()
+
+    command.downgrade(cfg, "0009_incident_source_key")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
+    command.downgrade(cfg, "base")

@@ -1,9 +1,10 @@
 """The whole audit trail, for the Audit page and its API: browsing every event
 (including the ones that belong to no incident, such as account and settings
-changes), verifying the full hash chain on demand, and exporting it.
+changes), verifying the full hash chain on demand, exporting it, and issuing
+signed checkpoints.
 
-Verification is itself recorded, so the trail shows who checked it, when,
-and what they found.
+Verification and checkpoints are themselves recorded, so the trail shows who
+checked it, when, and what they found.
 """
 
 from __future__ import annotations
@@ -15,8 +16,12 @@ from typing import Any
 from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session
 
-from ..audit.service import append_event, list_all_events, verify_full_trail
+from ..audit import service as audit_service
+from ..audit.checkpoint import key_id, load_signing_key, public_key_text, sign_checkpoint
+from ..audit.hashing import GENESIS_HASH
+from ..audit.service import append_event, verify_full_trail
 from ..audit.verify import VerificationResult
+from ..config import Settings
 from ..models import AuditEvent, User
 
 PAGE_SIZE = 100
@@ -132,34 +137,90 @@ def verify_and_record(db: Session, actor: User) -> VerificationResult:
     return result
 
 
-def serialize_event(event: AuditEvent) -> dict[str, Any]:
-    """Everything needed to recompute the event's hash, plus who did it."""
-    return {
-        "id": event.id,
-        "seq": event.seq,
-        "event_type": event.event_type,
-        "created_at": event.created_at.isoformat(),
-        "incident_id": event.incident_id,
-        "actor_id": event.actor_id,
-        "actor_label": event.actor_label,
-        "summary": event.summary,
-        "payload": event.payload,
-        "prev_hash": event.prev_hash,
-        "hash": event.hash,
-    }
+serialize_event = audit_service.serialize_event
 
 
-def export_full_trail(db: Session) -> dict[str, Any]:
-    """The complete chain, oldest first, with a verification result taken at
-    export time. Anyone can re-verify it offline from `events` alone."""
+class CheckpointRefused(Exception):
+    """No checkpoint was signed: checkpoints are off, or the chain does not
+    verify (a signature must never vouch for a broken chain)."""
+
+
+@dataclass(frozen=True)
+class CheckpointStatus:
+    on: bool
+    public_key: str | None = None
+    key_id: str | None = None
+    last: dict[str, Any] | None = None
+
+    @property
+    def last_issued_at(self) -> datetime | None:
+        return datetime.fromisoformat(self.last["issued_at"]) if self.last else None
+
+
+def latest_checkpoint(db: Session) -> dict[str, Any] | None:
+    stmt = (
+        select(AuditEvent).where(AuditEvent.event_type == "audit.checkpoint").order_by(AuditEvent.seq.desc())
+    )
+    event = db.execute(stmt.limit(1)).scalar_one_or_none()
+    return event.payload if event else None
+
+
+def checkpoint_status(db: Session, settings: Settings) -> CheckpointStatus:
+    if not settings.audit_signing_key:
+        return CheckpointStatus(on=False, last=latest_checkpoint(db))
+    public_key = public_key_text(load_signing_key(settings.audit_signing_key))
+    last = latest_checkpoint(db)
+    return CheckpointStatus(on=True, public_key=public_key, key_id=key_id(public_key), last=last)
+
+
+def issue_checkpoint(
+    db: Session, settings: Settings, *, actor_label: str, actor_id: str | None = None
+) -> dict[str, Any]:
+    """Sign the current end of the chain, after checking the whole chain, and
+    log that a checkpoint was issued. Commits. The caller stores the returned
+    checkpoint outside the database; that copy is what catches tampering."""
+    if not settings.audit_signing_key:
+        raise CheckpointRefused(
+            "Signed checkpoints are off: set AUDIT_SIGNING_KEY (make one with "
+            "python -m scripts.audit_checkpoint --generate-key)."
+        )
     result = verify_full_trail(db)
-    return {
-        "exported_at": datetime.now(UTC).isoformat(),
-        "chain_integrity": {
-            "ok": result.ok,
-            "events_checked": result.events_checked,
-            "first_broken_seq": result.first_broken_seq,
-            "detail": result.detail,
-        },
-        "events": [serialize_event(e) for e in list_all_events(db)],
-    }
+    if not result.ok:
+        raise CheckpointRefused(
+            f"The audit trail does not verify (event #{result.first_broken_seq}), so no checkpoint "
+            f"was signed. {result.detail}"
+        )
+    key = load_signing_key(settings.audit_signing_key)
+    last = db.execute(
+        select(AuditEvent.seq, AuditEvent.hash).order_by(AuditEvent.seq.desc()).limit(1)
+    ).first()
+    seq, digest = (last.seq, last.hash) if last else (0, GENESIS_HASH)
+    checkpoint = sign_checkpoint(
+        key, seq=seq, hash=digest, events=result.events_checked, issued_at=datetime.now(UTC)
+    )
+    append_event(
+        db,
+        event_type="audit.checkpoint",
+        summary=f"{actor_label} issued a signed checkpoint at event #{seq}",
+        payload=checkpoint,
+        actor_id=actor_id,
+        actor_label=actor_label,
+    )
+    db.commit()
+    return checkpoint
+
+
+def _signing_context(db: Session, settings: Settings) -> dict[str, Any]:
+    status = checkpoint_status(db, settings)
+    return {"checkpoint": status.last, "public_key": status.public_key}
+
+
+def export_full_trail(db: Session, settings: Settings) -> dict[str, Any]:
+    """The complete chain, oldest first, with the newest checkpoint and the
+    public key when checkpoints are on."""
+    return audit_service.export_full_trail(db, **_signing_context(db, settings))
+
+
+def export_incident_trail(db: Session, settings: Settings, incident_id: str) -> dict[str, Any]:
+    """One incident's trail with the content-free chain, verifiable alone."""
+    return audit_service.export_incident_trail(db, incident_id, **_signing_context(db, settings))

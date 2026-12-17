@@ -94,6 +94,11 @@ class Settings(BaseSettings):
     default_timezone: str = "Europe/Brussels"
     hosting_region: str = "EU"
 
+    # Signed audit checkpoints (app/audit/checkpoint.py): the Ed25519 private
+    # key, base64. Empty turns checkpoints off. Keep it out of the database
+    # and its backups; make one with `python -m scripts.audit_checkpoint --generate-key`.
+    audit_signing_key: str = ""
+
     @property
     def is_production(self) -> bool:
         return self.app_env.lower() == "production"

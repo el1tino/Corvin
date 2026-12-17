@@ -87,9 +87,9 @@ def _find_by_source_key(db: Session, key: str) -> Incident | None:
     return db.execute(select(Incident).where(Incident.source_key == key)).scalar_one_or_none()
 
 
-# How often a webhook delivery that lost a race (to another delivery of the
-# same alert, or to another audit write taking the same sequence number)
-# looks again before giving up.
+# How often a webhook delivery that lost a race to another delivery of the
+# same alert looks again before giving up. Audit writes no longer race for
+# sequence numbers: they queue on the chain head (app/audit/service.py).
 _DELIVERY_ATTEMPTS = 5
 
 
@@ -100,8 +100,8 @@ def _record_repeat_delivery(
     incident changes; the log says which facts the repeat disagrees on (names
     only) and a hash of what was sent, so a person can look.
 
-    False if the audit write collided with a concurrent one; the caller
-    tries again."""
+    False if the write hit a constraint anyway (a safety net: concurrent
+    audit appends queue rather than collide); the caller tries again."""
     differing = sorted(k for k, v in facts.items() if incident.facts.get(k) != v)
     payload_hash = hashlib.sha256(
         json.dumps(raw_payload or {}, sort_keys=True, default=str).encode("utf-8")
