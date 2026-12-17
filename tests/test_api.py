@@ -131,8 +131,10 @@ def test_webhook_rate_limit(app_client):
     from app.config import get_settings
 
     get_settings().webhook_rate_limit_per_minute = 2
-    post_webhook(app_client)
-    post_webhook(app_client)
+    # Two different alerts (the same one twice would be a repeat delivery,
+    # which counts towards the limit too, but answers 200).
+    post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-1"})
+    post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-2"})
     resp = app_client.post(
         "/webhook/incidents", json=DEMO_WEBHOOK_PAYLOAD, headers={"X-Webhook-Token": WEBHOOK_TOKEN}
     )

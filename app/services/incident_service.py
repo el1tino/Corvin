@@ -7,10 +7,13 @@ intake stay behavior-identical.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
@@ -35,6 +38,7 @@ def create_incident(
     detected_at: datetime | None = None,
     awareness_at: datetime | None = None,
     created_by: User | None = None,
+    source_key: str | None = None,
 ) -> Incident:
     incident = Incident(
         title=title,
@@ -42,6 +46,7 @@ def create_incident(
         source=source,
         source_system=source_system,
         source_reference=source_reference,
+        source_key=source_key,
         raw_payload=raw_payload,
         facts=facts or {},
         detected_at=detected_at,
@@ -68,6 +73,114 @@ def create_incident(
     db.commit()
     db.refresh(incident)
     return incident
+
+
+def source_key(source_system: str, source_reference: str | None) -> str | None:
+    """What identifies one alert from one sending system, or None when the
+    alert has no reference and so cannot be matched."""
+    if not source_reference:
+        return None
+    return hashlib.sha256(json.dumps([source_system, source_reference]).encode("utf-8")).hexdigest()
+
+
+def _find_by_source_key(db: Session, key: str) -> Incident | None:
+    return db.execute(select(Incident).where(Incident.source_key == key)).scalar_one_or_none()
+
+
+# How often a webhook delivery that lost a race (to another delivery of the
+# same alert, or to another audit write taking the same sequence number)
+# looks again before giving up.
+_DELIVERY_ATTEMPTS = 5
+
+
+def _record_repeat_delivery(
+    db: Session, incident: Incident, *, facts: dict, raw_payload: dict | None
+) -> bool:
+    """Log a repeat delivery on the incident it repeats. Nothing on the
+    incident changes; the log says which facts the repeat disagrees on (names
+    only) and a hash of what was sent, so a person can look.
+
+    False if the audit write collided with a concurrent one; the caller
+    tries again."""
+    differing = sorted(k for k, v in facts.items() if incident.facts.get(k) != v)
+    payload_hash = hashlib.sha256(
+        json.dumps(raw_payload or {}, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+    summary = (
+        f"Repeat delivery of {incident.source_system} alert {incident.source_reference}; "
+        "facts were not changed"
+    )
+    if differing:
+        summary += f" (the repeat differs on: {', '.join(differing)})"
+    try:
+        append_event(
+            db,
+            event_type="incident.repeat_delivery",
+            summary=summary,
+            payload={
+                "source_system": incident.source_system,
+                "source_reference": incident.source_reference,
+                "differing_facts": differing,
+                "payload_sha256": payload_hash,
+            },
+            incident_id=incident.id,
+            actor_label=f"webhook:{incident.source_system or 'unknown'}",
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return False
+    return True
+
+
+def receive_webhook_incident(
+    db: Session,
+    *,
+    title: str,
+    source_system: str,
+    source_reference: str | None,
+    raw_payload: dict | None,
+    facts: dict[str, Any],
+    description: str = "",
+    detected_at: datetime | None = None,
+    awareness_at: datetime | None = None,
+) -> tuple[Incident, bool]:
+    """An alert from a webhook: (incident, created).
+
+    The same source_system and source_reference returns the incident that
+    alert already created, logs the repeat and changes nothing on it. Two
+    concurrent deliveries cannot both create one: the unique source_key
+    makes the second insert fail, and that delivery then looks again and
+    finds the first one's incident. Without a reference every alert is a
+    new incident.
+    """
+    key = source_key(source_system, source_reference)
+    for _attempt in range(_DELIVERY_ATTEMPTS):
+        if key is not None:
+            existing = _find_by_source_key(db, key)
+            if existing is not None:
+                if _record_repeat_delivery(db, existing, facts=facts, raw_payload=raw_payload):
+                    return existing, False
+                continue
+        try:
+            incident = create_incident(
+                db,
+                title=title,
+                description=description,
+                source=IncidentSource.WEBHOOK,
+                source_system=source_system,
+                source_reference=source_reference,
+                source_key=key,
+                raw_payload=raw_payload,
+                facts=facts,
+                detected_at=detected_at,
+                awareness_at=awareness_at,
+            )
+        except IntegrityError:
+            db.rollback()  # lost a race; look again
+            continue
+        return incident, True
+    raise RuntimeError(f"webhook delivery from {source_system!r} kept colliding; gave up after retries")
 
 
 def update_facts(

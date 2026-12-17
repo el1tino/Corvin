@@ -120,3 +120,44 @@ def test_existing_config_and_runs_still_work_after_the_applicability_upgrade(app
     assessed = assess(entity_type, regimes, override)
     assert not assessed.configured and all(assessed.applies(fw) for fw in ("dora", "nis2", "gdpr"))
     command.downgrade(cfg, "base")
+
+
+def test_existing_duplicate_alerts_survive_the_source_key_upgrade(app_env):
+    """Migration 0009 on existing data: where one alert already made two
+    incidents, both stay; only the earliest gets the key, so the unique
+    index builds and a later repeat delivery finds that one."""
+    from sqlalchemy import text
+
+    from app.database import get_engine
+    from app.services.incident_service import source_key
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0008_nis2_identified_entity")
+
+    engine = get_engine()
+    with engine.begin() as conn:
+        for incident_id, created, system, reference in [
+            ("first", "2026-03-10 08:00:00+00:00", "siem", "A-1"),
+            ("second", "2026-03-10 09:00:00+00:00", "siem", "A-1"),
+            ("other", "2026-03-10 09:30:00+00:00", "siem", "A-2"),
+            ("manual", "2026-03-10 10:00:00+00:00", "", None),
+        ]:
+            conn.execute(
+                text(
+                    "INSERT INTO incidents (id, created_at, title, source, source_system, source_reference,"
+                    " facts, status) VALUES (:id, :created, 'x', 'webhook', :system, :reference, '{}', 'new')"
+                ),
+                {"id": incident_id, "created": created, "system": system, "reference": reference},
+            )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        keys = dict(conn.execute(text("SELECT id, source_key FROM incidents")).all())
+    assert keys == {
+        "first": source_key("siem", "A-1"),
+        "second": None,
+        "other": source_key("siem", "A-2"),
+        "manual": None,
+    }
+    command.downgrade(cfg, "base")
