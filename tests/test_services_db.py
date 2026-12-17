@@ -1,6 +1,7 @@
 """Service-layer behaviour that needs a database: submitted drafts anchoring
 DORA's follow-up clocks, and closing an incident."""
 
+import re
 from datetime import UTC, datetime, timedelta
 
 from conftest import DORA_V2_NOT_MET
@@ -181,3 +182,24 @@ def test_nis2_final_report_clock_follows_the_submitted_notification(db_session):
     _submit(db_session, incident, run, config, user, "nis2_notification", notified)
     assert not final().provisional
     assert final().due_at == datetime(2026, 3, 3, 17, 45, tzinfo=UTC)
+
+
+def test_draft_timestamps_are_readable_utc_not_raw_iso(db_session):
+    """Field lines give times as `2026-02-01 08:00:00` under a `(UTC)` label,
+    not raw ISO with a `T`, an offset and microseconds."""
+    user, config, incident, run = _setup(db_session)
+    draft = draft_service.generate_incident_draft(
+        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+    )
+    lines = {
+        line.split(": ", 1)[0]: line.split(": ", 1)[1]
+        for line in draft.content.splitlines()
+        if line.startswith("- ") and "(UTC): " in line
+    }
+    assert lines["- Awareness timestamp (UTC)"] == "2026-02-01 08:00:00"
+    due = lines["- Initial notification due (UTC)"]
+    expected = clock_service.compute_incident_clocks(incident, run)["dora"]
+    initial = next(d for d in expected.deadlines if d.label == "Initial notification")
+    assert due == initial.due_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    for value in lines.values():
+        assert value.startswith("[PLACEHOLDER") or re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", value)

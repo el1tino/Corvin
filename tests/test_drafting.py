@@ -25,16 +25,16 @@ def _context(**facts_overrides):
             "gdpr_supervisory_authority_contact": "",
         },
         "timestamps": {
-            "detected_at": "2026-01-10T08:00:00+00:00",
-            "awareness_at": "2026-01-10T08:00:00+00:00",
-            "classification_confirmed_at": "2026-01-10T09:00:00+00:00",
+            "detected_at": "2026-01-10 08:00:00",
+            "awareness_at": "2026-01-10 08:00:00",
+            "classification_confirmed_at": "2026-01-10 09:00:00",
         },
         "classification": {
             "explanations": [
                 "[MET] Impact spreads to two or more EU member states (dora.geographical_spread)"
             ]
         },
-        "deadline_due_at": "2026-01-10T13:00:00+00:00",
+        "deadline_due_at": "2026-01-10 13:00:00",
         "deadline_basis": "4 hours from classification as major",
         "data_subject_notification_required": False,
         "confirmed_by": "Alice Analyst (analyst)",
