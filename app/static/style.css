@@ -175,6 +175,7 @@ tr:hover td { background: #f8fafc; }
 .badge-reportable { background: var(--danger-soft); color: var(--danger); }
 .badge-not_reportable { background: var(--ok-soft); color: var(--ok); }
 .badge-needs_human_input { background: var(--warn-soft); color: var(--warn); }
+.badge-not_applicable { background: #f1f5f9; color: var(--muted); }
 .badge-new { background: var(--accent-soft); color: var(--accent); }
 .badge-pending_confirmation { background: var(--warn-soft); color: var(--warn); }
 .badge-confirmed { background: var(--ok-soft); color: var(--ok); }
@@ -196,6 +197,9 @@ textarea { min-height: 90px; font-family: ui-monospace, monospace; }
 
 .settings-form fieldset { min-width: 0; }
 .settings-form legend { font-weight: 700; font-size: 1rem; padding: 0 6px; margin-left: -6px; }
+.settings-form .field-regimes { border: 0; padding: 0; margin: 0; }
+.settings-form .field-regimes legend { font-weight: 600; font-size: 0.9rem; margin: 4px 0 0; padding: 0; }
+.settings-form .field-regimes .checkbox-row { font-weight: 400; margin: 6px 0; }
 .field label { margin-top: 4px; }
 .field-msg { margin: 4px 0 0; color: var(--muted); font-size: 0.8rem; }
 .field-msg.error { color: var(--danger); font-weight: 600; }

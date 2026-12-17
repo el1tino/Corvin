@@ -28,10 +28,16 @@ from ..drafting.llm_client import residency_status
 from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
-from ..schemas.config import CustomerConfigIn
+from ..schemas.config import ENTITY_TYPES, REGIMES, CustomerConfigIn
 from ..schemas.facts import FACT_FIELDS, IncidentFacts
-from ..services import clock_service, dashboard_service, draft_service, incident_service
-from ..services.config_service import update_customer_config
+from ..services import (
+    applicability_service,
+    clock_service,
+    dashboard_service,
+    draft_service,
+    incident_service,
+)
+from ..services.config_service import ConfigValidationError, update_customer_config
 from ..services.user_service import end_sessions
 from .deps import get_customer_config
 
@@ -241,6 +247,16 @@ SETTINGS_SECTIONS = [
     ),
 ]
 _SETTINGS_FIELDS = [field for _, fields in SETTINGS_SECTIONS for field, _, _ in fields]
+_REGIME_LABELS = {"dora": "DORA", "nis2": "NIS2", "gdpr": "GDPR"}
+
+
+def _settings_values(config: CustomerConfig) -> dict[str, Any]:
+    values: dict[str, Any] = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
+    values["allow_non_eu_llm"] = config.allow_non_eu_llm
+    values["entity_type"] = config.entity_type or ""
+    values["regimes"] = list(config.regimes or [])
+    values["nis2_override_reason"] = config.nis2_override_reason or ""
+    return values
 
 
 def _render_settings(request, user, config, values, errors, status_code=200):
@@ -253,6 +269,12 @@ def _render_settings(request, user, config, values, errors, status_code=200):
         sections=SETTINGS_SECTIONS,
         values=values,
         errors=errors,
+        entity_types=ENTITY_TYPES,
+        regime_labels=[(regime, _REGIME_LABELS[regime]) for regime in REGIMES],
+        # Judged on the form's values, like the residency result below.
+        applicability=applicability_service.assess(
+            values["entity_type"], values["regimes"], values["nis2_override_reason"]
+        ),
         reminders={
             "channels": [n.name for n in build_notifiers(settings)],
             "lead_minutes": settings.reminder_lead_minutes,
@@ -284,9 +306,7 @@ def settings_page(
 ):
     if user.role is not Role.ADMIN:
         return _redirect("/dashboard", err="Only an admin can change settings")
-    values = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
-    values["allow_non_eu_llm"] = config.allow_non_eu_llm
-    return _render_settings(request, user, config, values, errors={})
+    return _render_settings(request, user, config, _settings_values(config), errors={})
 
 
 @router.post("/settings")
@@ -302,12 +322,18 @@ async def settings_submit(
     values = {field: (form.get(field) or "").strip() for field in _SETTINGS_FIELDS}
     # An unticked checkbox is simply absent from the form.
     values["allow_non_eu_llm"] = form.get("allow_non_eu_llm") == "true"
+    values["entity_type"] = (form.get("entity_type") or "").strip()
+    values["regimes"] = form.getlist("regimes")
+    values["nis2_override_reason"] = (form.get("nis2_override_reason") or "").strip()
     try:
         validated = CustomerConfigIn(**values)
     except ValidationError as exc:
         errors = {str(err["loc"][0]): err["msg"].removeprefix("Value error, ") for err in exc.errors()}
         return _render_settings(request, user, config, values, errors, status_code=422)
-    changes = update_customer_config(db, config, validated.model_dump(), user)
+    try:
+        changes = update_customer_config(db, config, validated.model_dump(), user)
+    except ConfigValidationError as exc:
+        return _render_settings(request, user, config, values, {exc.field: str(exc)}, status_code=422)
     if not changes:
         return _redirect("/settings", msg="No changes to save")
     return _redirect("/settings", msg=f"Saved {len(changes)} change(s); recorded in the audit trail")

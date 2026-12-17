@@ -71,3 +71,52 @@ def test_existing_polished_drafts_wait_for_acceptance_after_upgrade(app_env):
         review = dict(conn.execute(text("SELECT id, polish_review FROM drafts")).all())
     assert review == {"polished": "pending", "template": None, "sent": None}
     command.downgrade(cfg, "base")
+
+
+def test_existing_config_and_runs_still_work_after_the_applicability_upgrade(app_env):
+    """Migration 0007 on existing data: the stored configuration reads as
+    "applicability not set" (evaluate everything, with a warning) and old
+    classification runs keep no applicability record."""
+    from sqlalchemy import text
+
+    from app.database import get_engine
+    from app.services.applicability_service import assess
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0006_draft_polish_review")
+
+    engine = get_engine()
+    now = "2026-03-10 08:00:00+00:00"
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO customer_config (id, entity_name) VALUES ('default', 'Acme')"))
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, created_at, title, source, facts, status) "
+                "VALUES ('i1', :now, 'Outage', 'manual', '{}', 'new')"
+            ),
+            {"now": now},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO classification_runs (id, created_at, incident_id, ruleset_versions, results,"
+                " facts_snapshot, is_confirmed) VALUES ('r1', :now, 'i1', '{}', '{}', '{}', :no)"
+            ),
+            {"now": now, "no": False},
+        )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        entity_type, regimes, override = conn.execute(
+            text("SELECT entity_type, regimes, nis2_override_reason FROM customer_config")
+        ).one()
+        run_applicability = conn.execute(text("SELECT applicability FROM classification_runs")).scalar_one()
+    assert (entity_type, override, run_applicability) == ("", "", None)
+    if isinstance(regimes, str):  # SQLite hands JSON back as text
+        import json
+
+        regimes = json.loads(regimes)
+    assert regimes == []
+    assessed = assess(entity_type, regimes, override)
+    assert not assessed.configured and all(assessed.applies(fw) for fw in ("dora", "nis2", "gdpr"))
+    command.downgrade(cfg, "base")

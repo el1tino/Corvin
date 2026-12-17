@@ -76,12 +76,16 @@
     {% if facts_changed_since_run %}
       <p class="flash flash-error">Facts have changed since this run. Re-run classification before confirming.</p>
     {% endif %}
+    {% if latest_run.applicability and latest_run.applicability.warning %}
+      <p class="flash flash-warn" role="note">{{ latest_run.applicability.warning }}</p>
+    {% endif %}
     <div class="grid" style="margin-top:16px">
       {% for fw, result in latest_run.results.items() %}
       <div class="card" style="margin-bottom:0">
         <strong>{{ fw.upper() }}</strong>
         <span class="badge badge-{{ result.result }}">{{ result.result.replace('_',' ') }}</span>
-        <p style="font-size:0.85rem">{{ result.label }} <span class="muted">(ruleset v{{ latest_run.ruleset_versions.get(fw) }})</span></p>
+        <p style="font-size:0.85rem">{{ result.label }}
+          {% if fw in latest_run.ruleset_versions %}<span class="muted">(ruleset v{{ latest_run.ruleset_versions[fw] }})</span>{% endif %}</p>
         <ul class="explanations">
           {% for line in result.explanations %}
           <li>{{ line }}</li>

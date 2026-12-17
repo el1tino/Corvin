@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Boolean, String
+from sqlalchemy import JSON, Boolean, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -40,3 +40,11 @@ class CustomerConfig(Base):
     # what the deployment permits, never widen it.
     hosting_region: Mapped[str] = mapped_column(String(50), default="EU")
     allow_non_eu_llm: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Which incident-reporting regimes apply (app/services/applicability_service.py).
+    # Empty entity_type or regimes means "not set": every framework is
+    # evaluated and each run carries a warning. nis2_override_reason, when
+    # set, has NIS2 evaluated for a DORA financial entity anyway.
+    entity_type: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    regimes: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    nis2_override_reason: Mapped[str] = mapped_column(String(500), default="", server_default="")

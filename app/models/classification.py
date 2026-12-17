@@ -42,6 +42,12 @@ class ClassificationRun(Base, UUIDPk, Timestamped):
     # can never retroactively change what a past run is shown to have decided.
     facts_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False)
 
+    # The applicability settings this run used (entity type, regimes, NIS2
+    # override and the outcome per framework), so a later settings change
+    # never rewrites why a past run skipped a framework. NULL on runs made
+    # before the setting existed; those evaluated every framework.
+    applicability: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     is_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

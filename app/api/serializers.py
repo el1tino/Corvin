@@ -41,6 +41,7 @@ def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
         "created_at": run.created_at.isoformat(),
         "ruleset_versions": run.ruleset_versions,
         "results": run.results,
+        "applicability": run.applicability,
         "is_confirmed": run.is_confirmed,
         "confirmed_by": run.confirmed_by.display_label() if run.confirmed_by else None,
         "confirmed_at": run.confirmed_at.isoformat() if run.confirmed_at else None,

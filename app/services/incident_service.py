@@ -14,8 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..models import ClassificationRun, Incident, IncidentSource, IncidentStatus, User
+from ..models import ClassificationRun, CustomerConfig, Incident, IncidentSource, IncidentStatus, User
+from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
+from . import applicability_service
 
 _RULESETS = load_all_rulesets()
 
@@ -124,10 +126,28 @@ def update_facts(
 
 
 def run_classification(db: Session, incident: Incident, actor: User) -> ClassificationRun:
-    evaluations = evaluate_all(incident.facts, _RULESETS)
+    # Only the regimes that apply to this entity are evaluated; the others are
+    # recorded as not applicable with the reason, and get no clocks or drafts.
+    applicability = applicability_service.for_config(db.get(CustomerConfig, SINGLETON_ID))
+    applicable = {fw: rs for fw, rs in _RULESETS.items() if applicability.applies(fw)}
+    evaluations = evaluate_all(incident.facts, applicable)
 
-    results = {
-        fw: {
+    results = {}
+    for fw in _RULESETS:
+        if fw not in evaluations:
+            outcome = applicability.frameworks[fw]
+            results[fw] = {
+                "result": "not_applicable",
+                "label": outcome.label,
+                "fired_rules": [],
+                "not_fired_rules": [],
+                "indeterminate_rules": [],
+                "missing_fields": [],
+                "explanations": [outcome.reason],
+            }
+            continue
+        ev = evaluations[fw]
+        results[fw] = {
             "result": ev.result.value,
             "label": ev.label,
             "fired_rules": ev.fired_rules,
@@ -136,15 +156,14 @@ def run_classification(db: Session, incident: Incident, actor: User) -> Classifi
             "missing_fields": ev.missing_fields,
             "explanations": ev.explanations,
         }
-        for fw, ev in evaluations.items()
-    }
-    ruleset_versions = {fw: rs.version for fw, rs in _RULESETS.items()}
+    ruleset_versions = {fw: rs.version for fw, rs in applicable.items()}
 
     run = ClassificationRun(
         incident_id=incident.id,
         ruleset_versions=ruleset_versions,
         results=results,
         facts_snapshot=dict(incident.facts),
+        applicability=applicability.to_dict(),
     )
     db.add(run)
     incident.status = IncidentStatus.PENDING_CONFIRMATION
@@ -155,7 +174,11 @@ def run_classification(db: Session, incident: Incident, actor: User) -> Classifi
         db,
         event_type="classification.run",
         summary=f"{actor.display_label()} ran classification: " + ", ".join(summary_bits),
-        payload={"ruleset_versions": ruleset_versions, "results": results},
+        payload={
+            "ruleset_versions": ruleset_versions,
+            "results": results,
+            "applicability": applicability.to_dict(),
+        },
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),

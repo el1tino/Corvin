@@ -13,6 +13,64 @@
 {% endif %}
 
 <form method="post" action="/settings" class="settings-form" novalidate>
+  <fieldset class="card">
+    <legend>Which regimes apply</legend>
+    <p class="muted">Classification evaluates only the regimes that apply to this entity. The others show as
+      not applicable, with the reason, and get no deadlines or drafts.</p>
+    {% if applicability.warning %}
+      <p class="flash flash-warn" role="note">{{ applicability.warning }}</p>
+    {% endif %}
+    <div class="grid">
+      <div class="field{{ ' field-error' if 'entity_type' in errors }}">
+        <label for="entity_type">Entity type</label>
+        <select id="entity_type" name="entity_type" aria-describedby="entity_type-help"
+                {% if 'entity_type' in errors %}aria-invalid="true"{% endif %}>
+          <option value="">Not set</option>
+          {% for key, (label, financial) in entity_types.items() %}
+          <option value="{{ key }}"{{ ' selected' if values.entity_type == key }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% if 'entity_type' in errors %}
+          <p class="field-msg error" id="entity_type-help">{{ errors.entity_type }}</p>
+        {% else %}
+          <p class="field-msg" id="entity_type-help">The first seven are financial entities under DORA Article 2(1).</p>
+        {% endif %}
+      </div>
+      <fieldset class="field field-regimes{{ ' field-error' if 'regimes' in errors }}" aria-describedby="regimes-help">
+        <legend>Regimes</legend>
+        {% for key, label in regime_labels %}
+        <label class="checkbox-row"><input type="checkbox" name="regimes" value="{{ key }}"{{ ' checked' if key in values.regimes }}> {{ label }}</label>
+        {% endfor %}
+        {% if 'regimes' in errors %}
+          <p class="field-msg error" id="regimes-help">{{ errors.regimes }}</p>
+        {% else %}
+          <p class="field-msg" id="regimes-help">For a DORA financial entity, NIS2 incident reporting is replaced by DORA
+            whatever is ticked here, unless a reason is given below.</p>
+        {% endif %}
+      </fieldset>
+    </div>
+    <div class="field{{ ' field-error' if 'nis2_override_reason' in errors }}">
+      <label for="nis2_override_reason">Evaluate NIS2 anyway because (DORA financial entities only)</label>
+      <textarea id="nis2_override_reason" name="nis2_override_reason" maxlength="500" rows="2"
+                aria-describedby="nis2_override_reason-help">{{ values.nis2_override_reason }}</textarea>
+      {% if 'nis2_override_reason' in errors %}
+        <p class="field-msg error" id="nis2_override_reason-help">{{ errors.nis2_override_reason }}</p>
+      {% else %}
+        <p class="field-msg" id="nis2_override_reason-help">Leave empty and NIS2 shows as "not applicable, DORA applies
+          instead" (NIS2 Article 4(1), recital 28). Fill in only where a national rule also asks for NIS2 reporting.
+          Recorded in the audit trail with your name.</p>
+      {% endif %}
+    </div>
+    <dl class="kv" id="applicability-result">
+      {% for key, label in regime_labels %}
+      {% set a = applicability.frameworks[key] %}
+      <dt>{{ label }}</dt>
+      <dd><span class="badge {{ 'badge-confirmed' if a.applies else 'badge-not_applicable' }}">{{ 'evaluated' if a.applies else 'not applicable' }}</span>
+        {{ a.reason }}</dd>
+      {% endfor %}
+    </dl>
+  </fieldset>
+
   {% for title, fields in sections %}
   <fieldset class="card">
     <legend>{{ title }}</legend>
