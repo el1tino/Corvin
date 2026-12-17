@@ -49,6 +49,24 @@ def reset_runtime_caches() -> None:
     get_session_factory.cache_clear()
 
 
+@pytest.fixture(autouse=True)
+def _no_llm_endpoint_overrides(monkeypatch):
+    """The EU data check reads the endpoint the SDK client really uses, and
+    the SDKs read these from the environment. A developer's or CI runner's
+    own values must not decide what a test sees."""
+    for name in (
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_VERTEX_BASE_URL",
+        "CLOUD_ML_REGION",
+        "LLM_PROVIDER",
+        "LLM_PROVIDER_REGION",
+        "VERTEX_PROJECT_ID",
+        "VERTEX_REGION",
+        "ALLOW_NON_EU_LLM",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture()
 def db_session():
     """A bare SQLAlchemy session on a fresh schema, for service-level tests."""

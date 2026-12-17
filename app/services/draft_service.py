@@ -176,6 +176,8 @@ def generate_incident_draft(
             "content_sha256": sha256_hex(draft.content),
             "polished": result.polished,
             "deterministic_sha256": sha256_hex(result.deterministic_content),
+            # The external call, if any: provider, endpoint, model, hashes.
+            "llm_call": result.llm_call,
         },
         incident_id=incident.id,
         actor_id=actor.id,

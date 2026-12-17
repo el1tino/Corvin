@@ -96,6 +96,9 @@ class DraftResult:
     # a diff before accepting polished text.
     deterministic_content: str = ""
     polished: bool = False
+    # The external LLM call, if one was made: provider, endpoint, model and
+    # content hashes, never the content (see llm_client.AnthropicLLMClient).
+    llm_call: dict | None = None
 
 
 def render_deterministic(stage: str, context: dict[str, Any]) -> str:
@@ -125,7 +128,7 @@ def generate_draft(
     deterministic = render_deterministic(stage, context)
     placeholders = extract_placeholders(deterministic)
 
-    def fallback(note: str) -> DraftResult:
+    def fallback(note: str, llm_call: dict | None = None) -> DraftResult:
         return DraftResult(
             content=deterministic,
             placeholders=placeholders,
@@ -133,6 +136,7 @@ def generate_draft(
             prompt_used="",
             llm_note=note,
             deterministic_content=deterministic,
+            llm_call=llm_call,
         )
 
     if llm_client is None:
@@ -143,17 +147,21 @@ def generate_draft(
     except NonEuLlmBlocked as exc:
         return fallback(f"LLM blocked by EU data-residency guard: {exc}")
     except LLMUnavailable as exc:
-        return fallback(f"LLM unavailable ({exc}); deterministic template only.")
+        return fallback(f"LLM unavailable ({exc}); deterministic template only.", exc.call)
 
     if extract_placeholders(completion.text) != placeholders:
         # The model resolved, dropped, or altered a placeholder, exactly
         # what the grounding rule forbids. Fail safe to the deterministic text.
-        return fallback("LLM output rejected: placeholder set changed; deterministic template only.")
+        return fallback(
+            "LLM output rejected: placeholder set changed; deterministic template only.", completion.call
+        )
 
     problems = check_polish(deterministic, completion.text)
     if problems:
         more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
-        return fallback(f"LLM output rejected: {problems[0]}{more}; deterministic template only.")
+        return fallback(
+            f"LLM output rejected: {problems[0]}{more}; deterministic template only.", completion.call
+        )
 
     served_by = completion.served_by
     note = f"Prose polished by {served_by}; field lines and facts unchanged; needs a person to accept it."
@@ -170,4 +178,5 @@ def generate_draft(
         llm_note=note,
         deterministic_content=deterministic,
         polished=True,
+        llm_call=completion.call,
     )

@@ -24,7 +24,7 @@ from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
 from ..config import get_settings
 from ..database import get_db
-from ..drafting.llm_client import residency_status
+from ..drafting.llm_client import llm_configured, residency_status
 from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
@@ -291,8 +291,12 @@ def _render_settings(request, user, config, values, errors, status_code=200):
             "status": residency_status(settings, admin_allows_non_eu=values["allow_non_eu_llm"]),
             "drafting": (
                 f"{settings.anthropic_model}, effort {settings.anthropic_effort}"
-                if settings.anthropic_api_key
-                else "off: no API key, deterministic templates only"
+                if llm_configured(settings)
+                else (
+                    "off: Vertex AI needs VERTEX_PROJECT_ID and VERTEX_REGION, deterministic templates only"
+                    if settings.llm_provider == "vertex"
+                    else "off: no API key, deterministic templates only"
+                )
             ),
         },
     )

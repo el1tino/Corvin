@@ -45,6 +45,11 @@ def _llm_residency(config: CustomerConfig) -> dict:
     settings = get_settings()
     status = residency_status(settings, admin_allows_non_eu=config.allow_non_eu_llm)
     return {
+        "provider": status.endpoint.provider,
+        "endpoint": status.endpoint.host,
+        "region": status.endpoint.region,
+        "eu_guaranteed": status.provider_is_eu,
+        # As declared in LLM_PROVIDER_REGION; shown, never trusted.
         "provider_region": settings.llm_provider_region,
         "environment_allows_non_eu": status.environment_allows_non_eu,
         "admin_allows_non_eu": status.admin_allows_non_eu,

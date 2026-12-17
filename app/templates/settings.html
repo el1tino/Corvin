@@ -103,8 +103,10 @@
   {% endfor %}
   <fieldset class="card">
     <legend>Data residency</legend>
-    <p class="muted">Incident data goes to a non-EU LLM provider only when two keys agree: the server environment
-      sets <code>ALLOW_NON_EU_LLM=true</code> as a deployment decision, and an admin confirms it here.
+    <p class="muted">Draft polishing counts as EU only when the endpoint it really calls guarantees EU processing
+      (Vertex AI with <code>VERTEX_REGION=eu</code>). The Claude API has no EU-only option, so it, and any other
+      endpoint, gets incident data only when two keys agree: the server environment sets
+      <code>ALLOW_NON_EU_LLM=true</code> as a deployment decision, and an admin confirms it here.
       Either one alone keeps drafting on the deterministic templates.</p>
     <div class="field field-check">
       <input type="checkbox" id="allow_non_eu_llm" name="allow_non_eu_llm" value="true"
@@ -116,7 +118,8 @@
     {% set st = residency.status %}
     <dl class="kv">
       <dt>Hosting region</dt><dd>{{ residency.hosting_region }}</dd>
-      <dt>LLM provider region</dt><dd>{{ residency.llm_region }}</dd>
+      <dt>LLM endpoint</dt><dd>{{ st.endpoint.label }}: {{ 'guarantees EU processing' if st.provider_is_eu else 'no EU guarantee' }}</dd>
+      <dt>Declared region</dt><dd><code>LLM_PROVIDER_REGION={{ residency.llm_region }}</code> (shown only; the endpoint decides)</dd>
       <dt>Server environment</dt><dd>{{ 'permits non-EU providers' if residency.environment_allows_non_eu else 'does not permit non-EU providers' }}</dd>
       <dt>Draft polishing</dt><dd>{{ residency.drafting }}</dd>
       <dt>Result</dt>

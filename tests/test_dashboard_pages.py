@@ -293,7 +293,6 @@ def test_drafting_sends_data_off_region_only_when_both_keys_agree(app_client, mo
         sent.append(user)
         return llm_client.Completion(text=user, served_by=self.model)
 
-    monkeypatch.setattr(llm_client.AnthropicLLMClient, "__post_init__", lambda self: None)
     monkeypatch.setattr(llm_client.AnthropicLLMClient, "complete", fake_complete)
 
     compliance = bearer(app_client, "compliance")

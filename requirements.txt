@@ -14,5 +14,7 @@ python-dateutil==4.0.0
 holidays==0.110
 tzdata==2026.6
 anthropic==2.21.0
+# Google credentials for Claude on Vertex AI (LLM_PROVIDER=vertex); the SDK's vertex extra.
+google-auth[requests]==2.63.0
 python-docx==1.2.0
 reportlab==5.1.3

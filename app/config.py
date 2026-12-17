@@ -74,6 +74,15 @@ class Settings(BaseSettings):
     # never sent to a non-EU-hosted LLM provider unless this is explicitly
     # flipped on. Default is the safe, restrictive choice.
     allow_non_eu_llm: bool = False
+    # Which service drafting calls: "anthropic" (the Claude API) or "vertex"
+    # (Claude on Google Vertex AI). Only an endpoint that guarantees EU
+    # processing (today: Vertex AI with VERTEX_REGION=eu) counts as EU; any
+    # other endpoint needs both consent keys, ALLOW_NON_EU_LLM and the admin's.
+    llm_provider: Literal["anthropic", "vertex"] = "anthropic"
+    vertex_project_id: str = ""
+    vertex_region: str = ""
+    # Kept so an existing .env still loads, but only shown, never trusted:
+    # declaring "eu" does not make an endpoint EU-hosted.
     llm_provider_region: str = "non-eu"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5-5"

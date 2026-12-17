@@ -13,6 +13,7 @@ from app.drafting import llm_client
 from app.drafting.llm_client import (
     SERVER_SIDE_FALLBACK_BETA,
     AnthropicLLMClient,
+    LlmEndpoint,
     LLMUnavailable,
     build_llm_client,
 )
@@ -32,12 +33,9 @@ class FakeMessages:
 
 def _client(monkeypatch, outcome) -> tuple[AnthropicLLMClient, FakeMessages]:
     messages = FakeMessages(outcome)
-    monkeypatch.setattr(
-        llm_client.anthropic,
-        "Anthropic",
-        lambda **kw: SimpleNamespace(beta=SimpleNamespace(messages=messages), kwargs=kw),
-    )
-    return AnthropicLLMClient(api_key="sk-test", model="claude-opus-5-5"), messages
+    sdk = SimpleNamespace(beta=SimpleNamespace(messages=messages))
+    endpoint = LlmEndpoint(provider="anthropic", host="api.anthropic.com", region=None)
+    return AnthropicLLMClient(model="claude-opus-5-5", sdk=sdk, endpoint=endpoint), messages
 
 
 def _response(stop_reason="end_turn", text="polished", model="claude-opus-5-5", extra_blocks=()):
@@ -96,13 +94,18 @@ def test_every_failure_mode_becomes_llm_unavailable(monkeypatch, outcome, reason
 
 
 def test_build_uses_configured_model_and_key(monkeypatch):
-    monkeypatch.setattr(llm_client.anthropic, "Anthropic", lambda **kw: SimpleNamespace(kwargs=kw))
+    monkeypatch.setattr(
+        llm_client.anthropic,
+        "Anthropic",
+        lambda **kw: SimpleNamespace(kwargs=kw, base_url=httpx.URL("https://api.anthropic.com")),
+    )
+    # The Claude API is never EU-guaranteed, so both keys are needed to build it.
     settings = Settings(
         anthropic_api_key="sk-live",
         anthropic_model="claude-sonnet-5-5",
         anthropic_effort="low",
-        llm_provider_region="eu",
+        allow_non_eu_llm=True,
     )
-    client = build_llm_client(settings, admin_allows_non_eu=False)
+    client = build_llm_client(settings, admin_allows_non_eu=True)
     assert client.model == "claude-sonnet-5-5" and client.effort == "low"
-    assert client._client.kwargs["api_key"] == "sk-live"
+    assert client.sdk.kwargs["api_key"] == "sk-live"
