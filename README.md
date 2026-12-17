@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/static/brand/corvin-logo-white.png">
+    <img src="app/static/brand/corvin-logo.png" alt="Corvin" width="220">
+  </picture>
+</p>
+
 # Corvin
 
 **Compliance-aware incident-response orchestrator for EU financial entities.**
