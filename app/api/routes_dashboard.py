@@ -279,6 +279,7 @@ def _render_settings(request, user, config, values, errors, status_code=200):
         reminders={
             "channels": [n.name for n in build_notifiers(settings)],
             "lead_minutes": settings.reminder_lead_minutes,
+            "signoff_lead_minutes": settings.reminder_signoff_lead_minutes,
             "include_title": settings.reminder_include_title,
             "scheduled": settings.reminder_interval_seconds > 0,
         },

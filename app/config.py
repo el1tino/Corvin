@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # out the incident title unless REMINDER_INCLUDE_TITLE is set, because a
     # chat or mail provider may sit outside the EU.
     reminder_lead_minutes: int = 120
+    # Before sign-off: how long before the 24-hour mark after awareness to
+    # say "classification not confirmed" (and again when the mark passes).
+    reminder_signoff_lead_minutes: int = 240
     reminder_interval_seconds: int = 300  # 0: no in-app loop (use the CLI from cron)
     reminder_include_title: bool = False
     reminder_webhook_url: str = ""  # Slack-compatible incoming webhook
