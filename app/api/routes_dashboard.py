@@ -131,7 +131,7 @@ def login_submit(
         return _redirect("/login", err=str(exc))
     if user is None:
         return _redirect("/login", err="Incorrect email or password")
-    response = _redirect("/dashboard")
+    response = _redirect("/account" if user.must_change_password else "/dashboard")
     set_session_cookie(response, issue_token(user))
     return response
 

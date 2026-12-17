@@ -31,9 +31,13 @@ def test_menu_is_role_aware(app_client):
     assert [label for _, label in nav_links(html)] == ["Dashboard"]
     assert "+ New incident" in html and "Alice Analyst" in html and ">AA<" in html
 
+    login(app_client, "compliance")
+    assert [label for _, label in nav_links(app_client.get("/dashboard").text)] == ["Dashboard", "Audit"]
+
     login(app_client, "admin")
     assert [label for _, label in nav_links(app_client.get("/dashboard").text)] == [
         "Dashboard",
+        "Audit",
         "Users",
         "Settings",
     ]

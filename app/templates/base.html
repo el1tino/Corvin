@@ -18,6 +18,9 @@
         {% set on_incidents = path == '/dashboard' or (path.startswith('/incidents/') and path != '/incidents/new') %}
         <nav class="mainnav" aria-label="Main">
           <a href="/dashboard"{% if on_incidents %} aria-current="page"{% endif %}>Dashboard</a>
+          {% if user.role.value in ('compliance', 'admin') %}
+            <a href="/audit"{% if path == '/audit' %} aria-current="page"{% endif %}>Audit</a>
+          {% endif %}
           {% if user.role.value == 'admin' %}
             <a href="/users"{% if path == '/users' or path.startswith('/users/') %} aria-current="page"{% endif %}>Users</a>
             <a href="/settings"{% if path == '/settings' %} aria-current="page"{% endif %}>Settings</a>

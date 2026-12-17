@@ -6,11 +6,16 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
-from fastapi.responses import RedirectResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from .api.routes_audit import router as audit_router
+from .api.routes_audit import trail_router as audit_trail_router
+from .api.routes_audit_pages import router as audit_pages_router
 from .api.routes_config import router as config_router
 from .api.routes_dashboard import router as dashboard_router
 from .api.routes_drafts import router as drafts_router
@@ -18,10 +23,11 @@ from .api.routes_incidents import router as incidents_router
 from .api.routes_user_pages import router as user_pages_router
 from .api.routes_users import router as users_router
 from .api.routes_webhook import router as webhook_router
-from .auth.deps import LoginRequired
+from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
 from .config import get_settings
+from .database import get_db
 from .notifications import build_notifiers
 from .services import reminder_service
 
@@ -96,10 +102,17 @@ app.include_router(webhook_router)
 app.include_router(incidents_router)
 app.include_router(drafts_router)
 app.include_router(audit_router)
+app.include_router(audit_trail_router)
 app.include_router(config_router)
 app.include_router(users_router)
 app.include_router(user_pages_router)
+app.include_router(audit_pages_router)
 app.include_router(dashboard_router)
+
+
+@app.exception_handler(PasswordChangeRequired)
+async def _redirect_to_account(_: Request, __: PasswordChangeRequired) -> RedirectResponse:
+    return RedirectResponse("/account", status_code=303)
 
 
 @app.exception_handler(LoginRequired)
@@ -108,5 +121,19 @@ async def _redirect_to_login(_: Request, __: LoginRequired) -> RedirectResponse:
 
 
 @app.get("/healthz")
-def healthz() -> dict:
-    return {"status": "ok"}
+def healthz(db: Session = Depends(get_db)) -> JSONResponse:
+    """For load balancers and Docker: 200 only when the database answers.
+    Also reports the schema's migration revision (None when the schema was
+    not created by Alembic, e.g. in tests). Error details stay in the log."""
+    try:
+        db.execute(text("SELECT 1"))
+        bind = db.connection()
+        revision = (
+            db.scalar(text("SELECT version_num FROM alembic_version"))
+            if inspect(bind).has_table("alembic_version")
+            else None
+        )
+    except SQLAlchemyError:
+        logger.exception("Health check: database unreachable")
+        return JSONResponse({"status": "unavailable", "database": "unreachable"}, status_code=503)
+    return JSONResponse({"status": "ok", "database": "ok", "migration": revision})

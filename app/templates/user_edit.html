@@ -33,7 +33,7 @@
 
 <form method="post" action="/users/{{ target.id }}/password" class="card settings-form" novalidate>
   <h2>Reset password</h2>
-  <p class="muted">Sets a new password and signs them out everywhere. Pass it on securely; they can change it under Account.</p>
+  <p class="muted">Sets a temporary password and signs them out everywhere. Pass it on securely; they choose their own when they next sign in.</p>
   <div class="field">
     <label for="new_password">New password</label>
     <input type="password" id="new_password" name="new_password" minlength="{{ min_password }}" required autocomplete="new-password" aria-describedby="new-password-help">
