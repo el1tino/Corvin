@@ -79,10 +79,20 @@ def update_facts(
 ) -> Incident:
     before = dict(incident.facts)
     incident.facts = facts
-    if detected_at is not None:
-        incident.detected_at = detected_at
-    if awareness_at is not None:
-        incident.awareness_at = awareness_at
+
+    # Detection and awareness times anchor the statutory clocks, so a change
+    # to either is audited with both values, separately from the facts.
+    timestamp_changes: dict[str, dict[str, str | None]] = {}
+    for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at)):
+        if new_value is None:
+            continue
+        old_value = getattr(incident, name)
+        if old_value != new_value:
+            timestamp_changes[name] = {
+                "from": old_value.isoformat() if old_value else None,
+                "to": new_value.isoformat(),
+            }
+            setattr(incident, name, new_value)
 
     append_event(
         db,
@@ -93,6 +103,21 @@ def update_facts(
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    if timestamp_changes:
+        described = "; ".join(
+            f"{name.replace('_at', '').replace('detected', 'detection')} time "
+            f"{change['from'] or 'unset'} -> {change['to']}"
+            for name, change in timestamp_changes.items()
+        )
+        append_event(
+            db,
+            event_type="incident.timestamps_changed",
+            summary=f"{actor.display_label()} changed {described} (deadlines move with these)",
+            payload=timestamp_changes,
+            incident_id=incident.id,
+            actor_id=actor.id,
+            actor_label=actor.display_label(),
+        )
     db.commit()
     db.refresh(incident)
     return incident
