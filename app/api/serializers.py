@@ -8,7 +8,14 @@ from ..services import clock_service, draft_service, incident_service
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
-    return {"label": d.label, "due_at": d.due_at.isoformat(), "basis": d.basis, "provisional": d.provisional}
+    return {
+        "label": d.label,
+        "due_at": d.due_at.isoformat(),
+        "basis": d.basis,
+        "provisional": d.provisional,
+        "original_due_at": d.original_due_at.isoformat() if d.original_due_at else None,
+        "adjustment": d.adjustment,
+    }
 
 
 def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.FrameworkClock]) -> dict[str, Any]:

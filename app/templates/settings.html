@@ -61,6 +61,15 @@
           Recorded in the audit trail with your name.</p>
       {% endif %}
     </div>
+    <div class="field field-check">
+      <input type="checkbox" id="nis2_identified_entity" name="nis2_identified_entity" value="true"
+             aria-describedby="nis2_identified_entity-help"{{ ' checked' if values.nis2_identified_entity }}>
+      <label for="nis2_identified_entity">Our member state has identified us as an essential or important entity
+        under NIS2 Article 3</label>
+      <p class="field-msg" id="nis2_identified_entity-help">For a DORA financial entity this takes away the weekend
+        and holiday relief for initial notifications and intermediate reports (2025/301 Article 5(5)). Credit
+        institutions, central counterparties and trading venues never get it. Final reports always do.</p>
+    </div>
     <dl class="kv" id="applicability-result">
       {% for key, label in regime_labels %}
       {% set a = applicability.frameworks[key] %}

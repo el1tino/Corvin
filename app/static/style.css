@@ -183,6 +183,8 @@ tr:hover td { background: #f8fafc; }
 
 .deadline { font-variant-numeric: tabular-nums; }
 .deadline.overdue { color: var(--danger); font-weight: 700; }
+.deadline-note { margin: 4px 0 0; font-size: 0.78rem; font-weight: 400; color: var(--muted); max-width: 34ch; }
+.deadline-moved { color: var(--warn); }
 
 /* --- forms ----------------------------------------------------------------- */
 

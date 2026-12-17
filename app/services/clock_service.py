@@ -17,6 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy.orm import object_session
+
 from ..clocks import (
     Deadline,
     DoraClock,
@@ -26,7 +28,9 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
-from ..models import ClassificationRun, Incident
+from ..models import ClassificationRun, CustomerConfig, Incident
+from ..models.customer_config import SINGLETON_ID
+from .working_day_service import weekend_rule_for
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
 
@@ -95,11 +99,16 @@ def compute_incident_clocks(
     clocks: dict[str, FrameworkClock] = {}
 
     if reportable("dora") and incident.classification_confirmed_at:
+        # The weekend and holiday rule follows the current settings (member
+        # state, entity type), read through the incident's own session.
+        session = object_session(incident)
+        config = session.get(CustomerConfig, SINGLETON_ID) if session is not None else None
         clocks["dora"] = compute_dora_clock(
             awareness_at=incident.awareness_at,
             classification_at=incident.classification_confirmed_at,
             initial_notification_sent_at=_earliest_submission(incident, "dora_initial"),
             intermediate_report_sent_at=_latest_submission(incident, "dora_intermediate"),
+            weekend_rule=weekend_rule_for(config),
         )
     if reportable("nis2"):
         clocks["nis2"] = compute_nis2_clock(

@@ -256,6 +256,7 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["entity_type"] = config.entity_type or ""
     values["regimes"] = list(config.regimes or [])
     values["nis2_override_reason"] = config.nis2_override_reason or ""
+    values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
     return values
 
 
@@ -325,6 +326,7 @@ async def settings_submit(
     values["entity_type"] = (form.get("entity_type") or "").strip()
     values["regimes"] = form.getlist("regimes")
     values["nis2_override_reason"] = (form.get("nis2_override_reason") or "").strip()
+    values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
     try:
         validated = CustomerConfigIn(**values)
     except ValidationError as exc:

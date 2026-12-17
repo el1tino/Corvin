@@ -20,6 +20,11 @@ class Deadline:
     due_at: datetime
     basis: str
     provisional: bool = False
+    # Weekend and holiday rule (2025/301 Article 5(4) and (5)): where the
+    # deadline would have fallen before it moved, and the reason it moved
+    # or did not. Shown next to the deadline.
+    original_due_at: datetime | None = None
+    adjustment: str | None = None
 
 
 @dataclass

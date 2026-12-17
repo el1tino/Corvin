@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import JSON, Boolean, String
+from sqlalchemy import JSON, Boolean, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database import Base
@@ -48,3 +48,8 @@ class CustomerConfig(Base):
     entity_type: Mapped[str] = mapped_column(String(40), default="", server_default="")
     regimes: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     nis2_override_reason: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    # The member state has identified this financial entity as an essential
+    # or important entity under NIS2 Article 3, which takes away the weekend
+    # and holiday relief for initial and intermediate DORA reports
+    # (Delegated Regulation 2025/301 Article 5(5)).
+    nis2_identified_entity: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

@@ -131,7 +131,8 @@
       {% set late = d.due_at < now and not is_met %}
       <tr>
         <td>{{ d.label }}{% if d.provisional and not is_met %} <em class="muted">(provisional)</em>{% endif %}</td>
-        <td class="deadline {{ 'overdue' if late }}">{{ d.due_at|localtime(tz) }}</td>
+        <td class="deadline {{ 'overdue' if late }}">{{ d.due_at|localtime(tz) }}
+          {% if d.adjustment %}<p class="deadline-note{{ ' deadline-moved' if d.original_due_at }}">{{ d.adjustment }}</p>{% endif %}</td>
         <td class="deadline {{ 'overdue' if late }}">
           {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}{% endif %}
         </td>

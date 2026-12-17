@@ -14,6 +14,10 @@ Commission Delegated Regulation (EU) 2025/301, Article 5.
 - Final report (Article 5(1)(c)): within one month of the intermediate
   report being sent or, where an updated intermediate report was sent, the
   latest one. The caller passes the latest submission.
+- Weekends and bank holidays (Article 5(4) and (5)): with a `weekend_rule`,
+  each deadline that falls on a non-working day in the member state moves
+  to noon of the next working day, unless the entity is excluded (see
+  working_days.py). Projections run from the moved deadline.
 """
 
 from __future__ import annotations
@@ -22,6 +26,21 @@ from datetime import datetime
 
 from .models import Deadline, DoraClock
 from .utils import add_calendar_month, add_hours, ensure_utc
+from .working_days import WeekendRule, apply_weekend_rule
+
+
+def _deadline(
+    label: str, due_at: datetime, basis: str, stage: str, rule: WeekendRule | None, **kw
+) -> Deadline:
+    adjusted = apply_weekend_rule(due_at, stage, rule)
+    return Deadline(
+        label=label,
+        due_at=adjusted.due_at,
+        basis=basis,
+        original_due_at=adjusted.original_due_at,
+        adjustment=adjusted.note,
+        **kw,
+    )
 
 
 def compute_dora_clock(
@@ -29,6 +48,7 @@ def compute_dora_clock(
     classification_at: datetime,
     initial_notification_sent_at: datetime | None = None,
     intermediate_report_sent_at: datetime | None = None,
+    weekend_rule: WeekendRule | None = None,
 ) -> DoraClock:
     awareness_at = ensure_utc(awareness_at)
     classification_at = ensure_utc(classification_at)
@@ -53,40 +73,42 @@ def compute_dora_clock(
             else "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))"
         )
 
-    deadlines = [Deadline(label="Initial notification", due_at=initial_due, basis=initial_basis)]
+    initial = _deadline("Initial notification", initial_due, initial_basis, "initial", weekend_rule)
+    deadlines = [initial]
 
     if initial_notification_sent_at is not None:
         intermediate_basis_at = ensure_utc(initial_notification_sent_at)
         intermediate_basis = "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))"
         intermediate_provisional = False
     else:
-        intermediate_basis_at = initial_due
+        intermediate_basis_at = initial.due_at
         intermediate_basis = "72 hours from the initial notification's due date (provisional, not yet sent)"
         intermediate_provisional = True
-    intermediate_due = add_hours(intermediate_basis_at, 72)
-    deadlines.append(
-        Deadline(
-            label="Intermediate report",
-            due_at=intermediate_due,
-            basis=intermediate_basis,
-            provisional=intermediate_provisional,
-        )
+    intermediate = _deadline(
+        "Intermediate report",
+        add_hours(intermediate_basis_at, 72),
+        intermediate_basis,
+        "intermediate",
+        weekend_rule,
+        provisional=intermediate_provisional,
     )
+    deadlines.append(intermediate)
 
     if intermediate_report_sent_at is not None:
         final_basis_at = ensure_utc(intermediate_report_sent_at)
         final_basis = "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))"
         final_provisional = False
     else:
-        final_basis_at = intermediate_due
+        final_basis_at = intermediate.due_at
         final_basis = "one month from the intermediate report's due date (provisional, not yet sent)"
         final_provisional = True
-    final_due = add_calendar_month(final_basis_at)
     deadlines.append(
-        Deadline(
-            label="Final report",
-            due_at=final_due,
-            basis=final_basis,
+        _deadline(
+            "Final report",
+            add_calendar_month(final_basis_at),
+            final_basis,
+            "final",
+            weekend_rule,
             provisional=final_provisional,
         )
     )

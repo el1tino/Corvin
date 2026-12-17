@@ -44,6 +44,9 @@ class CustomerConfigIn(BaseModel):
     # Why NIS2 is evaluated for a DORA financial entity anyway, e.g. a
     # national rule. Empty means DORA applies instead of NIS2.
     nis2_override_reason: str = Field(default="", max_length=500)
+    # Identified under NIS2 Article 3: no weekend relief for initial and
+    # intermediate DORA reports (2025/301 Article 5(5)).
+    nis2_identified_entity: bool = False
 
     @field_validator("entity_type")
     @classmethod

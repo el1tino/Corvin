@@ -34,6 +34,7 @@ def get_config(config: CustomerConfig = Depends(get_customer_config)) -> dict:
         "entity_type": config.entity_type,
         "regimes": list(config.regimes or []),
         "nis2_override_reason": config.nis2_override_reason,
+        "nis2_identified_entity": config.nis2_identified_entity,
         "applicability": applicability_service.for_config(config).to_dict(),
     }
 
