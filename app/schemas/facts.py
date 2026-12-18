@@ -22,7 +22,10 @@ class IncidentFacts(BaseModel):
     critical_services_affected: bool | None = None
     # Article 9(5)(b): successful, malicious and unauthorised access to network
     # and information systems that may result in data losses. Also meets the
-    # Article 6 gate on its own (Article 6(c)).
+    # Article 6 gate on its own (Article 6(c)). Access through an ICT
+    # third-party service provider counts (brief item M11, after ESA Q&A
+    # 2026_7779). One fact for both, by the owner's decision of 18 December
+    # 2026: "may result in data losses" is not asked separately.
     malicious_unauthorised_access: bool | None = None
     # Article 9(1)
     affected_clients_pct: float | None = Field(default=None, ge=0, le=100)
@@ -94,7 +97,8 @@ FACT_FIELDS: tuple[FactField, ...] = (
     ),
     FactField(
         "malicious_unauthorised_access",
-        "Successful, malicious and unauthorised access that may result in data losses",
+        "Successful, malicious and unauthorised access that may result in data losses, "
+        "including through an ICT third-party service provider",
         "yesno",
         "DORA",
     ),

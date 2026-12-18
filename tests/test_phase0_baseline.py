@@ -517,6 +517,24 @@ def test_m11_critical_services_alone_is_not_major(db_session):
     assert result["result"] == "not_reportable"
 
 
+def test_m11_malicious_access_alone_is_major(db_session):
+    """The owner's decision (18 December 2026): one fact answers both halves
+    of Article 8(1), the critical-services criterion and Article 9(5)(b).
+    "May result in data losses" is not asked separately."""
+    result = _dora_result(
+        db_session, {**NOT_MAJOR, "critical_services_affected": False, "malicious_unauthorised_access": True}
+    )
+    assert result["result"] == "reportable"
+    assert {"dora.critical_services", "dora.malicious_access"} <= set(result["fired_rules"])
+
+
+def test_m11_the_question_covers_access_through_an_ict_provider():
+    from app.schemas.facts import FACT_FIELDS
+
+    label = next(f.label for f in FACT_FIELDS if f.name == "malicious_unauthorised_access")
+    assert "ICT third-party service provider" in label
+
+
 # --- Keep-list gaps ------------------------------------------------------------
 
 

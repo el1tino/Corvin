@@ -64,7 +64,7 @@ Baseline runs (same code as `main` plus these tests):
 | M8 | Partly solved | Closing twice is a no-op, and recording the same draft twice is refused. Confirming the same run twice appends a second confirmation event. There are no idempotency keys. |
 | M9 | Not addressed | Each step is its own transaction; there is no multi-step resume. |
 | M10 | Not addressed | No incident links and no root-cause field. |
-| M11 | Partly solved, **needs a legal reading** | Malicious access already meets the critical-services criterion on its own (tested). Critical services alone is not major (tested). The open question: the same fact, `malicious_unauthorised_access`, also meets Article 9(5)(b), so malicious access alone makes an incident major. 9(5)(b) speaks of access that "may result in data losses". Whether that needs its own fact is a legal call (ground rule 7). The field text does not mention access through an ICT provider. |
+| M11 | **Fixed (Phase 1)** | The owner decided (18 December 2026) that one fact answers both halves of Article 8(1): successful, malicious and unauthorised access meets the critical-services criterion and Article 9(5)(b), so on its own it makes the incident major; "may result in data losses" is not asked separately. That was already the code's behaviour and is now pinned by `test_m11_malicious_access_alone_is_major`. The question now says access through an ICT third-party service provider counts, as the brief describes the Q&A. ESA Q&A 2026_7779 itself has not been read here (its site is not reachable from this environment). Phase 0 finding: the behaviour was in place; the field text did not mention access through an ICT provider. | `test_m11_*` |
 | M12 | Partly solved | The early-warning template copies the sender-controlled description verbatim, with no "suspicion" marking and no guidance against naming an attacker. Its placeholder text also hard-codes "24h from awareness", which is wrong for Finland (C7). |
 
 ## Missing flows (L)
@@ -127,7 +127,7 @@ Ground rule 8 and the earlier instruction ("check the legal points against the o
 - Finland Act 124/2025 sections 11 to 14 (C7): read on Finlex on 18 December 2026; the brief's reading holds.
 - NIS2 Directive Article 41(1), "apply those measures from 18 October 2024" (the Directive row's effective
   date in `app/clocks/nis2.py`): not re-read, because EUR-Lex refuses automated access.
-- ESA Q&A 2026_7779 (M11): not yet read; the question above stands either way.
+- ESA Q&A 2026_7779 (M11): not yet read. The owner's decision settles the question; the ICT-provider wording follows the brief.
 - The NIS2 Directive and GDPR rows of the clock table: the brief took them from the reviews.
 
 ## Section 9 and the gaps, briefly
@@ -145,14 +145,19 @@ Ground rule 8 and the earlier instruction ("check the legal points against the o
 
 ## Questions for the owner (section 11, plus Phase 0)
 
-1. One legal entity per deployment, or a group?
-2. How should second-person approval work when only one person is on duty?
-3. Does any existing database contain real personal data?
-4. Which entity type and country should the demo target (a Finnish NIS2 company, a Finnish bank)?
-5. Is there a date by which this must be presentable?
-6. Letter K covers both C6 and H3 in the brief. Does that match your original list?
-7. CSRF tokens and MFA were "do not add now" in the earlier task. Are they in scope now?
-8. M11: should "may result in data losses" be its own fact, or does malicious access alone stay major?
+Answers so far are in **bold**.
+
+1. One legal entity per deployment, or a group? **One legal entity per deployment.**
+2. How should second-person approval work when only one person is on duty? **The emergency path: one person
+   proceeds with a reason, it is flagged and reviewed afterwards.**
+3. Does any existing database contain real personal data? **No.**
+4. Which entity type and country should the demo target (a Finnish NIS2 company, a Finnish bank)? **A Finnish
+   bank (credit institution, FI, DORA and GDPR).**
+5. Is there a date by which this must be presentable? **No date.**
+6. Letter K covers both C6 and H3 in the brief. Does that match your original list? (open)
+7. CSRF tokens and MFA were "do not add now" in the earlier task. Are they in scope now? (open; not added)
+8. M11: should "may result in data losses" be its own fact, or does malicious access alone stay major? **Malicious
+   access alone stays major.**
 9. C8: may an incident be closed while nobody has confirmed its classification? Today it can, which ends its
    provisional deadlines and reminders. The alternative is to require a confirmed classification (even "not
-   reportable") before closing, or the C4 exception path.
+   reportable") before closing, or the C4 exception path. (open; closing stays allowed)
