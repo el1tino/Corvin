@@ -1,6 +1,9 @@
 """Idempotent demo seed: creates the three role accounts and a plausible
-customer configuration for a Dutch fintech, so a fresh `docker compose up`
-has something to log into immediately.
+customer configuration for a fictional Finnish bank (a credit institution
+under DORA and GDPR, the owner's demo case), so a fresh `docker compose up`
+has something to log into immediately. The authority names are real; the
+contact addresses use the reserved .example domain, so nothing can be sent
+to a real mailbox.
 
 Safe to run repeatedly (e.g. on every container start); it only inserts
 rows that don't already exist.
@@ -60,20 +63,24 @@ def main() -> None:
         if config is None:
             config = CustomerConfig(
                 id=SINGLETON_ID,
-                entity_name="Acme Fintech BV",
-                member_state="NL",
-                default_timezone="Europe/Amsterdam",
-                dora_authority_name="De Nederlandsche Bank (DNB)",
-                dora_authority_contact="dora-meldingen@dnb.nl",
-                nis2_csirt_or_authority_name="Nationaal Cyber Security Centrum (NCSC-NL)",
-                nis2_csirt_or_authority_contact="cert@ncsc.nl",
-                gdpr_supervisory_authority_name="Autoriteit Persoonsgegevens",
-                gdpr_supervisory_authority_contact="meldloket@autoriteitpersoonsgegevens.nl",
+                entity_name="Korppi Bank Oyj",
+                member_state="FI",
+                default_timezone="Europe/Helsinki",
+                # A bank is a DORA financial entity: DORA replaces NIS2
+                # incident reporting (NIS2 Article 4(1)), so NIS2 is not selected.
+                entity_type="credit_institution",
+                regimes=["dora", "gdpr"],
+                dora_authority_name="Finanssivalvonta (FIN-FSA)",
+                dora_authority_contact="ict-incidents@fin-fsa.example",
+                nis2_csirt_or_authority_name="Kyberturvallisuuskeskus (NCSC-FI, Traficom)",
+                nis2_csirt_or_authority_contact="cert@ncsc-fi.example",
+                gdpr_supervisory_authority_name="Tietosuojavaltuutetun toimisto (Data Protection Ombudsman)",
+                gdpr_supervisory_authority_contact="breaches@tietosuoja.example",
                 hosting_region="EU",
                 allow_non_eu_llm=False,
             )
             db.add(config)
-            print("Created demo customer configuration for Acme Fintech BV (NL).")
+            print("Created demo customer configuration for Korppi Bank Oyj (FI).")
 
         db.commit()
     finally:

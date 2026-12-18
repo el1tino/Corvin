@@ -347,16 +347,16 @@ def test_the_first_setup_of_applicability_is_not_held(app_client):
 def test_a_settings_change_that_stops_a_regime_applying_is_held(app_client):
     _setup_finnish_bank(app_client)
     admin = bearer(app_client, "admin")
-    change = {"regimes": ["dora"], "entity_name": "Pohjola Demo Bank"}
+    change = {"regimes": ["dora"], "entity_name": "Korppi Demo Bank"}
     refused = app_client.patch("/api/config", json=change, headers=admin)
     assert refused.status_code == 422 and "second person" in refused.json()["detail"]
-    assert app_client.get("/api/config", headers=admin).json()["entity_name"] != "Pohjola Demo Bank"
+    assert app_client.get("/api/config", headers=admin).json()["entity_name"] != "Korppi Demo Bank"
 
     resp = app_client.patch("/api/config", json={**change, "reason": REASON}, headers=admin)
     assert resp.status_code == 202, resp.text
     config = resp.json()
     assert config["regimes"] == ["dora", "gdpr"]  # held
-    assert config["entity_name"] == "Pohjola Demo Bank"  # the rest applies at once
+    assert config["entity_name"] == "Korppi Demo Bank"  # the rest applies at once
     (check,) = config["held_changes"]
     assert check["kind"] == "settings_exclusion" and check["frameworks"] == ["gdpr"]
     assert check["to"] == {"regimes": ["dora"]}
@@ -388,7 +388,7 @@ def test_the_settings_page_shows_and_decides_a_held_change(app_client):
     _setup_finnish_bank(app_client)
     app_client.post("/login", data={"username": USERS["admin"][0], "password": PASSWORD})
     form = {
-        "entity_name": "Pohjola Demo Bank",
+        "entity_name": "Korppi Demo Bank",
         "member_state": "FI",
         "default_timezone": "Europe/Helsinki",
         "entity_type": "credit_institution",

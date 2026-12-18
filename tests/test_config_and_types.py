@@ -75,16 +75,23 @@ def test_demo_seed_refuses_to_run_in_production(app_env, monkeypatch):
 
 def test_demo_seed_runs_outside_production(app_env):
     from app.database import get_session_factory
-    from app.models import User
+    from app.models import CustomerConfig, User
+    from app.models.customer_config import SINGLETON_ID
     from scripts import demo_seed
 
     demo_seed.main()
     db = get_session_factory()()
     try:
         emails = {u.email for u in db.query(User).all()}
+        config = db.get(CustomerConfig, SINGLETON_ID)
     finally:
         db.close()
     assert {email for email, _, _ in demo_seed.DEMO_USERS} <= emails
+    # The owner's demo: a Finnish bank, with applicability already set up.
+    assert (config.member_state, config.default_timezone) == ("FI", "Europe/Helsinki")
+    assert config.entity_type == "credit_institution" and config.regimes == ["dora", "gdpr"]
+    assert "Finanssivalvonta" in config.dora_authority_name
+    assert config.dora_authority_contact.endswith(".example")  # never a real mailbox
 
 
 def test_utc_datetime_rejects_naive_writes_and_normalises_reads():
