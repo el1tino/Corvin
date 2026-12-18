@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ..auth.deps import require_admin
+from ..auth.deps import api_permission
 from ..config import get_settings
 from ..database import get_db
 from ..drafting.llm_client import residency_status
@@ -11,13 +11,17 @@ from ..models import CustomerConfig, User
 from ..schemas.config import CustomerConfigIn
 from ..services import applicability_service
 from ..services.config_service import ConfigValidationError, update_customer_config
+from ..services.permissions import Action
 from .deps import get_customer_config
 
 router = APIRouter(prefix="/api/config", tags=["config"])
 
 
 @router.get("")
-def get_config(config: CustomerConfig = Depends(get_customer_config)) -> dict:
+def get_config(
+    config: CustomerConfig = Depends(get_customer_config),
+    user: User = Depends(api_permission(Action.VIEW)),
+) -> dict:
     return {
         "entity_name": config.entity_name,
         "member_state": config.member_state,
@@ -64,7 +68,7 @@ def update_config(
     payload: CustomerConfigIn,
     config: CustomerConfig = Depends(get_customer_config),
     db: Session = Depends(get_db),
-    user: User = Depends(require_admin),
+    user: User = Depends(api_permission(Action.CHANGE_SETTINGS)),
 ) -> dict:
     # Only the fields the client sent are changed. Filling the rest from the
     # schema defaults would let {"entity_name": ...} silently blank every

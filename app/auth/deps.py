@@ -7,7 +7,9 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Role, User
+from ..models import User
+from ..services import permissions
+from ..services.permissions import Action
 from .security import SESSION_COOKIE, decode_access_token
 
 _oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token", auto_error=False)
@@ -85,20 +87,30 @@ def get_dashboard_user(request: Request, db: Session = Depends(get_db)) -> User:
     return user
 
 
-def require_roles(*roles: Role) -> Callable[..., User]:
-    """Dependency factory enforcing role separation (analyst, compliance, admin)."""
+def api_permission(action: Action) -> Callable[..., User]:
+    """Dependency for JSON routes: the signed-in user, if the one permission
+    policy (app/services/permissions.py) lets their role take `action`;
+    otherwise 403. The route walk in tests/test_permissions.py finds it by
+    its `corvin_action`."""
 
     def _checker(user: User = Depends(get_current_user)) -> User:
-        if user.role not in roles:
+        if not permissions.allowed(user, action):
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Role '{user.role.value}' is not permitted to perform this action",
+                status_code=status.HTTP_403_FORBIDDEN, detail=permissions.denial_message(action)
             )
         return user
 
+    _checker.corvin_action = action
     return _checker
 
 
-require_admin = require_roles(Role.ADMIN)
-require_compliance = require_roles(Role.COMPLIANCE, Role.ADMIN)
-require_analyst = require_roles(Role.ANALYST, Role.COMPLIANCE, Role.ADMIN)
+def page_permission(action: Action) -> Callable[..., User]:
+    """The same for dashboard routes: a refusal raises PermissionDenied,
+    which app.main turns into a trip back to the dashboard with the reason."""
+
+    def _checker(user: User = Depends(get_dashboard_user)) -> User:
+        permissions.require(user, action)
+        return user
+
+    _checker.corvin_action = action
+    return _checker

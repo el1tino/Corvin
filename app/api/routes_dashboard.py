@@ -18,14 +18,14 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth.deps import get_dashboard_user, resolve_user
+from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
 from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
 from ..config import get_settings
 from ..database import get_db
 from ..drafting.llm_client import llm_configured, residency_status
-from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
+from ..models import CustomerConfig, Draft, Incident, IncidentSource, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import ENTITY_TYPES, REGIMES, CustomerConfigIn
@@ -36,8 +36,10 @@ from ..services import (
     dashboard_service,
     draft_service,
     incident_service,
+    permissions,
 )
 from ..services.config_service import ConfigValidationError, update_customer_config
+from ..services.permissions import Action
 from ..services.user_service import end_sessions
 from .deps import get_customer_config
 
@@ -89,7 +91,15 @@ def _render(request: Request, name: str, user: User | None, config: CustomerConf
     return templates.TemplateResponse(
         request,
         name,
-        {"user": user, "tz": config.default_timezone, "entity_name": config.entity_name, **ctx},
+        {
+            "user": user,
+            "tz": config.default_timezone,
+            "entity_name": config.entity_name,
+            # can('record_submission'): the same policy the routes enforce, so a
+            # page never offers a button its user would be refused.
+            "can": lambda action: user is not None and permissions.allowed(user, Action(action)),
+            **ctx,
+        },
     )
 
 
@@ -178,7 +188,7 @@ def dashboard(
     q: str = "",
     page: str = "1",
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.VIEW)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     if view not in dashboard_service.VIEWS:
@@ -307,11 +317,9 @@ def _render_settings(request, user, config, values, errors, status_code=200):
 @router.get("/settings")
 def settings_page(
     request: Request,
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.CHANGE_SETTINGS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err="Only an admin can change settings")
     return _render_settings(request, user, config, _settings_values(config), errors={})
 
 
@@ -319,11 +327,9 @@ def settings_page(
 async def settings_submit(
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.CHANGE_SETTINGS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err="Only an admin can change settings")
     form = await request.form()
     values = {field: (form.get(field) or "").strip() for field in _SETTINGS_FIELDS}
     # An unticked checkbox is simply absent from the form.
@@ -349,7 +355,7 @@ async def settings_submit(
 @router.get("/incidents/new")
 def incident_new_page(
     request: Request,
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     return _render(request, "incident_new.html", user, config)
@@ -357,7 +363,9 @@ def incident_new_page(
 
 @router.post("/incidents/new")
 async def incident_new_submit(
-    request: Request, db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
 ):
     form = await request.form()
     incident = incident_service.create_incident(
@@ -378,7 +386,7 @@ def incident_detail(
     incident_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.VIEW)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     incident = _incident_or_redirect(db, incident_id)
@@ -419,7 +427,7 @@ async def incident_facts_submit(
     incident_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.EDIT_FACTS)),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
@@ -438,7 +446,7 @@ async def incident_facts_submit(
 
 @router.post("/incidents/{incident_id}/classify")
 def incident_classify_submit(
-    incident_id: str, db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)
+    incident_id: str, db: Session = Depends(get_db), user: User = Depends(page_permission(Action.CLASSIFY))
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
@@ -452,7 +460,7 @@ def incident_confirm_submit(
     incident_id: str,
     run_id: str = Form(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.CONFIRM_CLASSIFICATION)),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
@@ -466,7 +474,9 @@ def incident_confirm_submit(
 
 @router.post("/incidents/{incident_id}/close")
 def incident_close_submit(
-    incident_id: str, db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)
+    incident_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CLOSE_INCIDENT)),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
@@ -491,7 +501,7 @@ def incident_generate_draft_submit(
     framework: str = Form(...),
     stage: str = Form(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.GENERATE_DRAFT)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     incident = _incident_or_redirect(db, incident_id)
@@ -520,7 +530,7 @@ def incident_edit_draft_submit(
     draft_id: str,
     content: str = Form(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.EDIT_DRAFT)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
@@ -548,7 +558,7 @@ def incident_accept_polish_submit(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.REVIEW_POLISH)),
 ):
     return _polish_action(
         db, incident_id, draft_id, user, draft_service.accept_polish, "Polished text accepted"
@@ -560,7 +570,7 @@ def incident_discard_polish_submit(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.REVIEW_POLISH)),
 ):
     return _polish_action(
         db, incident_id, draft_id, user, draft_service.discard_polish, "Polish discarded; template text kept"
@@ -572,7 +582,7 @@ def incident_start_correction_submit(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.START_CORRECTION)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
@@ -592,7 +602,7 @@ def incident_mark_draft_submitted(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
@@ -612,7 +622,7 @@ def incident_export_draft_submit(
     draft_id: str,
     fmt: str = Form(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.EXPORT_DRAFT)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):

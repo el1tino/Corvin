@@ -11,18 +11,16 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from ..auth.deps import get_dashboard_user
+from ..auth.deps import page_permission
 from ..config import get_settings
 from ..database import get_db
-from ..models import CustomerConfig, Role, User
+from ..models import CustomerConfig, User
 from ..services import audit_log_service
+from ..services.permissions import Action
 from .deps import get_customer_config
 from .routes_dashboard import _redirect, _render, templates
 
 router = APIRouter(tags=["dashboard"])
-
-AUDIT_ROLES = (Role.COMPLIANCE, Role.ADMIN)
-NOT_ALLOWED = "Only compliance and admin users can open the audit trail"
 
 
 def audit_url(kind: str = audit_log_service.DEFAULT_KIND, q: str = "", page: int = 1) -> str:
@@ -46,11 +44,9 @@ def audit_page(
     q: str = "",
     page: int = 1,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.VIEW_AUDIT_TRAIL)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role not in AUDIT_ROLES:
-        return _redirect("/dashboard", err=NOT_ALLOWED)
     kind = audit_log_service.normalize_kind(kind)
     q = q.strip()[: audit_log_service.MAX_QUERY_LENGTH]
     return _render(
@@ -68,9 +64,9 @@ def audit_page(
 
 
 @router.post("/audit/verify")
-def audit_verify(db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)):
-    if user.role not in AUDIT_ROLES:
-        return _redirect("/dashboard", err=NOT_ALLOWED)
+def audit_verify(
+    db: Session = Depends(get_db), user: User = Depends(page_permission(Action.VERIFY_AUDIT_TRAIL))
+):
     result = audit_log_service.verify_and_record(db, user)
     if result.ok:
         return _redirect("/audit", msg=f"Audit trail intact: all {result.events_checked} events verified")
@@ -81,11 +77,11 @@ def audit_verify(db: Session = Depends(get_db), user: User = Depends(get_dashboa
 
 
 @router.post("/audit/checkpoint")
-def audit_checkpoint_download(db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)):
+def audit_checkpoint_download(
+    db: Session = Depends(get_db), user: User = Depends(page_permission(Action.ISSUE_CHECKPOINT))
+):
     """Sign a checkpoint and hand it over as a one-line file, ready to append
     to wherever checkpoints are kept outside Corvin."""
-    if user.role not in AUDIT_ROLES:
-        return _redirect("/dashboard", err=NOT_ALLOWED)
     try:
         checkpoint = audit_log_service.issue_checkpoint(
             db, get_settings(), actor_label=user.display_label(), actor_id=user.id

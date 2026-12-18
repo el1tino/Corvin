@@ -1,0 +1,107 @@
+"""Who may do what: the one permission policy (brief item C5).
+
+Every action a person can take is named here with the roles allowed to take
+it. The services check it before changing anything, so no route, script or
+job can do an action its user's role does not allow. Every route also
+declares its action (app/auth/deps.py), so the JSON API and the dashboard
+answer the same question the same way; tests/test_permissions.py walks
+every route for every role and fails if a route declares nothing.
+
+Roles nest: an admin can do everything compliance can, and compliance
+everything an analyst can.
+"""
+
+from __future__ import annotations
+
+import enum
+from dataclasses import dataclass
+
+from ..models import Role, User
+
+ANYONE = frozenset({Role.ANALYST, Role.COMPLIANCE, Role.ADMIN})
+COMPLIANCE = frozenset({Role.COMPLIANCE, Role.ADMIN})
+ADMIN = frozenset({Role.ADMIN})
+
+
+class Action(enum.StrEnum):
+    VIEW = "view"
+    CREATE_INCIDENT = "create_incident"
+    EDIT_FACTS = "edit_facts"
+    CLASSIFY = "classify"
+    CONFIRM_CLASSIFICATION = "confirm_classification"
+    CLOSE_INCIDENT = "close_incident"
+    GENERATE_DRAFT = "generate_draft"
+    EDIT_DRAFT = "edit_draft"
+    REVIEW_POLISH = "review_polish"
+    START_CORRECTION = "start_correction"
+    RECORD_SUBMISSION = "record_submission"
+    EXPORT_DRAFT = "export_draft"
+    VIEW_AUDIT_TRAIL = "view_audit_trail"
+    VERIFY_AUDIT_TRAIL = "verify_audit_trail"
+    EXPORT_AUDIT_TRAIL = "export_audit_trail"
+    ISSUE_CHECKPOINT = "issue_checkpoint"
+    MANAGE_USERS = "manage_users"
+    CHANGE_SETTINGS = "change_settings"
+    OWN_ACCOUNT = "own_account"
+
+
+@dataclass(frozen=True)
+class Rule:
+    roles: frozenset[Role]
+    # Completes "Only ... can ___" in the message a refused user sees.
+    does: str
+
+
+POLICY: dict[Action, Rule] = {
+    Action.VIEW: Rule(ANYONE, "view incidents"),
+    Action.CREATE_INCIDENT: Rule(ANYONE, "create incidents"),
+    Action.EDIT_FACTS: Rule(ANYONE, "edit incident facts and timestamps"),
+    Action.CLASSIFY: Rule(ANYONE, "run the classification engine"),
+    Action.CONFIRM_CLASSIFICATION: Rule(ANYONE, "confirm a classification"),
+    Action.CLOSE_INCIDENT: Rule(ANYONE, "close incidents"),
+    Action.GENERATE_DRAFT: Rule(COMPLIANCE, "generate notification drafts"),
+    Action.EDIT_DRAFT: Rule(COMPLIANCE, "edit notification drafts"),
+    Action.REVIEW_POLISH: Rule(COMPLIANCE, "accept or discard AI-polished text"),
+    Action.START_CORRECTION: Rule(COMPLIANCE, "start a correction of a submitted notification"),
+    Action.RECORD_SUBMISSION: Rule(COMPLIANCE, "record a notification as submitted"),
+    Action.EXPORT_DRAFT: Rule(COMPLIANCE, "export notification drafts"),
+    Action.VIEW_AUDIT_TRAIL: Rule(COMPLIANCE, "open the audit trail"),
+    Action.VERIFY_AUDIT_TRAIL: Rule(COMPLIANCE, "verify the audit trail"),
+    Action.EXPORT_AUDIT_TRAIL: Rule(COMPLIANCE, "export the audit trail"),
+    Action.ISSUE_CHECKPOINT: Rule(COMPLIANCE, "issue a signed checkpoint"),
+    Action.MANAGE_USERS: Rule(ADMIN, "manage users"),
+    Action.CHANGE_SETTINGS: Rule(ADMIN, "change settings"),
+    Action.OWN_ACCOUNT: Rule(ANYONE, "manage their own account"),
+}
+
+
+class PermissionDenied(Exception):
+    """The user's role does not allow the action. The JSON API answers 403;
+    the dashboard goes back to the dashboard with the message."""
+
+    def __init__(self, action: Action, role: Role):
+        self.action, self.role = action, role
+        super().__init__(denial_message(action))
+
+
+def _who(roles: frozenset[Role]) -> str:
+    if roles == ADMIN:
+        return "an admin"
+    if roles == COMPLIANCE:
+        return "compliance and admin users"
+    return "signed-in users"
+
+
+def denial_message(action: Action) -> str:
+    rule = POLICY[action]
+    return f"Only {_who(rule.roles)} can {rule.does}"
+
+
+def allowed(user: User | Role, action: Action) -> bool:
+    role = user if isinstance(user, Role) else user.role
+    return role in POLICY[action].roles
+
+
+def require(user: User, action: Action) -> None:
+    if not allowed(user, action):
+        raise PermissionDenied(action, user.role)

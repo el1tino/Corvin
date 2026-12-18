@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session
 from ..audit.service import append_event
 from ..auth.security import hash_password, verify_password
 from ..models import Role, User
+from . import permissions
+from .permissions import Action
 
 MIN_PASSWORD_LENGTH = 12
 MAX_PASSWORD_BYTES = 72  # bcrypt cannot use more; longer input is refused, not cut
@@ -76,6 +78,8 @@ def create_user(
     db: Session, *, email: str, full_name: str, role: Role, password: str, actor: User | None
 ) -> User:
     """`actor` None means the command line (creating the first admin)."""
+    if actor is not None:
+        permissions.require(actor, Action.MANAGE_USERS)
     email = normalize_email(email)
     full_name = full_name.strip()
     if "@" not in email or len(email) > 320:
@@ -115,6 +119,7 @@ def update_user(
 ) -> dict:
     """Change name and role; returns the changes. A role change ends the
     user's sessions so the new permissions apply at once."""
+    permissions.require(actor, Action.MANAGE_USERS)
     full_name = full_name.strip()
     if not full_name:
         raise UserError("Enter the person's name.")
@@ -146,6 +151,7 @@ def update_user(
 def set_active(db: Session, user: User, active: bool, *, actor: User, commit: bool = True) -> bool:
     """Deactivate (ending all sessions) or reactivate; returns whether
     anything changed."""
+    permissions.require(actor, Action.MANAGE_USERS)
     if user.is_active == active:
         return False
     if not active:
@@ -171,6 +177,7 @@ def set_active(db: Session, user: User, active: bool, *, actor: User, commit: bo
 def reset_password(db: Session, user: User, new_password: str, *, actor: User) -> None:
     """An admin sets a new password, e.g. a temporary one to pass on; every
     existing session of that user ends."""
+    permissions.require(actor, Action.MANAGE_USERS)
     if problem := password_problem(new_password, user.email):
         raise UserError(problem)
     user.hashed_password = hash_password(new_password)

@@ -6,12 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..auth.deps import get_current_user, require_analyst
+from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import Incident, IncidentSource, IncidentStatus, User
 from ..schemas.incident import ClassificationConfirmIn, IncidentCreateManual, IncidentFactsUpdate
 from ..services import incident_service
 from ..services.dashboard_service import search_clause
+from ..services.permissions import Action
 from .deps import get_incident_or_404
 from .serializers import serialize_incident
 
@@ -26,7 +27,7 @@ def list_incidents(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(api_permission(Action.VIEW)),
 ) -> list[dict]:
     """Newest first. The total matching count is in the X-Total-Count header."""
     conditions = [search_clause(q)]
@@ -57,7 +58,7 @@ def list_incidents(
 def create_incident_manual(
     payload: IncidentCreateManual,
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.CREATE_INCIDENT)),
 ) -> dict:
     incident = incident_service.create_incident(
         db,
@@ -74,7 +75,7 @@ def create_incident_manual(
 
 @router.get("/{incident_id}")
 def get_incident(
-    incident: Incident = Depends(get_incident_or_404), user: User = Depends(get_current_user)
+    incident: Incident = Depends(get_incident_or_404), user: User = Depends(api_permission(Action.VIEW))
 ) -> dict:
     return serialize_incident(incident)
 
@@ -84,7 +85,7 @@ def update_incident_facts(
     payload: IncidentFactsUpdate,
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
 ) -> dict:
     incident_service.update_facts(
         db,
@@ -101,7 +102,7 @@ def update_incident_facts(
 def classify_incident(
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.CLASSIFY)),
 ) -> dict:
     incident_service.run_classification(db, incident, user)
     return serialize_incident(incident)
@@ -112,7 +113,7 @@ def confirm_incident_classification(
     payload: ClassificationConfirmIn,
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.CONFIRM_CLASSIFICATION)),
 ) -> dict:
     try:
         incident_service.confirm_classification(db, incident, payload.classification_run_id, user)
@@ -127,7 +128,7 @@ def confirm_incident_classification(
 def close_incident(
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.CLOSE_INCIDENT)),
 ) -> dict:
     incident_service.close_incident(db, incident, actor=user)
     return serialize_incident(incident)

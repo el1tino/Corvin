@@ -8,10 +8,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth.deps import require_admin
+from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import Role, User
 from ..services import user_service
+from ..services.permissions import Action
 from ..services.user_service import UserError, UserExists
 
 router = APIRouter(prefix="/api/users", tags=["users"])
@@ -58,14 +59,18 @@ def _get_user_or_404(user_id: str, db: Session = Depends(get_db)) -> User:
 
 
 @router.get("")
-def list_users(db: Session = Depends(get_db), admin: User = Depends(require_admin)) -> list[dict]:
+def list_users(
+    db: Session = Depends(get_db), admin: User = Depends(api_permission(Action.MANAGE_USERS))
+) -> list[dict]:
     users = db.execute(select(User).order_by(User.full_name)).scalars()
     return [serialize_user(u) for u in users]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_user(
-    payload: UserCreateIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+    payload: UserCreateIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(api_permission(Action.MANAGE_USERS)),
 ) -> dict:
     try:
         user = user_service.create_user(
@@ -86,7 +91,7 @@ def update_user(
     payload: UserUpdateIn,
     user: User = Depends(_get_user_or_404),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: User = Depends(api_permission(Action.MANAGE_USERS)),
 ) -> dict:
     """Change only the fields sent: name, role, and/or is_active. All or
     nothing: if any part is refused, none of it is saved."""
@@ -114,7 +119,7 @@ def reset_password(
     payload: PasswordResetIn,
     user: User = Depends(_get_user_or_404),
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    admin: User = Depends(api_permission(Action.MANAGE_USERS)),
 ) -> None:
     try:
         user_service.reset_password(db, user, payload.password, actor=admin)

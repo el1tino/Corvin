@@ -5,6 +5,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -39,6 +40,10 @@ from .services.checkpoint_job import (
     CheckpointJob,
     build_checkpoint_sinks,
 )
+from .services.permissions import PermissionDenied
+
+# Paths answered in JSON: a refusal there is a 403, never a redirect.
+JSON_PREFIXES = ("/api/", "/auth/", "/webhook/")
 
 logger = logging.getLogger("corvin")
 
@@ -194,6 +199,15 @@ app.include_router(dashboard_router)
 @app.exception_handler(PasswordChangeRequired)
 async def _redirect_to_account(_: Request, __: PasswordChangeRequired) -> RedirectResponse:
     return RedirectResponse("/account", status_code=303)
+
+
+@app.exception_handler(PermissionDenied)
+async def _refuse(request: Request, exc: PermissionDenied):
+    """The one permission policy refused the action (app/services/permissions.py).
+    JSON callers get 403; a dashboard user goes back to the dashboard with why."""
+    if request.url.path.startswith(JSON_PREFIXES):
+        return JSONResponse({"detail": str(exc)}, status_code=403)
+    return RedirectResponse(f"/dashboard?err={quote(str(exc))}", status_code=303)
 
 
 @app.exception_handler(LoginRequired)

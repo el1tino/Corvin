@@ -294,7 +294,6 @@ def test_c5_api_refuses_an_analyst_recording_a_submission(app_client):
     assert resp.status_code == 403
 
 
-@pytest.mark.xfail(strict=True, reason="C5 (E): dashboard draft actions have no role check")
 @pytest.mark.parametrize("action", ["submitted", "generate", "edit", "export"])
 def test_c5_dashboard_refuses_what_the_api_refuses_an_analyst(app_client, action):
     incident_id, draft = _incident_with_draft(app_client)

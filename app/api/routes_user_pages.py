@@ -8,11 +8,12 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth.deps import get_dashboard_user
+from ..auth.deps import page_permission
 from ..auth.security import issue_token, set_session_cookie
 from ..database import get_db
 from ..models import CustomerConfig, Role, User
 from ..services import user_service
+from ..services.permissions import Action
 from ..services.user_service import UserError
 from .deps import get_customer_config
 from .routes_dashboard import _redirect, _render
@@ -24,7 +25,6 @@ ROLES = [
     (Role.COMPLIANCE, "Compliance", "Also drafts and records notifications"),
     (Role.ADMIN, "Admin", "Also manages users and settings"),
 ]
-NOT_ADMIN = "Only an admin can manage users"
 
 
 def _role(value: str | None) -> Role | None:
@@ -55,11 +55,9 @@ def _render_users(request, db, user, config, *, values=None, error=None, status_
 def users_page(
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err=NOT_ADMIN)
     return _render_users(request, db, user, config)
 
 
@@ -67,11 +65,9 @@ def users_page(
 async def users_create(
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err=NOT_ADMIN)
     form = await request.form()
     values = {k: (form.get(k) or "").strip() for k in ("email", "full_name", "role")}
     role = _role(values["role"])
@@ -116,11 +112,9 @@ def user_edit_page(
     user_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err=NOT_ADMIN)
     target = _target(db, user_id)
     if target is None:
         return _redirect("/users", err="User not found")
@@ -132,11 +126,9 @@ async def user_update(
     user_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err=NOT_ADMIN)
     target = _target(db, user_id)
     if target is None:
         return _redirect("/users", err="User not found")
@@ -169,11 +161,9 @@ async def user_set_active(
     user_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err=NOT_ADMIN)
     target = _target(db, user_id)
     if target is None:
         return _redirect("/users", err="User not found")
@@ -192,11 +182,9 @@ async def user_reset_password(
     user_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err=NOT_ADMIN)
     target = _target(db, user_id)
     if target is None:
         return _redirect("/users", err="User not found")
@@ -220,7 +208,7 @@ async def user_reset_password(
 @router.get("/account")
 def account_page(
     request: Request,
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.OWN_ACCOUNT)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     return _render(
@@ -232,7 +220,7 @@ def account_page(
 async def account_change_password(
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.OWN_ACCOUNT)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     form = await request.form()

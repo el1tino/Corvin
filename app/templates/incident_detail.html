@@ -156,7 +156,11 @@
   <h3>Draft notifications</h3>
   <p class="muted">Drafts are filled verbatim from the facts above; anything unknown is left as a visible
     <code>[PLACEHOLDER]</code>. A human reviews, exports and submits, then records the submission so dependent clocks run from the real time.</p>
-  {% for fw, stages in available_stages.items() %}
+  {% if not can('generate_draft') %}
+  <p class="flash flash-warn" role="note">Drafting, exporting and recording submissions need a compliance or
+    admin user. You can read the drafts below.</p>
+  {% endif %}
+  {% for fw, stages in available_stages.items() if can('generate_draft') %}
   <h4>{{ fw.upper() }}</h4>
   <div class="btn-row mb-16">
     {% for stage in stages %}
@@ -194,6 +198,7 @@
       {% else %}
       <p class="muted">No template text is stored for this draft (it was generated before polish checks existed). Read the whole text before accepting it.</p>
       {% endif %}
+      {% if can('review_polish') %}
       <div class="btn-row">
         <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/accept-polish">
           <button class="btn" type="submit">Accept polished text as {{ user.full_name }}</button>
@@ -204,6 +209,7 @@
         </form>
         {% endif %}
       </div>
+      {% endif %}
     </div>
     {% endif %}
     {% if draft.submitted_at %}
@@ -211,10 +217,17 @@
       <summary>View content (as submitted, read only)</summary>
       <pre class="draft-text">{{ draft.content }}</pre>
     </details>
+    {% if can('start_correction') %}
     <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/correction">
       <p class="muted">Submitted drafts are locked. A correction starts a new version from this text.</p>
       <button class="btn secondary" type="submit">Start a correction (new version)</button>
     </form>
+    {% endif %}
+    {% elif not can('edit_draft') %}
+    <details>
+      <summary>View content (read only)</summary>
+      <pre class="draft-text">{{ draft.content }}</pre>
+    </details>
     {% else %}
     <details>
       <summary>View / edit content</summary>
@@ -226,7 +239,7 @@
     </details>
     {% endif %}
     <div class="btn-row">
-      {% if draft.polish_review != 'pending' %}
+      {% if draft.polish_review != 'pending' and can('export_draft') %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/export">
         <input type="hidden" name="fmt" value="pdf">
         <button class="btn" type="submit">Export PDF</button>
@@ -236,7 +249,7 @@
         <button class="btn" type="submit">Export DOCX</button>
       </form>
       {% endif %}
-      {% if not draft.submitted_at %}
+      {% if not draft.submitted_at and can('record_submission') %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted"
             data-confirm="Record that this draft was submitted to the authority now?">
         <button class="btn secondary" type="submit">Record as submitted</button>

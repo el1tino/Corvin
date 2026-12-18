@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import User
+from ..services.permissions import Action
 from ..services.user_service import UserError, change_own_password, end_sessions
-from .deps import get_current_user, resolve_user
+from .deps import api_permission, resolve_user
 from .security import SESSION_COOKIE, issue_token, set_session_cookie
 from .throttle import SignInThrottled, sign_in
 
@@ -60,7 +61,7 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)) 
 
 
 @router.get("/me")
-def me(user: User = Depends(get_current_user)) -> dict:
+def me(user: User = Depends(api_permission(Action.OWN_ACCOUNT))) -> dict:
     return {
         "id": user.id,
         "email": user.email,
@@ -79,7 +80,7 @@ class PasswordChangeIn(BaseModel):
 def change_password(
     payload: PasswordChangeIn,
     response: Response,
-    user: User = Depends(get_current_user),
+    user: User = Depends(api_permission(Action.OWN_ACCOUNT)),
     db: Session = Depends(get_db),
 ) -> dict:
     """Change your own password. Every existing token (this one included)

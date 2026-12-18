@@ -24,8 +24,9 @@ from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders
 from ..drafting.llm_client import NonEuLlmBlocked, build_llm_client
 from ..models import ClassificationRun, CustomerConfig, Draft, DraftStage, DraftStatus, Incident, User
-from . import clock_service
+from . import clock_service, permissions
 from .clock_service import FRAMEWORK_STAGES, STAGE_DEADLINE_LABEL
+from .permissions import Action
 
 MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -124,6 +125,7 @@ def generate_incident_draft(
     stage: str,
     actor: User,
 ) -> Draft:
+    permissions.require(actor, Action.GENERATE_DRAFT)
     confirmed_run = _require_confirmed(confirmed_run)
     if stage not in FRAMEWORK_STAGES.get(framework, ()):
         raise DraftNotAllowedError(f"Unknown framework/stage combination: {framework}/{stage}")
@@ -192,6 +194,7 @@ def generate_incident_draft(
 
 
 def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft:
+    permissions.require(actor, Action.EDIT_DRAFT)
     if draft.status is DraftStatus.SUBMITTED or draft.submitted_at is not None:
         raise DraftLockedError(
             "This draft is recorded as submitted and can no longer be edited. "
@@ -228,6 +231,7 @@ def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft
 def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
     """Copy a submitted draft into a new version of the same stage, ready to
     edit. The submitted version stays exactly as it was sent."""
+    permissions.require(actor, Action.START_CORRECTION)
     if draft.submitted_at is None:
         raise DraftNotAllowedError("Only a submitted draft needs a correction; edit this one directly")
     correction = Draft(
@@ -293,6 +297,7 @@ def _require_pending_polish(draft: Draft) -> None:
 
 def accept_polish(db: Session, draft: Draft, *, actor: User) -> Draft:
     """A named person accepts the polished text after reviewing the diff."""
+    permissions.require(actor, Action.REVIEW_POLISH)
     _require_pending_polish(draft)
     draft.polish_review = POLISH_ACCEPTED
     draft.polish_accepted_by_id = actor.id
@@ -323,6 +328,7 @@ def accept_polish(db: Session, draft: Draft, *, actor: User) -> Draft:
 
 def discard_polish(db: Session, draft: Draft, *, actor: User) -> Draft:
     """Throw the polish away and go back to the template text."""
+    permissions.require(actor, Action.REVIEW_POLISH)
     _require_pending_polish(draft)
     if draft.submitted_at is not None:
         raise DraftLockedError("This draft is recorded as submitted and can no longer be changed")
@@ -366,6 +372,7 @@ def export_draft(
     fmt: str,
     actor: User,
 ) -> bytes:
+    permissions.require(actor, Action.EXPORT_DRAFT)
     _require_confirmed(confirmed_run)
     if draft.polish_review == POLISH_PENDING:
         raise DraftNotAllowedError(
@@ -418,6 +425,7 @@ def mark_draft_submitted(
     from the previous report, so recording it is what turns those clocks
     from provisional projections into authoritative deadlines.
     """
+    permissions.require(actor, Action.RECORD_SUBMISSION)
     if draft.submitted_at is not None:
         raise DraftNotAllowedError("This draft is already recorded as submitted")
     incident = draft.incident

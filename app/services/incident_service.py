@@ -20,7 +20,8 @@ from ..audit.service import append_event
 from ..models import ClassificationRun, CustomerConfig, Incident, IncidentSource, IncidentStatus, User
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
-from . import applicability_service
+from . import applicability_service, permissions
+from .permissions import Action
 
 _RULESETS = load_all_rulesets()
 
@@ -40,6 +41,8 @@ def create_incident(
     created_by: User | None = None,
     source_key: str | None = None,
 ) -> Incident:
+    if created_by is not None:
+        permissions.require(created_by, Action.CREATE_INCIDENT)
     incident = Incident(
         title=title,
         description=description,
@@ -192,6 +195,7 @@ def update_facts(
     awareness_at: datetime | None = None,
     actor: User,
 ) -> Incident:
+    permissions.require(actor, Action.EDIT_FACTS)
     before = dict(incident.facts)
     incident.facts = facts
 
@@ -239,6 +243,7 @@ def update_facts(
 
 
 def run_classification(db: Session, incident: Incident, actor: User) -> ClassificationRun:
+    permissions.require(actor, Action.CLASSIFY)
     # Only the regimes that apply to this entity are evaluated; the others are
     # recorded as not applicable with the reason, and get no clocks or drafts.
     applicability = applicability_service.for_config(db.get(CustomerConfig, SINGLETON_ID))
@@ -308,6 +313,7 @@ class StaleClassificationError(Exception):
 
 
 def confirm_classification(db: Session, incident: Incident, run_id: str, actor: User) -> ClassificationRun:
+    permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
     run = db.execute(
         select(ClassificationRun).where(
             ClassificationRun.id == run_id, ClassificationRun.incident_id == incident.id
@@ -347,6 +353,7 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
 
 
 def close_incident(db: Session, incident: Incident, *, actor: User, reason: str = "") -> Incident:
+    permissions.require(actor, Action.CLOSE_INCIDENT)
     if incident.status is IncidentStatus.CLOSED:
         return incident
     incident.status = IncidentStatus.CLOSED

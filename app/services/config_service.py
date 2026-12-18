@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
 from ..models import CustomerConfig, User
-from . import applicability_service
+from . import applicability_service, permissions
+from .permissions import Action
 
 
 class ConfigValidationError(ValueError):
@@ -29,6 +30,7 @@ def update_customer_config(db: Session, config: CustomerConfig, values: dict[str
     Raises ConfigValidationError, changing nothing, when the entity type and
     regimes would disagree.
     """
+    permissions.require(actor, Action.CHANGE_SETTINGS)
     error = applicability_service.validate(
         values.get("entity_type", config.entity_type), values.get("regimes", config.regimes or [])
     )

@@ -4,11 +4,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from ..auth.deps import require_compliance
+from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import CustomerConfig, Draft, Incident, User
 from ..schemas.incident import DraftGenerateIn, DraftUpdateIn
 from ..services import draft_service, incident_service
+from ..services.permissions import Action
 from .deps import get_customer_config, get_incident_or_404
 from .serializers import serialize_draft
 
@@ -30,7 +31,7 @@ def generate_draft_endpoint(
     incident: Incident = Depends(get_incident_or_404),
     customer: CustomerConfig = Depends(get_customer_config),
     db: Session = Depends(get_db),
-    user: User = Depends(require_compliance),
+    user: User = Depends(api_permission(Action.GENERATE_DRAFT)),
 ) -> dict:
     try:
         draft = draft_service.generate_incident_draft(
@@ -52,7 +53,7 @@ def edit_draft_endpoint(
     payload: DraftUpdateIn,
     draft: Draft = Depends(get_draft_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_compliance),
+    user: User = Depends(api_permission(Action.EDIT_DRAFT)),
 ) -> dict:
     try:
         draft = draft_service.edit_draft(db, draft, content=payload.content, actor=user)
@@ -65,7 +66,7 @@ def edit_draft_endpoint(
 def start_correction_endpoint(
     draft: Draft = Depends(get_draft_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_compliance),
+    user: User = Depends(api_permission(Action.START_CORRECTION)),
 ) -> dict:
     """Start a correction of a submitted draft as a new version."""
     try:
@@ -79,7 +80,7 @@ def start_correction_endpoint(
 def accept_polish_endpoint(
     draft: Draft = Depends(get_draft_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_compliance),
+    user: User = Depends(api_permission(Action.REVIEW_POLISH)),
 ) -> dict:
     """Accept AI-polished text after reviewing `polish_diff`; required before export."""
     try:
@@ -93,7 +94,7 @@ def accept_polish_endpoint(
 def discard_polish_endpoint(
     draft: Draft = Depends(get_draft_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_compliance),
+    user: User = Depends(api_permission(Action.REVIEW_POLISH)),
 ) -> dict:
     """Throw the AI polish away and keep the template text."""
     try:
@@ -107,7 +108,7 @@ def discard_polish_endpoint(
 def mark_submitted_endpoint(
     draft: Draft = Depends(get_draft_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_compliance),
+    user: User = Depends(api_permission(Action.RECORD_SUBMISSION)),
 ) -> dict:
     """Record that a human submitted this draft to the authority. DORA's
     intermediate/final clocks are anchored on this timestamp."""
@@ -123,7 +124,7 @@ def export_draft_endpoint(
     fmt: str,
     draft: Draft = Depends(get_draft_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_compliance),
+    user: User = Depends(api_permission(Action.EXPORT_DRAFT)),
 ) -> Response:
     incident = draft.incident
     try:

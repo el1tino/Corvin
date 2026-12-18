@@ -23,6 +23,8 @@ from ..audit.service import append_event, verify_full_trail
 from ..audit.verify import VerificationResult
 from ..config import Settings
 from ..models import AuditEvent, User
+from . import permissions
+from .permissions import Action
 
 PAGE_SIZE = 100
 MAX_QUERY_LENGTH = 200
@@ -115,6 +117,7 @@ def last_verification(db: Session) -> AuditEvent | None:
 def verify_and_record(db: Session, actor: User) -> VerificationResult:
     """Check the entire chain, then append the outcome as an event, so the
     trail itself shows when it was last checked and by whom. Commits."""
+    permissions.require(actor, Action.VERIFY_AUDIT_TRAIL)
     result = verify_full_trail(db)
     if result.ok:
         outcome = f"intact, {result.events_checked} events checked"
