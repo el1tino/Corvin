@@ -1,0 +1,152 @@
+# Phase 0 status: improvement brief of 18 December 2026
+
+Checked against `main` at 956a6d7 (the commit Review 3 used). Phase 0 changes no app behaviour: it adds
+`tests/test_phase0_baseline.py` and this file.
+
+The tests follow one rule. A problem that reproduces has a test marked `xfail(strict=True)`. The test
+asserts what the brief asks for, so it fails today. When the fix lands the test passes, strict mode turns
+that into a failure, and the marker comes off in the same change. Behaviour the brief says is already
+right has a plain test.
+
+Each expected failure was also run with the markers off (`--runxfail`) to check that it fails on its
+final assertion, not on its setup.
+
+Status words used below:
+- **Confirmed**: the problem reproduces.
+- **Already solved**: the code already does what the brief asks.
+- **Partly solved**: some of the ask exists and the rest does not.
+- **Not reproducible**: the problem could not be made to happen.
+- **Not addressed**: nothing in the code yet. Used for asks rather than bugs.
+
+Baseline runs (same code as `main` plus these tests):
+
+| Check | Result |
+|---|---|
+| Full suite, SQLite | 487 passed, 8 skipped (Postgres-only), 28 expected failures, 0 warnings; coverage 97.70% |
+| Full suite, Postgres 16 | 495 passed, 28 expected failures, 0 warnings |
+| `scripts/verify_audit_export.py` on a sample chain (full and single-incident export, signed checkpoint) | PASS on both. A copy with one summary edited fails at event #3, exit 1 |
+
+## Critical
+
+| ID | Status | What the code does | Test |
+|---|---|---|---|
+| C1 (A) | **Confirmed** | `confirm_classification` stores `classification_confirmed_at` at the first confirmation, whatever it said, and the DORA clock runs from it. "Not reportable" at h3 then major at h30 shows due at h7, so overdue. The arithmetic itself is right: h2→h6, h23→h24 (cap), h30→h34 (late classification) all pass. No anchor event, rule version or method is stored per deadline. The incident page labels that first time "Classified as reportable" even when it was not. There is no "time to classification as major" metric. | `test_c1_*` |
+| C2 (J) | **Confirmed** | The weekend rule reads today's settings (`clock_service` loads `CustomerConfig` live). Changing entity type, member state or the NIS2-identified flag moves a deadline from February. The GDPR high-risk flag is read from current facts, in clocks and in `draft_service._build_context`. Which regimes apply *is* frozen: each run stores its applicability snapshot. | `test_c2_*` |
+| C3 (B, G) | **Confirmed** | After confirmation, a fact edit leaves the status "confirmed" and reminders treat the case as settled. A repeat alert with worse facts is only logged (it lists the differing fact names and a payload hash). Two things already exist to build on: the page banner "Facts have changed since this run", and the repeat log. A repeat with nothing new correctly changes nothing. | `test_c3_*` |
+| C4 (C) | **Confirmed** | `close_incident` has no checks, through both the API and the dashboard. Closed incidents also drop out of reminders. Those are the only two close paths: there is no bulk close and no job that closes. Closing with no open obligation works and must keep working. | `test_c4_*` |
+| C5 (E) | **Confirmed** | Dashboard draft actions (generate, edit, accept or discard polish, correction, record as submitted, export) only check that someone is signed in. The API requires the compliance role for each. The other dashboard actions match the API. CSRF is **partly solved**: the session cookie is SameSite=Lax and `app/auth/origin.py` refuses cross-site posts by Origin or Referer. There are no tokens. | `test_c5_*` |
+| C6 (K) | **Confirmed** | There is no approval concept anywhere. One analyst can run and confirm a "not reportable" while a DORA condition is met. What the test should finally assert depends on owner question 2. | `test_c6_*` |
+| C7 | **Confirmed** | `clocks/nis2.py` runs from awareness for every country, with no jurisdiction in the rule. A Finnish incident detected 10 hours before awareness gets deadlines 10 hours too late, if the brief's reading of Act 124/2025 s11 holds. I have not read the Act myself yet; see "Legal checks still to do". | `test_c7_*` |
+| C8 | **Partly solved** | Nothing on the incident page or dashboard shows a provisional deadline before sign-off. Reminders worded "classification not confirmed" go out 4 hours before (`REMINDER_SIGNOFF_LEAD_MINUTES`) and at the 24-hour mark, and say they are not legal deadlines. Missing facts are listed per regime on the classification card. There is no 12-hour escalation. | `test_c8_*` |
+
+## High
+
+| ID | Status | What the code does | Test |
+|---|---|---|---|
+| H1 (F) | **Confirmed** | A draft with `[PLACEHOLDER: ...]` markers can be recorded as submitted. The API and dashboard stamp the click time; the service accepts `submitted_at` but no route passes it. There is no receipt or reference, and only one "submitted" state. Already there: submission logs the content hash, export logs the file hash, and submitted drafts are locked. | `test_h1_*` |
+| H2 (H) | **Confirmed** | There is one shared `WEBHOOK_TOKEN`. `source_system` comes from the payload, and the sender sets `detected_at` and `awareness_at`. Calls refused with 401 or 429 leave no trace. The limit is one in-memory deque of 30 per minute for all senders. There is no body size limit and no schema version. Already there: repeat deliveries are logged with a payload hash. | `test_h2_*` |
+| H3 (K) | **Confirmed**, partly mitigated | When one channel delivers, the reminder counts as sent and the failed channel is never retried. There are two stages (2 hours before, overdue) and no acknowledgement or escalation. The loop runs in the web process by default, though `REMINDER_INTERVAL_SECONDS=0` plus `python -m scripts.send_reminders` from cron runs it outside. A unique constraint stops duplicate reminder rows, but two instances can both send before either records. The checkpoint job has no lease either. There is no heartbeat. | `test_h3_*` |
+| H4 (D) | **Confirmed** | The chain does not hold the initial facts, the raw payload, the creation-time detection and awareness, or the classification snapshot. A direct SQL edit to any of them still verifies. Edits made through the app are chained (before and after values). | `test_h4_*` |
+| H5 (I) | **Confirmed** | Titles are in `incident.created` summaries. `incident.facts_updated` carries full before and after facts. The salt is random per event, stored in the same immutable row, and not keyed, so it cannot be destroyed per incident. Whether existing databases hold real personal data is owner question 3. | `test_h5_*` |
+| H6 | **Partly solved** | One confirmed run gives each applicable regime its own clock, so DORA and GDPR together work (tested). DORA versus NIS2 is decided per entity with a stored reason, and an admin can override it with a reason. Missing: per-regime obligation records with their own anchor and lifecycle. One confirmation covers all regimes, and closure is per incident. | `test_h6_*` |
+
+## Medium
+
+| ID | Status | Notes |
+|---|---|---|
+| M1 | Partly solved | Sorted-key JSON with `default=str`, not RFC 8785. A `hash_version` is stored per event; there is no algorithm name. The stdlib verifier is a second implementation, but in the same language. |
+| M2 | Partly solved | The key lives in an environment variable on the app host, not in the database. Checkpoints carry a `key_id`. There is no rotation procedure (the verifier takes one public key per file). Checkpoints come every 15 minutes or by hand, not after key events. The checkpoint webhook accepts `http://` and any destination. |
+| M3 | Not addressed | No RFC 3161 timestamping. |
+| M4 | Not addressed | One database URL; the app's role owns the tables and so could disable the triggers. |
+| M5 | Partly solved | An incident export carries the content-free chain, so the chain itself is checked, but nothing proves every event of that incident was included. There is no signed manifest. |
+| M6 | Partly solved | The verifier runs in CI through tests, and the Audit page records each manual check. There is no scheduled check from another host. Audit trail exports are not logged; draft exports are. |
+| M7 | Not addressed | Facts are plain values with no provenance. |
+| M8 | Partly solved | Closing twice is a no-op, and recording the same draft twice is refused. Confirming the same run twice appends a second confirmation event. There are no idempotency keys. |
+| M9 | Not addressed | Each step is its own transaction; there is no multi-step resume. |
+| M10 | Not addressed | No incident links and no root-cause field. |
+| M11 | Partly solved, **needs a legal reading** | Malicious access already meets the critical-services criterion on its own (tested). Critical services alone is not major (tested). The open question: the same fact, `malicious_unauthorised_access`, also meets Article 9(5)(b), so malicious access alone makes an incident major. 9(5)(b) speaks of access that "may result in data losses". Whether that needs its own fact is a legal call (ground rule 7). The field text does not mention access through an ICT provider. |
+| M12 | Partly solved | The early-warning template copies the sender-controlled description verbatim, with no "suspicion" marking and no guidance against naming an attacker. Its placeholder text also hard-codes "24h from awareness", which is wrong for Finland (C7). |
+
+## Missing flows (L)
+
+All **not addressed**: DORA recurring incidents (the v2 rules say so), client notification, reclassification to
+non-major, monthly updates, NIS2 intermediate and progress reports (`nis2.py` says so), notices to service
+recipients, a GDPR register with reasons for non-notification, an Article 34 task (today it is an advisory),
+processor mode, structured DORA fields, the delay notice, and combined submissions (one draft per stage).
+
+## Clock table and weekend rule
+
+| Row | Status |
+|---|---|
+| DORA initial | Arithmetic right; anchor wrong (C1) |
+| DORA intermediate, 72h from the initial actually sent | Already solved (projected and marked provisional until sent) |
+| DORA monthly update | Not addressed |
+| DORA final, 1 month from the latest intermediate | Already solved |
+| NIS2 early warning 24h and notification 72h from awareness | Already solved for the Directive text; the 24h notification for trust service providers is not addressed |
+| NIS2 final, 1 month from the notification submitted | Already solved; progress report for ongoing incidents not addressed |
+| Finland rows | Not addressed (C7) |
+| GDPR authority 72h | Already solved; the register for unnotified breaches is not addressed |
+| GDPR individuals: no hours shown | Already solved (regression test added) |
+| GDPR processor to controller | Not addressed |
+| Weekend rule: noon next working day, local time, bank holidays | Already solved, with tests |
+| Article 5(5): no relief for initial and intermediate; final keeps it | Already solved, with an explicit test (`test_excluded_entities_keep_weekend_deadlines_for_initial_and_intermediate_only`) |
+| Authority withdrawing relief as a profile setting | Not addressed |
+| NIS2 and GDPR hour deadlines do not move | Already solved (the rule is DORA-only; tested) |
+| Alert on the stricter reading of month-based deadlines | Not addressed |
+
+## Keep-list (section 2)
+
+Every item exists and has tests, including the separate detection and awareness times, "unknown" not "no",
+versioned rules, sign-off before drafts, the DORA arithmetic, the weekend rule, deduplication, locked
+drafts, the audit triggers (Postgres), Ed25519 checkpoints, the offline verifier, per-incident export and
+the sign-off reminder. Phase 0 adds two regression tests: no 72-hour deadline for notifying individuals,
+and no draft without a named confirmation.
+
+## Existing tests a fix will have to change
+
+- `tests/test_weekend_rule.py::test_incident_clocks_use_the_settings` changes the settings *after*
+  confirmation and expects the deadline to follow them. That is what C2 says is wrong.
+- Many tests feed `awareness_at` through the webhook and expect it on the incident (`DEMO_WEBHOOK_PAYLOAD`).
+  H2 makes awareness a human decision, so those fixtures will need a confirm step.
+
+## Where the code and the brief disagree
+
+- The brief calls C8 unchecked ("check first"). Part of it exists (the sign-off reminders), so it is
+  partly solved, not missing.
+- The brief says the reminder loop "runs in the web process". That is the default, but a cron mode
+  exists (`REMINDER_INTERVAL_SECONDS=0`).
+- Letter K is used twice, for C6 and H3. Please check against the original list.
+- The brief asks for CSRF protection (C5) and MFA (gaps). The earlier code-review task listed "CSRF tokens"
+  and "MFA or SSO" under "DO NOT ADD NOW". That list was for that task, so I need your call.
+
+## Legal checks still to do before Phase 1 encodes anything
+
+Ground rule 8 and the earlier instruction ("check the legal points against the official texts") apply.
+
+- Finland Act 124/2025 sections 11 to 14 (C7): not yet read.
+- ESA Q&A 2026_7779 (M11): not yet read; the question above stands either way.
+- The NIS2 Directive and GDPR rows of the clock table: the brief took them from the reviews.
+
+## Section 9 and the gaps, briefly
+
+- README: already says "tamper-evident, not tamper-proof". It still calls Corvin an "incident-response
+  orchestrator", which the brief wants changed.
+- LICENSE exists. There is no SECURITY.md, threat model or decision records.
+- CI runs tests, lint, a coverage floor and pip-audit. It has no type checks and no secret scanning, and
+  the verifier runs only inside tests.
+- Backups: done (`docs/backup-and-restore.md`, a tested restore including the checkpoint check).
+- Session expiry (8 hours) and login lockout exist; MFA does not. Read access is not logged. There is no
+  offline fallback.
+- Hostile content: Jinja autoescaping is on, there is no CSV export, and the LLM only polishes text (a
+  guard stops it changing facts). It never decides reportability.
+
+## Questions for the owner (section 11, plus Phase 0)
+
+1. One legal entity per deployment, or a group?
+2. How should second-person approval work when only one person is on duty?
+3. Does any existing database contain real personal data?
+4. Which entity type and country should the demo target (a Finnish NIS2 company, a Finnish bank)?
+5. Is there a date by which this must be presentable?
+6. Letter K covers both C6 and H3 in the brief. Does that match your original list?
+7. CSRF tokens and MFA were "do not add now" in the earlier task. Are they in scope now?
+8. M11: should "may result in data losses" be its own fact, or does malicious access alone stay major?
