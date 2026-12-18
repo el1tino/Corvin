@@ -149,10 +149,17 @@ def test_full_walkthrough_through_the_html_forms(app_client):
     resp = app_client.post(f"{url}/drafts/{draft_id}/export", data={"fmt": "pdf"})
     assert resp.status_code == 200 and resp.content[:5] == b"%PDF-"
 
-    resp = app_client.post(f"{url}/drafts/{draft_id}/submitted", follow_redirects=False)
-    assert "Recorded%20as%20submitted" in resp.headers["location"]
+    resp = app_client.post(f"{url}/drafts/{draft_id}/approve", follow_redirects=False)
+    assert "Text%20approved" in resp.headers["location"]
+    sent_file = re.search(r'name="sent_file" value="([0-9a-f]{64})"', app_client.get(url).text).group(1)
+    resp = app_client.post(
+        f"{url}/drafts/{draft_id}/submitted",
+        data={"sent_file": sent_file, "authority_reference": "FIN-FSA-2026-0007"},
+        follow_redirects=False,
+    )
+    assert "Recorded%20as%20sent." in resp.headers["location"]
     page = app_client.get(url).text
-    assert "Record as submitted" not in page
+    assert "Record as sent" not in page and "FIN-FSA-2026-0007" in page
     # A second person checks that it reached the authority (C6).
     assert "recorded, not checked" in page
     check_id = re.search(r"/approvals/([0-9a-f-]+)/emergency", page).group(1)

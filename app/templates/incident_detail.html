@@ -472,14 +472,38 @@
 
   {% for draft in incident.drafts|sort(attribute='created_at', reverse=True) %}
   <div class="card card-soft">
+    {% set life = draft.lifecycle %}
     <strong>{{ draft.framework.upper() }} &middot; {{ draft.stage.value }} v{{ draft.version }}</strong>
-    <span class="badge badge-{{ 'confirmed' if draft.status.value in ('exported', 'submitted') else 'pending_confirmation' }}">{{ draft.status.value }}</span>
+    <span class="badge badge-{{ {'drafted': 'pending_confirmation', 'approved': 'check', 'sent': 'confirmed', 'accepted': 'not_reportable', 'rejected': 'reportable'}[life] }}">{{ {'drafted': 'draft', 'sent': 'sent, no answer yet', 'accepted': 'accepted by the authority', 'rejected': 'rejected by the authority'}.get(life, life) }}</span>
     <p class="muted">
       Text: {{ draft.model_used }} &middot; {{ draft.placeholders|length }} open placeholder(s)
       {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
-      {% if draft.submitted_at %} &middot; <strong>submitted {{ draft.submitted_at|localtime(tz) }}</strong>{% endif %}
+      {% if draft.approved_by %} &middot; approved by {{ draft.approved_by.display_label() }} {{ draft.approved_at|localtime(tz) }}{% endif %}
       {% if draft.polish_review == 'accepted' and draft.polish_accepted_by %} &middot; AI-polished text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
     </p>
+    {% if draft.submitted_at %}
+    <dl class="kv draft-evidence">
+      <dt>Sent</dt>
+      <dd><strong>{{ draft.submitted_at|localtime(tz) }}</strong>{% if draft.submission_recorded_at %}, the time the authority shows; recorded {{ draft.submission_recorded_at|localtime(tz) }}{% endif %}</dd>
+      {% if draft.submission_recorded_at %}
+      <dt>File sent</dt>
+      <dd>{{ draft.sent_file_name or 'file given by its hash' }} <span class="hash" title="{{ draft.sent_file_sha256 }}">sha256 {{ draft.sent_file_sha256[:12] }}</span></dd>
+      <dt>Authority's reference</dt>
+      <dd>{{ draft.authority_reference or 'none' }}{% if draft.receipt_sha256 %} &middot; receipt <span class="hash" title="{{ draft.receipt_sha256 }}">sha256 {{ draft.receipt_sha256[:12] }}</span>{% endif %}</dd>
+      <dt>Evidence</dt>
+      <dd>{% if draft.submission_verified %}<span class="badge badge-confirmed">verified</span>
+        {% else %}<span class="badge badge-pending_confirmation">Unverified</span> No reference or receipt for this time. It still counts as sent; record the authority's answer when it comes.{% endif %}</dd>
+      {% else %}
+      <dt>Evidence</dt>
+      <dd class="muted">Recorded before Corvin kept the file hash and the authority's reference.</dd>
+      {% endif %}
+      {% if draft.authority_answered_at %}
+      <dt>Authority's answer</dt>
+      <dd>{{ 'Accepted' if life == 'accepted' else 'Rejected' }}, recorded {{ draft.authority_answered_at|localtime(tz) }}{% if draft.authority_note %}: {{ draft.authority_note }}{% endif %}
+        {% if life == 'rejected' %}<br><span class="muted">Its deadline is due again until a correction is sent.</span>{% endif %}</dd>
+      {% endif %}
+    </dl>
+    {% endif %}
     {% if draft.polish_review == 'pending' %}
     <div class="polish-review" role="region" aria-label="AI polish review">
       <p><strong>Review the AI-polished text.</strong> The model may only reword prose; Corvin has already
@@ -546,13 +570,75 @@
         <button class="btn" type="submit">Export DOCX</button>
       </form>
       {% endif %}
-      {% if not draft.submitted_at and can('record_submission') %}
-      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted"
-            data-confirm="Record that this draft was submitted to the authority now?">
-        <button class="btn secondary" type="submit">Record as submitted</button>
+      {% if life == 'drafted' and can('approve_draft') and not draft.placeholders and draft.polish_review != 'pending' %}
+      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/approve"
+            data-confirm="Approve this text as what will be sent to the authority?">
+        <button class="btn secondary" type="submit">Approve the final text as {{ user.full_name }}</button>
       </form>
       {% endif %}
     </div>
+    {% if life == 'drafted' and can('approve_draft') and draft.placeholders %}
+    <p class="muted">Fill in the {{ draft.placeholders|length }} open placeholder(s) before approving the text. Only approved text can be recorded as sent.</p>
+    {% endif %}
+    {% if life == 'approved' and can('record_submission') %}
+    {% set choices = sent_choices.get(draft.id, []) %}
+    <details class="send-form"{{ ' open' if choices }}>
+      <summary>Record as sent</summary>
+      <form method="post" enctype="multipart/form-data" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted">
+        <div class="field">
+          <label for="sent-at-{{ draft.id }}">Time the authority shows for the submission (UTC)</label>
+          <input type="datetime-local" id="sent-at-{{ draft.id }}" name="submitted_at" aria-describedby="sent-at-help-{{ draft.id }}">
+          <p class="field-msg" id="sent-at-help-{{ draft.id }}">Leave empty for now. A time more than 15 minutes ago needs the authority's reference or receipt, or the record is marked unverified.</p>
+        </div>
+        <fieldset class="field">
+          <legend>The file you sent</legend>
+          {% for f in choices|reverse %}
+          <label class="checkbox-row"><input type="radio" name="sent_file" value="{{ f.sha256 }}"{{ ' checked' if loop.first }}>
+            {{ f.fmt|upper }} exported {{ f.at|localtime(tz) }} <span class="hash" title="{{ f.sha256 }}">sha256 {{ f.sha256[:12] }}</span></label>
+          {% endfor %}
+          <label class="checkbox-row"><input type="radio" name="sent_file" value="upload"{{ ' checked' if not choices }}> Another file: upload it below</label>
+          <label class="visually-hidden" for="sent-upload-{{ draft.id }}">File you sent</label>
+          <input type="file" id="sent-upload-{{ draft.id }}" name="sent_upload">
+          <p class="field-msg">Corvin keeps only the file's SHA-256 hash, not the file.</p>
+        </fieldset>
+        <div class="field">
+          <label for="sent-ref-{{ draft.id }}">The authority's reference</label>
+          <input type="text" id="sent-ref-{{ draft.id }}" name="authority_reference" maxlength="200">
+        </div>
+        <div class="field">
+          <label for="sent-receipt-{{ draft.id }}">The authority's receipt, if you have one</label>
+          <input type="file" id="sent-receipt-{{ draft.id }}" name="receipt_upload">
+        </div>
+        <button class="btn" type="submit">Record as sent</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if life == 'sent' and can('record_submission') %}
+    <details class="send-form">
+      <summary>The authority's answer</summary>
+      <form method="post" enctype="multipart/form-data" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/authority-answer">
+        <fieldset class="field">
+          <legend>What the authority answered</legend>
+          <label class="checkbox-row"><input type="radio" name="outcome" value="accepted" checked> Accepted the report</label>
+          <label class="checkbox-row"><input type="radio" name="outcome" value="rejected"> Rejected the report or asked for a correction</label>
+          <label class="checkbox-row"><input type="radio" name="outcome" value="receipt"> Only sent a receipt or reference</label>
+        </fieldset>
+        <div class="field">
+          <label for="answer-ref-{{ draft.id }}">The authority's reference</label>
+          <input type="text" id="answer-ref-{{ draft.id }}" name="authority_reference" maxlength="200">
+        </div>
+        <div class="field">
+          <label for="answer-receipt-{{ draft.id }}">Receipt</label>
+          <input type="file" id="answer-receipt-{{ draft.id }}" name="receipt_upload">
+        </div>
+        <div class="field">
+          <label for="answer-note-{{ draft.id }}">What the authority said (needed for a rejection, at least {{ min_reason_length }} characters)</label>
+          <textarea id="answer-note-{{ draft.id }}" name="note" rows="2" maxlength="5000"></textarea>
+        </div>
+        <button class="btn secondary" type="submit">Record the answer</button>
+      </form>
+    </details>
+    {% endif %}
   </div>
   {% endfor %}
 </div>

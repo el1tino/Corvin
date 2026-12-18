@@ -162,10 +162,11 @@ def test_analyst_page_offers_no_drafting_buttons(app_client, world):
     page = app_client.get(f"/incidents/{world['incident_id']}").text
     assert "need a compliance or" in page
     drafts = f"/incidents/{world['incident_id']}/drafts"
-    for action in ("/submitted", "/export", "/edit"):
+    for action in ("/submitted", "/export", "/edit", "/approve", "/authority-answer"):
         assert re.search(re.escape(drafts) + r"/[^\"]+" + re.escape(action), page) is None, action
     assert f'action="{drafts}"' not in page
     app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
     page = app_client.get(f"/incidents/{world['incident_id']}").text
-    for action in ("/submitted", "/export", "/edit"):
+    # Recording it as sent is offered once the text is approved (brief item H1).
+    for action in ("/export", "/edit"):
         assert re.search(re.escape(drafts) + r"/[^\"]+" + re.escape(action), page), action

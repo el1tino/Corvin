@@ -47,6 +47,11 @@ class CustomerConfigIn(BaseModel):
     # Identified under NIS2 Article 3: no weekend relief for initial and
     # intermediate DORA reports (2025/301 Article 5(5)).
     nis2_identified_entity: bool = False
+    # Per authority: may a report be sent without a reference or receipt?
+    # Off, a submission recorded without one is unverified (brief item H1).
+    dora_reference_optional: bool = False
+    nis2_reference_optional: bool = False
+    gdpr_reference_optional: bool = False
     # Not stored: why a change that stops a regime applying is made. Needed
     # then, since a second person checks it before it applies (brief item C6).
     reason: str | None = Field(default=None, max_length=5000)

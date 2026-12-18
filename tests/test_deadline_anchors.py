@@ -12,7 +12,15 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import unquote
 
 import pytest
-from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
+from conftest import (
+    DEMO_WEBHOOK_PAYLOAD,
+    PASSWORD,
+    USERS,
+    bearer,
+    classify_and_confirm,
+    post_webhook,
+    record_sent,
+)
 from sqlalchemy import select
 from test_phase0_baseline import (
     MAJOR,
@@ -122,7 +130,7 @@ def test_deadlines_change_only_on_governing_events_and_every_version_is_kept(db_
     draft = draft_service.generate_incident_draft(
         db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
-    draft_service.mark_draft_submitted(db_session, draft, actor=user, submitted_at=hour(5))
+    record_sent(db_session, draft, user, submitted_at=hour(5))
     incident_service.update_facts(
         db_session, incident, facts=incident.facts, awareness_at=hour(0) - timedelta(hours=1), actor=user
     )

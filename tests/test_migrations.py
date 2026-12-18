@@ -426,3 +426,66 @@ def test_existing_incidents_have_no_checks(app_env):
     command.downgrade(cfg, "0013_decision_review")
     assert not inspect(get_engine()).has_table("approvals")
     command.downgrade(cfg, "base")
+
+
+def test_existing_submissions_keep_their_time_after_the_evidence_upgrade(app_env):
+    """Migration 0015 on existing data: a draft already recorded as sent
+    keeps its time and status with no evidence (shown as recorded before
+    evidence was kept); a draft not yet sent needs an approval; every
+    authority starts with the reference required. Downgrading maps the new
+    statuses back to ones the older code knows."""
+    from sqlalchemy import text
+
+    from app.database import get_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0014_approvals")
+
+    engine = get_engine()
+    now = "2026-03-10 08:00:00+00:00"
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO customer_config (id, entity_name) VALUES ('default', 'Acme')"))
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, created_at, title, source, facts, status) "
+                "VALUES ('i1', :now, 'Outage', 'manual', '{}', 'new')"
+            ),
+            {"now": now},
+        )
+        for draft_id, status, submitted in [("sent", "submitted", now), ("open", "exported", None)]:
+            conn.execute(
+                text(
+                    "INSERT INTO drafts (id, created_at, incident_id, framework, stage, version, content,"
+                    " placeholders, model_used, status, submitted_at) VALUES (:id, :now, 'i1', 'dora',"
+                    " 'dora_initial', 1, 'x', '[]', 'deterministic-template', :status, :submitted)"
+                ),
+                {"id": draft_id, "now": now, "status": status, "submitted": submitted},
+            )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        rows = {
+            row.id: row
+            for row in conn.execute(
+                text("SELECT id, status, submitted_at, submission_verified, approved_at FROM drafts")
+            )
+        }
+        flags = conn.execute(
+            text(
+                "SELECT dora_reference_optional, nis2_reference_optional, gdpr_reference_optional FROM customer_config"
+            )
+        ).one()
+    assert rows["sent"].status == "submitted" and rows["sent"].submitted_at is not None
+    assert rows["sent"].submission_verified is None
+    assert rows["open"].status == "exported" and rows["open"].approved_at is None
+    assert not any(flags)
+
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE drafts SET status = 'approved' WHERE id = 'open'"))
+        conn.execute(text("UPDATE drafts SET status = 'rejected' WHERE id = 'sent'"))
+    command.downgrade(cfg, "0014_approvals")
+    with engine.connect() as conn:
+        statuses = dict(conn.execute(text("SELECT id, status FROM drafts")).all())
+    assert statuses == {"open": "edited", "sent": "submitted"}
+    command.downgrade(cfg, "base")

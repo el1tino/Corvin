@@ -376,18 +376,24 @@ def request_submission_check(
     """A second person must check that `draft`, recorded as submitted,
     reached the authority. `milestone` names it: 'DORA initial notification v1'."""
     submitted = draft.submitted_at.strftime("%Y-%m-%d %H:%M")
+    # What the second person checks against (brief item H1).
+    evidence = f", authority reference {draft.authority_reference}" if draft.authority_reference else ""
+    if draft.submission_verified is False:
+        evidence += " (unverified: no reference or receipt for this time)"
     return _create(
         db,
         incident,
         kind=KIND_SUBMISSION,
         subject_id=draft.id,
-        summary=f"{milestone} recorded as submitted at {submitted} UTC",
+        summary=f"{milestone} recorded as submitted at {submitted} UTC{evidence}",
         payload={
             "frameworks": [draft.framework],
             "draft_id": draft.id,
             "stage": draft.stage.value,
             "milestone": milestone,
             "submitted_at": draft.submitted_at.isoformat(),
+            "authority_reference": draft.authority_reference,
+            "verified": draft.submission_verified,
         },
         actor=actor,
         reason="",

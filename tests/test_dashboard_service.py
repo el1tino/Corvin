@@ -5,7 +5,7 @@ submitted notification has met is never reported as due again."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import DORA_V2_NOT_MET
+from conftest import DORA_V2_NOT_MET, filled, record_sent
 
 from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, Role, User
@@ -135,9 +135,12 @@ def test_next_action_follows_the_workflow_to_the_end(world):
     draft = draft_service.generate_incident_draft(
         db, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
-    assert _row(incident, db).next_action.label == "Submit DORA initial notification"
+    assert _row(incident, db).next_action.label == "Approve DORA initial notification"
+    draft_service.edit_draft(db, draft, content=filled(draft.content), actor=user)
+    draft_service.approve_draft(db, draft, actor=user)
+    assert _row(incident, db).next_action.label == "Send DORA initial notification"
 
-    draft_service.mark_draft_submitted(db, draft, actor=user)
+    record_sent(db, draft, user)
     # Recorded, but the milestone stays open until a second person checks it (C6).
     assert _row(incident, db).next_action.label == "Check a recorded submission"
     _second_person_agrees(db, incident)
@@ -187,7 +190,7 @@ def test_submitted_milestone_is_never_reported_as_due_again(world):
     draft = draft_service.generate_incident_draft(
         db, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
-    draft_service.mark_draft_submitted(db, draft, actor=user)
+    record_sent(db, draft, user)
     _second_person_agrees(db, incident)
 
     clocks = clock_service.compute_incident_clocks(incident, run)

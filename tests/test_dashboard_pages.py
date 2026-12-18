@@ -2,7 +2,7 @@
 
 import re
 
-from conftest import PASSWORD, USERS, approve_checks, bearer, classify_and_confirm, post_webhook
+from conftest import PASSWORD, USERS, approve_checks, bearer, classify_and_confirm, post_webhook, send_draft
 
 
 def login(client, role):
@@ -115,7 +115,7 @@ def test_api_nearest_deadline_skips_a_submitted_milestone(app_client):
         json={"framework": "dora", "stage": "dora_initial"},
         headers=compliance,
     ).json()
-    app_client.post(f"/api/incidents/{incident_id}/drafts/{draft['id']}/submitted", headers=compliance)
+    assert send_draft(app_client, incident_id, draft["id"], compliance).status_code == 200
     approve_checks(app_client, incident_id)  # a second person checks the submission (C6)
 
     clocks = app_client.get(f"/api/incidents/{incident_id}", headers=compliance).json()["clocks"]

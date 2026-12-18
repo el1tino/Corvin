@@ -43,7 +43,7 @@ Baseline runs (same code as `main` plus these tests):
 
 | ID | Status | What the code does | Test |
 |---|---|---|---|
-| H1 (F) | **Confirmed** | A draft with `[PLACEHOLDER: ...]` markers can be recorded as submitted. The API and dashboard stamp the click time; the service accepts `submitted_at` but no route passes it. There is no receipt or reference, and only one "submitted" state. Already there: submission logs the content hash, export logs the file hash, and submitted drafts are locked. | `test_h1_*` |
+| H1 (F) | **Fixed (Phase 2)** | A draft goes drafted, approved, sent, then accepted or rejected by the authority (migration 0015). One compliance user approves the final text (question 10); a placeholder blocks approval and recording, and an edit withdraws the approval. Recording it as sent needs the SHA-256 of the exact file sent (by default the latest export of the approved text, or an uploaded file; only the hash is kept) and takes the time the authority shows, which cannot be in the future or before that export. The authority's reference or receipt is evidence. Without one, a time more than 15 minutes before the recording, or any time where Settings say the authority always gives a reference, is recorded as unverified; the reference is optional per authority in Settings. The follow-up clocks run from the authority's time, which is never later than the recording, so an unverified time cannot move a deadline later. The authority's answer: accepted, rejected (with what it said) or only a receipt; a reference or receipt verifies the record. A rejection opens the milestone again while the follow-up clocks keep running from it (question 14). The second person's check (C6) still follows the recording, and its summary says when the record is unverified (`tests/test_submission_evidence.py`). Phase 0 finding: placeholders could be recorded as sent, the click time was stamped, and there was no reference or receipt. | `test_h1_*` |
 | H2 (H) | **Confirmed** | There is one shared `WEBHOOK_TOKEN`. `source_system` comes from the payload, and the sender sets `detected_at` and `awareness_at`. Calls refused with 401 or 429 leave no trace. The limit is one in-memory deque of 30 per minute for all senders. There is no body size limit and no schema version. Already there: repeat deliveries are logged with a payload hash. | `test_h2_*` |
 | H3 (K) | **Confirmed**, partly mitigated | When one channel delivers, the reminder counts as sent and the failed channel is never retried. There are two stages (2 hours before, overdue) and no acknowledgement or escalation. The loop runs in the web process by default, though `REMINDER_INTERVAL_SECONDS=0` plus `python -m scripts.send_reminders` from cron runs it outside. A unique constraint stops duplicate reminder rows, but two instances can both send before either records. The checkpoint job has no lease either. There is no heartbeat. | `test_h3_*` |
 | H4 (D) | **Confirmed** | The chain does not hold the initial facts, the raw payload, the creation-time detection and awareness, or the classification snapshot. A direct SQL edit to any of them still verifies. Edits made through the app are chained (before and after values). | `test_h4_*` |
@@ -161,3 +161,14 @@ Answers so far are in **bold**.
 9. C8: may an incident be closed while nobody has confirmed its classification? Today it can, which ends its
    provisional deadlines and reminders. The alternative is to require a confirmed classification (even "not
    reportable") before closing, or the C4 exception path. (open; closing stays allowed)
+10. H1: who approves the final text before it is sent? **One compliance user: anyone allowed to record
+    submissions approves it; the second person's check on the recorded submission (C6) still follows.**
+11. H3: who gets an unacknowledged reminder? **Configured contacts: admins set a deputy and a management email
+    or Slack webhook in the environment; anyone signed in acknowledges on the incident page.**
+12. H2: who confirms or adjusts the awareness time of an incident from a webhook? **Anyone who edits facts
+    (analyst, compliance or admin), by name, as today; moving it later still needs the C6 check.**
+13. H2: what happens to the shared `WEBHOOK_TOKEN`? **Remove it: only signed per-source calls are accepted; the
+    demo sender script and the demo seed get a demo source with its own secret.**
+14. H1: when the authority rejects a report, should the clocks that run from it (DORA's intermediate report
+    after a rejected initial notification) restart from the corrected one? Corvin keeps them on the rejected
+    report, the earlier and stricter reading, and opens the rejected report's own milestone again. (open)

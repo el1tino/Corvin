@@ -128,6 +128,18 @@
   </fieldset>
   {% endfor %}
   <fieldset class="card">
+    <legend>References from the authorities</legend>
+    <p class="muted">A report recorded as sent without the authority's reference or receipt is marked unverified.
+      Tick an authority that does not give one for every report: there, a report recorded within 15 minutes of
+      the time given counts as verified without one.</p>
+    {% for name, label in reference_flags.items() %}
+    <div class="field field-check">
+      <input type="checkbox" id="{{ name }}" name="{{ name }}" value="true"{{ ' checked' if values[name] }}>
+      <label for="{{ name }}">The {{ label }} authority does not always give a reference or receipt</label>
+    </div>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="card">
     <legend>Data residency</legend>
     <p class="muted">Draft polishing counts as EU only when the endpoint it really calls guarantees EU processing
       (Vertex AI with <code>VERTEX_REGION=eu</code>). The Claude API has no EU-only option, so it, and any other

@@ -37,6 +37,7 @@ class Action(enum.StrEnum):
     EDIT_DRAFT = "edit_draft"
     REVIEW_POLISH = "review_polish"
     START_CORRECTION = "start_correction"
+    APPROVE_DRAFT = "approve_draft"
     RECORD_SUBMISSION = "record_submission"
     EXPORT_DRAFT = "export_draft"
     VIEW_AUDIT_TRAIL = "view_audit_trail"
@@ -76,7 +77,11 @@ POLICY: dict[Action, Rule] = {
     Action.EDIT_DRAFT: Rule(COMPLIANCE, "edit notification drafts"),
     Action.REVIEW_POLISH: Rule(COMPLIANCE, "accept or discard AI-polished text"),
     Action.START_CORRECTION: Rule(COMPLIANCE, "start a correction of a submitted notification"),
-    Action.RECORD_SUBMISSION: Rule(COMPLIANCE, "record a notification as submitted"),
+    # The owner's choice for brief item H1: one person allowed to record
+    # submissions approves the final text; the second-person check comes
+    # after the submission is recorded (C6).
+    Action.APPROVE_DRAFT: Rule(COMPLIANCE, "approve the final text of a notification"),
+    Action.RECORD_SUBMISSION: Rule(COMPLIANCE, "record a notification as submitted or its answer"),
     Action.EXPORT_DRAFT: Rule(COMPLIANCE, "export notification drafts"),
     Action.VIEW_AUDIT_TRAIL: Rule(COMPLIANCE, "open the audit trail"),
     Action.VERIFY_AUDIT_TRAIL: Rule(COMPLIANCE, "verify the audit trail"),

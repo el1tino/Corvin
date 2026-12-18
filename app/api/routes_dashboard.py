@@ -7,6 +7,7 @@ clicking through the UI produce identical audit events and behavior.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -17,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
@@ -25,7 +27,7 @@ from ..clocks.utils import to_local
 from ..config import get_settings
 from ..database import get_db
 from ..drafting.llm_client import llm_configured, residency_status
-from ..models import Approval, CustomerConfig, Draft, Incident, IncidentSource, User
+from ..models import Approval, CustomerConfig, Draft, DraftStatus, Incident, IncidentSource, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import ENTITY_TYPES, REGIMES, CustomerConfigIn
@@ -282,6 +284,8 @@ SETTINGS_SECTIONS = [
 ]
 _SETTINGS_FIELDS = [field for _, fields in SETTINGS_SECTIONS for field, _, _ in fields]
 _REGIME_LABELS = {"dora": "DORA", "nis2": "NIS2", "gdpr": "GDPR"}
+# Per authority: may a report go without a reference or receipt (brief item H1)?
+REFERENCE_FLAGS = {f"{key}_reference_optional": label for key, label in _REGIME_LABELS.items()}
 
 
 def _settings_values(config: CustomerConfig) -> dict[str, Any]:
@@ -291,6 +295,8 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["regimes"] = list(config.regimes or [])
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
+    for field in REFERENCE_FLAGS:
+        values[field] = bool(getattr(config, field))
     return values
 
 
@@ -309,6 +315,7 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         errors=errors,
         entity_types=ENTITY_TYPES,
         regime_labels=[(regime, _REGIME_LABELS[regime]) for regime in REGIMES],
+        reference_flags=REFERENCE_FLAGS,
         # Judged on the form's values, like the residency result below.
         applicability=applicability_service.assess(
             values["entity_type"], values["regimes"], values["nis2_override_reason"]
@@ -366,6 +373,8 @@ async def settings_submit(
     values["regimes"] = form.getlist("regimes")
     values["nis2_override_reason"] = (form.get("nis2_override_reason") or "").strip()
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
+    for field in REFERENCE_FLAGS:
+        values[field] = form.get(field) == "true"
     values["reason"] = (form.get("reason") or "").strip()
     try:
         validated = CustomerConfigIn(**values)
@@ -470,6 +479,12 @@ def incident_detail(
             else {}
         ),
         checks=_check_items(user, reversed(incident.approvals)),
+        # The Corvin exports an approved draft can have been sent as (brief item H1).
+        sent_choices={
+            d.id: draft_service.exported_files(db, d)
+            for d in incident.drafts
+            if d.status is DraftStatus.APPROVED
+        },
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
         provisional=clock_service.provisional_deadlines(incident, profile),
         provisional_note=(
@@ -983,24 +998,134 @@ def incident_start_correction_submit(
     )
 
 
-@router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
-def incident_mark_draft_submitted(
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/approve")
+def incident_approve_draft(
     incident_id: str,
     draft_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.APPROVE_DRAFT)),
+):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    try:
+        draft_service.approve_draft(db, draft, actor=user)
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident_id}",
+        msg="Text approved. Export it, send that file to the authority, then record it as sent",
+    )
+
+
+_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+async def _uploaded(item) -> tuple[str, str] | None:
+    """(sha256, file name) of a file chosen in a form, or None. Only the
+    hash is kept: Corvin stores no copy of what was sent (brief item H1)."""
+    if not isinstance(item, StarletteUploadFile) or not item.filename:
+        return None
+    digest, size = hashlib.sha256(), 0
+    while chunk := await item.read(1024 * 1024):
+        size += len(chunk)
+        if size > _MAX_UPLOAD_BYTES:
+            raise ValueError("The file is larger than 50 MB")
+        digest.update(chunk)
+    return digest.hexdigest(), item.filename[:200]
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
+async def incident_mark_draft_submitted(
+    incident_id: str,
+    draft_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
         return draft
+    # Closing the form removes the temporary files of the uploads.
+    async with request.form() as form:
+        try:
+            submitted_at = _parse_form_datetime(str(form.get("submitted_at") or ""))
+            choice = str(form.get("sent_file") or "upload")
+            sent_name = None
+            if choice == "upload":
+                upload = await _uploaded(form.get("sent_upload"))
+                if upload is None:
+                    raise ValueError("Choose the exported file you sent, or upload the file you sent")
+                choice, sent_name = upload
+            receipt = await _uploaded(form.get("receipt_upload"))
+        except ValueError as exc:
+            return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}")
+        reference = str(form.get("authority_reference") or "")
     try:
-        draft_service.mark_draft_submitted(db, draft, actor=user)
+        draft = draft_service.mark_draft_submitted(
+            db,
+            draft,
+            actor=user,
+            submitted_at=submitted_at,
+            sent_file_sha256=choice,
+            sent_file_name=sent_name,
+            authority_reference=reference,
+            receipt_sha256=receipt[0] if receipt else None,
+        )
     except draft_service.DraftNotAllowedError as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc))
+        return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}")
+    if not draft.submission_verified:
+        return _redirect(
+            f"/incidents/{incident_id}",
+            msg=(
+                "Recorded as sent, but unverified: there is no reference or receipt for this time. "
+                "Add the authority's answer when it comes. A second person must check it"
+            ),
+        )
     return _redirect(
         f"/incidents/{incident_id}",
-        msg=("Recorded as submitted. Dependent clocks now run from this time; a second person must check it"),
+        msg="Recorded as sent. Dependent clocks now run from this time; a second person must check it",
     )
+
+
+_ANSWER_TEXT = {
+    "accepted": "Recorded: the authority accepted it",
+    "rejected": "Recorded: the authority rejected it. Its deadline is due again; start a correction",
+    "receipt": "Recorded the authority's receipt",
+}
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/authority-answer")
+async def incident_authority_answer(
+    incident_id: str,
+    draft_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
+):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    async with request.form() as form:
+        outcome = str(form.get("outcome") or "")
+        if outcome not in draft_service.ANSWERS:
+            return _redirect(
+                f"/incidents/{incident_id}", err="Nothing recorded. Choose the authority's answer"
+            )
+        try:
+            receipt = await _uploaded(form.get("receipt_upload"))
+            draft_service.record_authority_answer(
+                db,
+                draft,
+                outcome=outcome,
+                actor=user,
+                authority_reference=str(form.get("authority_reference") or ""),
+                receipt_sha256=receipt[0] if receipt else None,
+                note=str(form.get("note") or ""),
+            )
+        except (ValueError, draft_service.DraftNotAllowedError) as exc:
+            return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}")
+    return _redirect(f"/incidents/{incident_id}", msg=_ANSWER_TEXT[outcome])
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/export")

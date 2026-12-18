@@ -1,7 +1,14 @@
 """JSON API behaviour beyond the happy path: auth, role separation,
 validation, conflict handling, rate limiting and downloads."""
 
-from conftest import DEMO_WEBHOOK_PAYLOAD, WEBHOOK_TOKEN, bearer, classify_and_confirm, post_webhook
+from conftest import (
+    DEMO_WEBHOOK_PAYLOAD,
+    WEBHOOK_TOKEN,
+    bearer,
+    classify_and_confirm,
+    post_webhook,
+    send_draft,
+)
 
 MANUAL_INCIDENT = {
     "title": "Payments API outage",
@@ -175,7 +182,7 @@ def test_draft_preconditions_submission_and_export_validation(app_client):
     docx = app_client.post(f"{base}/export?fmt=docx", headers=compliance)
     assert docx.status_code == 200 and docx.content[:2] == b"PK"
 
-    submitted = app_client.post(f"{base}/submitted", headers=compliance)
+    submitted = send_draft(app_client, incident_id, draft["id"], compliance)
     assert submitted.status_code == 200
     assert submitted.json()["status"] == "submitted" and submitted.json()["submitted_at"]
     assert app_client.post(f"{base}/submitted", headers=compliance).status_code == 409

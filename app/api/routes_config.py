@@ -41,6 +41,9 @@ def get_config(
         "regimes": list(config.regimes or []),
         "nis2_override_reason": config.nis2_override_reason,
         "nis2_identified_entity": config.nis2_identified_entity,
+        "dora_reference_optional": config.dora_reference_optional,
+        "nis2_reference_optional": config.nis2_reference_optional,
+        "gdpr_reference_optional": config.gdpr_reference_optional,
         "applicability": applicability_service.for_config(config).to_dict(),
         # Changes that stop a regime applying, waiting for a second person or
         # applied alone and waiting for review (brief item C6).

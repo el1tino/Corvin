@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -51,6 +52,33 @@ class DraftGenerateIn(BaseModel):
 
 class DraftUpdateIn(BaseModel):
     content: str
+
+
+_SHA256 = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class SubmissionIn(BaseModel):
+    """Record an approved draft as sent (brief item H1). Every field is
+    optional: the time defaults to now and the file to the latest export of
+    the approved text."""
+
+    # The submission time the authority shows.
+    submitted_at: datetime | None = None
+    # SHA-256 of the exact file that was sent, lower-case hex.
+    sent_file_sha256: str | None = _SHA256
+    authority_reference: str | None = Field(default=None, max_length=200)
+    # SHA-256 of the authority's receipt.
+    receipt_sha256: str | None = _SHA256
+
+
+class AuthorityAnswerIn(BaseModel):
+    """What the authority answered: "accepted", "rejected" (say why in
+    `note`) or only a "receipt" or reference that came later."""
+
+    outcome: Literal["accepted", "rejected", "receipt"]
+    authority_reference: str | None = Field(default=None, max_length=200)
+    receipt_sha256: str | None = _SHA256
+    note: str = Field(default="", max_length=5000)
 
 
 class ProfileCorrectionIn(BaseModel):

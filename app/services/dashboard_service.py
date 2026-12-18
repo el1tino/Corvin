@@ -14,8 +14,9 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import ClassificationRun, CustomerConfig, Incident, IncidentStatus
+from ..models import ClassificationRun, CustomerConfig, DraftStatus, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
+from ..models.draft import DRAFTED
 from . import approval_service, clock_service, incident_service, profile_service
 from .clock_service import OpenDeadline, ProvisionalDeadline
 
@@ -143,8 +144,16 @@ def next_action(
     tone = "urgent" if nearest.deadline.due_at < now else "action"
     if (nearest.framework, nearest.deadline.label) in clock_service.unchecked_milestones(incident):
         return NextAction("Check a recorded submission", tone)
-    has_draft = any(d.stage.value == nearest.stage for d in incident.drafts)
-    verb = "Submit" if has_draft else "Draft"
+    # Where the stage's drafts are on the way to the authority (brief item H1).
+    statuses = {d.status for d in incident.drafts if d.stage.value == nearest.stage}
+    if DraftStatus.APPROVED in statuses:
+        verb = "Send"
+    elif statuses & set(DRAFTED):
+        verb = "Approve"
+    elif statuses:  # sent, but rejected by the authority or disputed by a second person
+        verb = "Correct"
+    else:
+        verb = "Draft"
     return NextAction(f"{verb} {milestone}", tone)
 
 

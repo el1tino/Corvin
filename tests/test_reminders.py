@@ -8,7 +8,7 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from conftest import approve_checks, bearer, classify_and_confirm, post_webhook
+from conftest import approve_checks, bearer, classify_and_confirm, post_webhook, send_draft
 
 from app.config import Settings
 from app.notifications import EmailNotifier, NotificationFailed, WebhookNotifier, build_notifiers
@@ -116,7 +116,7 @@ def test_a_submitted_notification_is_never_reminded_about(app_client, db, incide
     draft = app_client.post(
         url, json={"framework": first.framework, "stage": first.stage}, headers=headers
     ).json()
-    resp = app_client.post(f"{url}/{draft['id']}/submitted", json={}, headers=headers)
+    resp = send_draft(app_client, incident_id, draft["id"], headers)
     assert resp.status_code == 200, resp.text
     approve_checks(app_client, incident_id)  # a second person checks the submission (C6)
 

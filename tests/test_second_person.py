@@ -15,7 +15,14 @@ owner's emergency path): it is flagged until someone reviews it.
 from __future__ import annotations
 
 import pytest
-from conftest import DEMO_WEBHOOK_PAYLOAD, DORA_V2_NOT_MET, bearer, classify_and_confirm, post_webhook
+from conftest import (
+    DEMO_WEBHOOK_PAYLOAD,
+    DORA_V2_NOT_MET,
+    bearer,
+    classify_and_confirm,
+    post_webhook,
+    send_draft,
+)
 from test_reminders import FakeChannel, send
 
 from app.models import Approval
@@ -423,7 +430,7 @@ def _submitted(client, ref="C6-SUB", role="compliance"):
         json={"framework": "dora", "stage": "dora_initial"},
         headers=headers,
     ).json()
-    resp = client.post(f"/api/incidents/{incident_id}/drafts/{draft['id']}/submitted", headers=headers)
+    resp = send_draft(client, incident_id, draft["id"], headers)
     assert resp.status_code == 200, resp.text
     (check,) = [c for c in _get(client, incident_id)["approvals"] if c["kind"] == "submission"]
     return incident_id, draft, check
@@ -481,7 +488,7 @@ def test_a_disputed_submission_no_longer_counts(app_client):
     compliance = bearer(app_client, "compliance")
     base = f"/api/incidents/{incident_id}/drafts"
     correction = app_client.post(f"{base}/{draft['id']}/correction", headers=compliance).json()
-    assert app_client.post(f"{base}/{correction['id']}/submitted", headers=compliance).status_code == 200
+    assert send_draft(app_client, incident_id, correction["id"], compliance).status_code == 200
     statuses = [(c["kind"], c["status"]) for c in _get(app_client, incident_id)["approvals"]]
     assert statuses == [("submission", "rejected"), ("submission", "pending")]
 

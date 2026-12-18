@@ -8,8 +8,11 @@ DORA's intermediate and final clocks, and the NIS2 final report, run from
 an earlier report actually being sent, so they are anchored on the moment a
 human recorded a draft as submitted (Draft.submitted_at). Until that
 happens they are projected off the previous stage's due date and flagged as
-provisional. DORA's final report runs from the latest intermediate report,
-since an updated intermediate report restarts it.
+provisional. The time is the one the authority shows (brief item H1), and a
+report the authority rejected still anchors them, so a rejection never moves
+a follow-up deadline later; its own milestone is open again. DORA's final
+report runs from the latest intermediate report, since an updated
+intermediate report restarts it.
 
 Before anyone confirms a classification, provisional_deadlines() shows the
 earliest each first deadline can fall if the incident is reportable (brief
@@ -32,7 +35,7 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
-from ..models import ClassificationRun, Incident, IncidentStatus
+from ..models import ClassificationRun, DraftStatus, Incident, IncidentStatus
 from . import applicability_service, approval_service
 from .working_day_service import weekend_rule
 
@@ -208,14 +211,22 @@ def _milestone(draft) -> tuple[str, str]:
     return (draft.framework, STAGE_DEADLINE_LABEL[draft.stage.value])
 
 
+def _answered_no(draft) -> bool:
+    """The authority rejected it (brief item H1): the report reached it, so
+    clocks that run from it keep running, but its milestone is open again."""
+    return draft.status is DraftStatus.REJECTED
+
+
 def met_milestones(incident: Incident) -> set[tuple[str, str]]:
     """(framework, label) of every milestone a submitted draft has met: one
     a second person checked, or settled alone on the emergency path, or
-    recorded before checks existed (brief item C6)."""
+    recorded before checks existed (brief item C6), and that the authority
+    did not reject (H1)."""
     return {
         _milestone(draft)
         for draft in incident.drafts
         if draft.submitted_at is not None
+        and not _answered_no(draft)
         and approval_service.submission_state(incident, draft) in (None, "settled")
     }
 
@@ -230,6 +241,7 @@ def unchecked_milestones(incident: Incident) -> dict[tuple[str, str], object]:
         if (
             draft.submitted_at is not None
             and key not in met
+            and not _answered_no(draft)
             and approval_service.submission_state(incident, draft) == "unchecked"
         ):
             found[key] = next(

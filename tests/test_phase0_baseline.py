@@ -22,12 +22,14 @@ from conftest import (
     DEMO_WEBHOOK_PAYLOAD,
     DORA_V2_NOT_MET,
     PASSWORD,
+    SENT_FILE_SHA256,
     USERS,
     WEBHOOK_TOKEN,
     approve_checks,
     bearer,
     classify_and_confirm,
     post_webhook,
+    ready_to_send,
 )
 from sqlalchemy import select, update
 
@@ -386,7 +388,6 @@ def test_c8_undecided_incident_shows_a_provisional_deadline(app_client, state):
 # --- H1 (F): a recorded submission is evidence -------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="H1 (F): a draft with unfilled placeholders can be recorded as sent")
 def test_h1_submission_with_placeholders_is_refused(app_client):
     incident_id, draft = _incident_with_draft(app_client)
     compliance = bearer(app_client, "compliance")
@@ -401,13 +402,18 @@ def test_h1_submission_with_placeholders_is_refused(app_client):
     assert all(d["submitted_at"] is None for d in _drafts(app_client, incident_id))
 
 
-@pytest.mark.xfail(strict=True, reason="H1 (F): the submission is stamped with the click time")
 def test_h1_submission_records_the_authoritys_time(app_client):
     incident_id, draft = _incident_with_draft(app_client)
+    compliance = bearer(app_client, "compliance")
+    ready_to_send(app_client, incident_id, draft["id"], compliance)  # approved, no placeholders
     resp = app_client.post(
         f"/api/incidents/{incident_id}/drafts/{draft['id']}/submitted",
-        json={"submitted_at": "2026-03-10T10:00:00+00:00", "authority_reference": "REF-1"},
-        headers=bearer(app_client, "compliance"),
+        json={
+            "submitted_at": "2026-03-10T10:00:00+00:00",
+            "authority_reference": "REF-1",
+            "sent_file_sha256": SENT_FILE_SHA256,
+        },
+        headers=compliance,
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["submitted_at"].startswith("2026-03-10T10:00:00")

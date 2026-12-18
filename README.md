@@ -71,10 +71,11 @@ the tool drafts and exports, and a person submits.
    time is recorded with the old and new value.
 5. **Drafts.** Authority-specific notifications filled verbatim from the
    incident's own data; anything unknown is a visible `[PLACEHOLDER]`. Exported
-   as DOCX/PDF. Recording a submission anchors the follow-up clocks and locks
-   that draft: a correction is a new version. Optional AI polish may reword
-   prose only; it is shown as a diff and must be accepted by a named person
-   before export.
+   as DOCX/PDF. A named compliance user approves the final text once no
+   placeholder is left; recording it as sent anchors the follow-up clocks and
+   locks that draft: a correction is a new version. Optional AI polish may
+   reword prose only; it is shown as a diff and must be accepted by a named
+   person before export.
 6. **Audit trail.** Every write, run, sign-off, draft, export and submission is
    an append-only, hash-chained event that keeps a tamper-evident record of
    decisions and actions, with a SHA-256 of every draft text and exported
@@ -187,6 +188,18 @@ the tool drafts and exports, and a person submits.
     The emergency path applies it at once, flagged for review; a
     disagreement after that undoes it. A held change whose starting values
     changed meanwhile lapses instead of applying.
+17. **A recorded submission is evidence.** A draft goes from drafted to
+    approved, sent, and accepted or rejected by the authority. Only approved
+    text with no placeholder can be recorded as sent, with the time the
+    authority shows (not the time of the click, never in the future), the
+    SHA-256 of the exact file sent (the export Corvin made, or an uploaded
+    file; only the hash is kept) and the authority's reference or receipt.
+    A time more than 15 minutes before it is recorded, or a missing
+    reference where Settings say the authority always gives one, is still
+    recorded but marked unverified until the authority's answer brings a
+    reference or receipt. The follow-up clocks run from the authority's
+    time. A rejection opens that deadline again until a correction is sent;
+    the clocks that run from the rejected report keep running from it.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -365,7 +378,8 @@ That sends a confirmed phishing-borne data exfiltration the way an email/threat
 scanner would, with `personal_data_involved` already set, so the GDPR path
 lights up. Then in the dashboard: run classification, confirm, watch three
 clocks appear, generate the DORA initial and GDPR Art. 33 drafts, edit a
-placeholder, export PDF, record as submitted, download the audit trail.
+placeholder, approve the text, export PDF, record it as sent with the
+authority's reference, download the audit trail.
 
 ## Webhook contract
 
@@ -412,6 +426,15 @@ or a Settings change that would loosen a deadline or stop a regime applying
 answers `422` until it carries a `reason`, and then `202`: the change is held
 (in `approvals` on the incident, or `held_changes` in `GET /api/config`), with
 `from`, `to` and its `effects` on the deadlines, until someone approves it.
+
+A draft is approved with `POST /api/incidents/{id}/drafts/{draft_id}/approve`
+(`409` while a placeholder is left). `POST .../submitted` records it as sent
+and takes `submitted_at` (the authority's time), `sent_file_sha256` (by
+default the latest export of the approved text), `authority_reference` and
+`receipt_sha256`; the draft comes back with `submission_verified`.
+`POST .../authority-answer` takes `outcome` (`accepted`, `rejected` with a
+`note`, or `receipt`), and optionally `authority_reference` and
+`receipt_sha256`.
 
 Only `title` and `source_system` are required. Every `facts` field is optional;
 what the sender doesn't know comes back as *needs human input* rather than a
@@ -500,6 +523,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |
 | `test_polish_guard.py`, `test_polish_review.py`, `test_draft_lock.py` | AI polish limited to prose (field lines, numbers, dates, names and negations kept); the diff and named acceptance before export; submitted drafts locked, corrections as new versions, and SHA-256 of every draft text and exported file in the audit trail |
+| `test_submission_evidence.py` | Approval by one compliance user (refused with a placeholder left, withdrawn by an edit, kept by an export); recording as sent only approved text, with the hash of the exported or uploaded file, the authority's time (not the future, not before the file was exported), reference or receipt; back-dated or reference-less records marked unverified, per-authority settings; follow-up clocks from the authority's time; acceptance, rejection reopening the milestone, and the page forms |
 | `test_duplicate_alerts.py` | The same alert twice returning the existing incident, the repeat logged without overwriting facts, concurrent deliveries creating one incident, alerts without a reference still creating new ones |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_closure.py` | Closing refused through the API, the dashboard and the service while deadlines are open; exceptions for compliance only, with a listed reason and a justification hashed into the trail; the "Closed with exceptions" register; reminders continuing after such a closure; no other code path that closes |

@@ -6,7 +6,9 @@ suite against the production database engine; the schema is created and
 dropped around every test.
 """
 
+import hashlib
 import os
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -219,3 +221,49 @@ def approve_checks(client: TestClient, incident_id: str, role: str = "admin") ->
             resp = client.post(f"/api/approvals/{check['id']}/approve", json={}, headers=headers)
             assert resp.status_code == 200, resp.text
     return client.get(f"/api/incidents/{incident_id}", headers=headers).json()
+
+
+# Recording a submission needs an approved draft with no placeholders and
+# the hash of the file that was sent (brief item H1). Tests that are not
+# about that use these helpers to get there.
+SENT_FILE_SHA256 = hashlib.sha256(b"the file the test suite sent").hexdigest()
+_PLACEHOLDER = re.compile(r"\[PLACEHOLDER: [^\]]+\]")
+
+
+def filled(content: str) -> str:
+    return _PLACEHOLDER.sub("filled in by the test suite", content)
+
+
+def ready_to_send(client: TestClient, incident_id: str, draft_id: str, headers: dict) -> dict:
+    """Fill the draft's placeholders and approve it; returns the draft."""
+    base = f"/api/incidents/{incident_id}/drafts/{draft_id}"
+    drafts = client.get(f"/api/incidents/{incident_id}", headers=headers).json()["drafts"]
+    draft = next(d for d in drafts if d["id"] == draft_id)
+    if draft["placeholders"]:
+        resp = client.patch(base, json={"content": filled(draft["content"])}, headers=headers)
+        assert resp.status_code == 200, resp.text
+    resp = client.post(f"{base}/approve", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def send_draft(client: TestClient, incident_id: str, draft_id: str, headers: dict, **body):
+    """Approve the draft and record it as sent; returns the response."""
+    ready_to_send(client, incident_id, draft_id, headers)
+    body.setdefault("sent_file_sha256", SENT_FILE_SHA256)
+    return client.post(
+        f"/api/incidents/{incident_id}/drafts/{draft_id}/submitted", json=body, headers=headers
+    )
+
+
+def record_sent(db, draft, actor, **kwargs):
+    """Service level: fill the placeholders, approve and record as sent."""
+    from app.models import DraftStatus
+    from app.services import draft_service
+
+    if draft.placeholders:
+        draft_service.edit_draft(db, draft, content=filled(draft.content), actor=actor)
+    if draft.status is not DraftStatus.APPROVED:
+        draft_service.approve_draft(db, draft, actor=actor)
+    kwargs.setdefault("sent_file_sha256", SENT_FILE_SHA256)
+    return draft_service.mark_draft_submitted(db, draft, actor=actor, **kwargs)

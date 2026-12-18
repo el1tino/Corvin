@@ -144,6 +144,9 @@ def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
 
 
 def serialize_draft(draft: Draft) -> dict[str, Any]:
+    def iso(dt):
+        return dt.isoformat() if dt else None
+
     return {
         "id": draft.id,
         "framework": draft.framework,
@@ -157,6 +160,19 @@ def serialize_draft(draft: Draft) -> dict[str, Any]:
         "exported_at": draft.exported_at.isoformat() if draft.exported_at else None,
         "exported_format": draft.exported_format,
         "submitted_at": draft.submitted_at.isoformat() if draft.submitted_at else None,
+        # drafted, approved, sent, accepted or rejected (brief item H1).
+        "lifecycle": draft.lifecycle,
+        "approved_by": draft.approved_by.display_label() if draft.approved_by else None,
+        "approved_at": iso(draft.approved_at),
+        # The evidence kept with the submission; empty on one recorded before it was kept.
+        "submission_recorded_at": iso(draft.submission_recorded_at),
+        "sent_file_sha256": draft.sent_file_sha256,
+        "sent_file_name": draft.sent_file_name,
+        "authority_reference": draft.authority_reference,
+        "receipt_sha256": draft.receipt_sha256,
+        "submission_verified": draft.submission_verified,
+        "authority_answered_at": iso(draft.authority_answered_at),
+        "authority_note": draft.authority_note,
         # "pending": AI-polished text a named person must accept before export.
         "polish_review": draft.polish_review,
         "polish_accepted_by": draft.polish_accepted_by.display_label() if draft.polish_accepted_by else None,
