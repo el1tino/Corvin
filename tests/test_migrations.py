@@ -301,3 +301,59 @@ def test_existing_closed_incidents_get_who_and_when_from_the_trail(app_env):
     assert tuple(rows["open-one"])[1:] == (None, None, None, None)
     assert events == 2
     command.downgrade(cfg, "base")
+
+
+def test_confirmed_incidents_get_a_backfilled_profile(app_env):
+    """Migration 0012 on existing data: a confirmed incident gets today's
+    settings as its frozen profile, version 1, marked backfilled, so its
+    deadlines stay where they are; an unconfirmed one and old runs get none."""
+    import json
+
+    from sqlalchemy import text
+
+    from app.database import get_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0011_incident_closure")
+
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO customer_config (id, member_state, entity_type, regimes, nis2_identified_entity)"
+                " VALUES ('singleton', 'fi', 'credit_institution', '[\"gdpr\", \"dora\"]', false)"
+            )
+        )
+        for incident_id, confirmed in [("confirmed", "2026-03-10 09:00:00+00:00"), ("pending", None)]:
+            conn.execute(
+                text(
+                    "INSERT INTO incidents (id, created_at, title, source, source_system, facts, status,"
+                    " classification_confirmed_at) VALUES (:id, '2026-03-10 08:00:00+00:00', 'x', 'manual', '',"
+                    " '{}', 'confirmed', :confirmed)"
+                ),
+                {"id": incident_id, "confirmed": confirmed},
+            )
+        conn.execute(
+            text(
+                "INSERT INTO classification_runs (id, created_at, incident_id, ruleset_versions, results,"
+                " facts_snapshot, is_confirmed) VALUES ('run', '2026-03-10 08:30:00+00:00', 'confirmed', '{}',"
+                " '{}', '{}', true)"
+            )
+        )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        profiles = dict(conn.execute(text("SELECT id, regulatory_profile FROM incidents")).all())
+        run_profile = conn.execute(text("SELECT profile FROM classification_runs")).scalar_one()
+    profile = profiles["confirmed"]
+    profile = json.loads(profile) if isinstance(profile, str) else profile
+    assert {k: profile[k] for k in ("member_state", "entity_type", "regimes", "version", "source")} == {
+        "member_state": "FI",
+        "entity_type": "credit_institution",
+        "regimes": ["dora", "gdpr"],
+        "version": 1,
+        "source": "backfilled",
+    }
+    assert profiles["pending"] is None and run_profile is None
+    command.downgrade(cfg, "base")

@@ -118,6 +118,16 @@ the tool drafts and exports, and a person submits.
     deadline reminders keep running. One permission policy
     (`app/services/permissions.py`) covers the API, the dashboard and the
     services, and a test walks every route for every role.
+12. **Deadlines run from recorded events, under a frozen profile.** The DORA
+    initial clock starts at the first confirmed run that called the incident
+    major, not at whichever run is newest, and the page shows how long that
+    call took after awareness. The regulatory profile (member state, entity
+    type, frameworks) is frozen when a classification is first confirmed, so
+    changing the settings later doesn't move a live deadline. A compliance
+    user can correct an incident's profile with a written reason; the
+    correction is versioned in the trail. Every clock says what it runs from,
+    under which rule and profile version, and each change to a computed
+    deadline is kept as a numbered version with its trigger.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -177,7 +187,8 @@ Everything else is a thin layer around them.
   4-hour window that spans a DST change is still exactly 4 hours, and only
   display is localized ([`app/clocks/utils.py`](app/clocks/utils.py)).
 - **DORA's 24h cap, and what happens after it.** Initial notification is due
-  4h after classification *but* no later than 24h after awareness; the clock
+  4h after classification as major (the first confirmed run that called it
+  major) *but* no later than 24h after awareness; the clock
   takes the earlier and says so. Classified as major more than 24h after
   awareness, it is due 4h after classification (2025/301 Art. 5(2)), so a
   deadline is never one that had already passed. Intermediate reports run from
@@ -412,6 +423,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_duplicate_alerts.py` | The same alert twice returning the existing incident, the repeat logged without overwriting facts, concurrent deliveries creating one incident, alerts without a reference still creating new ones |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_closure.py` | Closing refused through the API, the dashboard and the service while deadlines are open; exceptions for compliance only, with a listed reason and a justification hashed into the trail; the "Closed with exceptions" register; reminders continuing after such a closure; no other code path that closes |
+| `test_deadline_anchors.py` | The DORA clock runs from the first confirmed major call; re-runs and later confirmations don't move it; settings changes after confirmation don't move a deadline; profile corrections need compliance and a reason and are versioned; each deadline change is recorded once with its trigger |
 | `test_permissions.py` | Every route declares one policy action or is on the public list, and answers every role as the policy says; services refuse on their own; analysts see drafts read-only |
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
 | `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed); config API updates change only the fields sent |

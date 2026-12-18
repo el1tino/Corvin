@@ -14,8 +14,9 @@ from ..schemas.incident import (
     IncidentCloseIn,
     IncidentCreateManual,
     IncidentFactsUpdate,
+    ProfileCorrectionIn,
 )
-from ..services import incident_service
+from ..services import incident_service, profile_service
 from ..services.dashboard_service import search_clause
 from ..services.permissions import Action
 from .deps import get_incident_or_404
@@ -157,5 +158,23 @@ def close_incident(
             },
         ) from exc
     except incident_service.ClosureExceptionError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/profile")
+def correct_profile(
+    body: ProfileCorrectionIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.CORRECT_PROFILE)),
+) -> dict:
+    """Correct the profile frozen at confirmation. The deadlines follow the
+    new version at once; earlier versions stay in the deadline history."""
+    try:
+        profile_service.correct(
+            db, incident, actor=user, changes=body.model_dump(exclude={"reason"}), reason=body.reason
+        )
+    except profile_service.ProfileCorrectionError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)

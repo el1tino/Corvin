@@ -17,8 +17,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy.orm import object_session
-
 from ..clocks import (
     Deadline,
     DoraClock,
@@ -28,11 +26,21 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
-from ..models import ClassificationRun, CustomerConfig, Incident
-from ..models.customer_config import SINGLETON_ID
-from .working_day_service import weekend_rule_for
+from ..models import ClassificationRun, Incident
+from .working_day_service import weekend_rule
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
+
+# The recorded event each clock runs from, and the rule that sets its limits.
+ANCHOR_LABELS = {
+    "classified_as_major": "classified as major",
+    "awareness": "awareness",
+}
+METHODS = {
+    "dora": "Delegated Regulation 2025/301 Article 5",
+    "nis2": "NIS2 Article 23(4)",
+    "gdpr": "GDPR Articles 33(1) and 34(1)",
+}
 
 FRAMEWORK_STAGES = {
     "dora": ["dora_initial", "dora_intermediate", "dora_final"],
@@ -87,6 +95,31 @@ def _latest_submission(incident: Incident, stage: str) -> datetime | None:
     return max(times) if times else None
 
 
+def dora_classified_as_major_at(incident: Incident) -> datetime | None:
+    """When a person first confirmed a classification that found the
+    incident a major ICT-related incident under DORA. The initial
+    notification runs from this moment (2025/301 Article 5(1)(a)), not from
+    the first confirmation of any kind: an incident first judged not
+    reportable and later found major gets its 4 hours from the later call.
+    If it was found major, then not, then major again, the earliest call
+    counts, which is the earlier and safer deadline."""
+    times = [
+        run.confirmed_at
+        for run in incident.classification_runs
+        if run.is_confirmed
+        and run.confirmed_at is not None
+        and run.results.get("dora", {}).get("result") == "reportable"
+    ]
+    return min(times) if times else None
+
+
+def clock_profile(incident: Incident, confirmed_run: ClassificationRun) -> dict:
+    """The regulatory profile deadlines are computed under: the one frozen on
+    the incident at its first confirmation, or failing that the one the
+    governing run used. Never today's settings (brief item C2)."""
+    return incident.regulatory_profile or confirmed_run.profile or {}
+
+
 def compute_incident_clocks(
     incident: Incident, confirmed_run: ClassificationRun | None
 ) -> dict[str, FrameworkClock]:
@@ -96,30 +129,48 @@ def compute_incident_clocks(
     def reportable(framework: str) -> bool:
         return confirmed_run.results.get(framework, {}).get("result") == "reportable"
 
+    profile = clock_profile(incident, confirmed_run)
     clocks: dict[str, FrameworkClock] = {}
+    anchors: dict[str, tuple[str, datetime]] = {}
 
-    if reportable("dora") and incident.classification_confirmed_at:
-        # The weekend and holiday rule follows the current settings (member
-        # state, entity type), read through the incident's own session.
-        session = object_session(incident)
-        config = session.get(CustomerConfig, SINGLETON_ID) if session is not None else None
+    major_at = dora_classified_as_major_at(incident)
+    if reportable("dora") and major_at is not None:
         clocks["dora"] = compute_dora_clock(
             awareness_at=incident.awareness_at,
-            classification_at=incident.classification_confirmed_at,
+            classification_at=major_at,
             initial_notification_sent_at=_earliest_submission(incident, "dora_initial"),
             intermediate_report_sent_at=_latest_submission(incident, "dora_intermediate"),
-            weekend_rule=weekend_rule_for(config),
+            weekend_rule=weekend_rule(
+                profile.get("member_state") or "",
+                profile.get("entity_type") or "",
+                bool(profile.get("nis2_identified_entity")),
+            ),
         )
+        anchors["dora"] = ("classified_as_major", major_at)
     if reportable("nis2"):
         clocks["nis2"] = compute_nis2_clock(
             awareness_at=incident.awareness_at,
             incident_notification_sent_at=_earliest_submission(incident, "nis2_notification"),
         )
+        anchors["nis2"] = ("awareness", incident.awareness_at)
     if reportable("gdpr"):
+        # From the facts the confirmed decision was made on, not today's
+        # facts: an edit after confirmation changes nothing until it is
+        # re-classified and confirmed.
         clocks["gdpr"] = compute_gdpr_clock(
             awareness_at=incident.awareness_at,
-            high_risk_to_individuals=bool(incident.facts.get("breach_likely_high_risk_to_individuals")),
+            high_risk_to_individuals=bool(
+                confirmed_run.facts_snapshot.get("breach_likely_high_risk_to_individuals")
+            ),
         )
+        anchors["gdpr"] = ("awareness", incident.awareness_at)
+
+    for framework, clock in clocks.items():
+        clock.anchor_event, clock.anchor_at = anchors[framework]
+        version = (confirmed_run.ruleset_versions or {}).get(framework)
+        clock.rule_version = f"{framework}_v{version}" if version is not None else None
+        clock.profile_version = profile.get("version")
+        clock.method = METHODS[framework]
     return clocks
 
 

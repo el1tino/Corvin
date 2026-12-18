@@ -34,9 +34,11 @@ from ..services import (
     applicability_service,
     clock_service,
     dashboard_service,
+    deadline_service,
     draft_service,
     incident_service,
     permissions,
+    profile_service,
 )
 from ..services.config_service import ConfigValidationError, update_customer_config
 from ..services.permissions import Action
@@ -405,6 +407,8 @@ def incident_detail(
         .scalars()
         .all()
     )
+    major_at = clock_service.dora_classified_as_major_at(incident)
+    profile = profile_service.governing(db, incident)
     return _render(
         request,
         "incident_detail.html",
@@ -416,11 +420,80 @@ def incident_detail(
         facts_changed_since_run=bool(latest_run and latest_run.facts_snapshot != incident.facts),
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
         open_obligations=incident_service.open_obligations(incident),
+        major_at=major_at,
+        awareness_to_major=(
+            _span(major_at - incident.awareness_at) if major_at and incident.awareness_at else None
+        ),
+        profile=profile,
+        profile_text=profile_service.describe(profile),
+        profile_stale=profile_service.run_is_behind(incident, confirmed_run),
+        entity_types=ENTITY_TYPES,
+        regime_labels=[(r, r.upper()) for r in REGIMES],
+        deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
+        anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
         met=clock_service.met_milestones(incident),
         available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
         events=events,
         now=datetime.now(UTC),
+    )
+
+
+def _span(delta) -> str:
+    """'2h 05m', '1d 3h'."""
+    minutes = max(0, int(delta.total_seconds() // 60))
+    days, minutes = divmod(minutes, 1440)
+    hours, minutes = divmod(minutes, 60)
+    return f"{days}d {hours}h" if days else f"{hours}h {minutes:02d}m"
+
+
+def _deadline_versions(events: list[AuditEvent]) -> list[dict[str, Any]]:
+    """Recorded deadline versions, newest first, with times parsed for display."""
+    versions = []
+    for event in reversed(events):
+        items = [
+            (framework, d["label"], datetime.fromisoformat(d["due_at"]), d["provisional"])
+            for framework, clock in event.payload.get("clocks", {}).items()
+            for d in clock["deadlines"]
+        ]
+        versions.append(
+            {
+                "version": event.payload.get("version"),
+                "trigger": event.payload.get("trigger"),
+                "at": event.created_at,
+                "actor": event.actor_label,
+                "items": sorted(items, key=lambda item: item[2]),
+            }
+        )
+    return versions
+
+
+@router.post("/incidents/{incident_id}/profile")
+async def incident_profile_submit(
+    incident_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CORRECT_PROFILE)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    form = await request.form()
+    changes = {
+        "entity_type": str(form.get("entity_type") or ""),
+        "member_state": str(form.get("member_state") or "").strip(),
+        "regimes": form.getlist("regimes"),
+        "nis2_identified_entity": form.get("nis2_identified_entity") == "true",
+        "nis2_override_reason": str(form.get("nis2_override_reason") or "").strip(),
+    }
+    try:
+        profile = profile_service.correct(
+            db, incident, actor=user, changes=changes, reason=str(form.get("reason") or "")
+        )
+    except profile_service.ProfileCorrectionError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident.id}", msg=f"Regulatory profile corrected to version {profile['version']}"
     )
 
 

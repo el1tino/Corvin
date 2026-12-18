@@ -35,7 +35,7 @@ DORA_FACTS = {
 
 def _setup(db):
     user = User(email="c@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE)
-    config = CustomerConfig(id=SINGLETON_ID, entity_name="Acme")
+    config = db.get(CustomerConfig, SINGLETON_ID) or CustomerConfig(id=SINGLETON_ID, entity_name="Acme")
     db.add_all([user, config])
     db.commit()
     incident = incident_service.create_incident(

@@ -61,7 +61,18 @@ class Incident(Base, UUIDPk, Timestamped):
     # NIS2 and GDPR disagree on which one starts their clocks.
     detected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     awareness_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # The first time any classification was confirmed. DORA's clock does not
+    # run from this: it runs from the first confirmation that found DORA
+    # major (clock_service.dora_classified_as_major_at).
     classification_confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    # The regulatory profile frozen at the first confirmation (brief item
+    # C2): entity type, member state, regimes, NIS2 identification and
+    # override, plus "version", "source", "set_at", "set_by" and "reason".
+    # Settings edits apply to incidents not yet confirmed; changing a frozen
+    # profile is a correction by compliance with a reason, which bumps the
+    # version. NULL until the first confirmation.
+    regulatory_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     created_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)

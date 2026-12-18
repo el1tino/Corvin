@@ -25,7 +25,12 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
         entry: dict[str, Any] = {
             "deadlines": [
                 {**serialize_deadline(d), "met": (framework, d.label) in met} for d in clock.deadlines
-            ]
+            ],
+            "anchor_event": clock.anchor_event,
+            "anchor_at": clock.anchor_at.isoformat() if clock.anchor_at else None,
+            "rule_version": clock.rule_version,
+            "profile_version": clock.profile_version,
+            "method": clock.method,
         }
         if isinstance(clock, DoraClock):
             entry["capped_by_24h_rule"] = clock.capped_by_24h_rule
@@ -52,6 +57,7 @@ def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
         "is_confirmed": run.is_confirmed,
         "confirmed_by": run.confirmed_by.display_label() if run.confirmed_by else None,
         "confirmed_at": run.confirmed_at.isoformat() if run.confirmed_at else None,
+        "profile": run.profile,
     }
 
 
@@ -84,6 +90,8 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
     def iso(dt):
         return dt.isoformat() if dt else None
 
+    major_at = clock_service.dora_classified_as_major_at(incident)
+
     return {
         "id": incident.id,
         "title": incident.title,
@@ -96,6 +104,13 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "detected_at": iso(incident.detected_at),
         "awareness_at": iso(incident.awareness_at),
         "classification_confirmed_at": iso(incident.classification_confirmed_at),
+        "dora_classified_as_major_at": iso(major_at),
+        "minutes_from_awareness_to_major": (
+            int((major_at - incident.awareness_at).total_seconds() // 60)
+            if major_at and incident.awareness_at
+            else None
+        ),
+        "regulatory_profile": incident.regulatory_profile,
         "confirmed_by": incident.confirmed_by.display_label() if incident.confirmed_by else None,
         "created_at": incident.created_at.isoformat(),
         "closed_at": iso(incident.closed_at),

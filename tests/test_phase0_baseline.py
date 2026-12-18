@@ -130,10 +130,6 @@ def test_c1_initial_notification_from_classification_as_major(
     assert _initial_due(incident, run) == hour(due_hour)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C1 (A): the 4-hour clock runs from the first confirmation, even a 'not reportable' one",
-)
 def test_c1_not_reportable_first_then_major_runs_from_the_major_call(db_session, monkeypatch):
     user, incident = _world(db_session, NOT_MAJOR)
     first = _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(3))
@@ -153,7 +149,6 @@ def test_c1_not_reportable_first_then_major_runs_from_the_major_call(db_session,
 SAT = datetime(2026, 2, 7, 7, 0, tzinfo=UTC)  # aware Saturday 08:00 Helsinki/Amsterdam winter time
 
 
-@pytest.mark.xfail(strict=True, reason="C2 (J): the weekend rule reads today's settings, not the snapshot")
 @pytest.mark.parametrize(
     "edit",
     [{"entity_type": "credit_institution"}, {"member_state": ""}, {"nis2_identified_entity": True}],
@@ -175,7 +170,6 @@ def test_c2_settings_edit_leaves_past_deadlines_alone(db_session, monkeypatch, e
     assert _initial_due(incident, run) == before
 
 
-@pytest.mark.xfail(strict=True, reason="C2 (J): the GDPR high-risk flag is read from today's facts")
 def test_c2_gdpr_high_risk_flag_comes_from_the_confirmed_snapshot(db_session, monkeypatch):
     user, incident = _world(db_session, MAJOR)  # breach_likely_high_risk_to_individuals: True
     run = _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))

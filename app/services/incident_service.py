@@ -20,7 +20,7 @@ from ..audit.service import append_event
 from ..models import ClassificationRun, CustomerConfig, Incident, IncidentSource, IncidentStatus, User
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
-from . import applicability_service, clock_service, permissions
+from . import clock_service, deadline_service, permissions, profile_service
 from .clock_service import OpenDeadline
 from .permissions import Action
 
@@ -238,6 +238,9 @@ def update_facts(
             actor_id=actor.id,
             actor_label=actor.display_label(),
         )
+        deadline_service.record(
+            db, incident, trigger="a change to the detection or awareness time", actor=actor
+        )
     db.commit()
     db.refresh(incident)
     return incident
@@ -247,7 +250,10 @@ def run_classification(db: Session, incident: Incident, actor: User) -> Classifi
     permissions.require(actor, Action.CLASSIFY)
     # Only the regimes that apply to this entity are evaluated; the others are
     # recorded as not applicable with the reason, and get no clocks or drafts.
-    applicability = applicability_service.for_config(db.get(CustomerConfig, SINGLETON_ID))
+    # Before the first confirmation that follows Settings; after it, the
+    # profile frozen on the incident (brief item C2).
+    profile = profile_service.governing(db, incident)
+    applicability = profile_service.applicability(profile)
     applicable = {fw: rs for fw, rs in _RULESETS.items() if applicability.applies(fw)}
     evaluations = evaluate_all(incident.facts, applicable)
 
@@ -283,6 +289,7 @@ def run_classification(db: Session, incident: Incident, actor: User) -> Classifi
         results=results,
         facts_snapshot=dict(incident.facts),
         applicability=applicability.to_dict(),
+        profile={**profile_service.fields(profile), "version": profile.get("version")},
     )
     db.add(run)
     incident.status = IncidentStatus.PENDING_CONFIRMATION
@@ -329,14 +336,19 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
 
     now = datetime.now(UTC)
     run.is_confirmed = True
-    run.confirmed_by_id = actor.id
-    run.confirmed_at = now
+    # Confirming the same run again keeps when and by whom it was first
+    # confirmed: DORA's clock runs from that moment (brief item C1).
+    if run.confirmed_at is None:
+        run.confirmed_by_id = actor.id
+        run.confirmed_at = now
     incident.status = IncidentStatus.CONFIRMED
     incident.confirmed_by_id = actor.id
-    # The first confirmation is the DORA "classified as major" moment that
-    # starts its 4-hour clock; a later re-confirmation must not reset it.
     if incident.classification_confirmed_at is None:
         incident.classification_confirmed_at = now
+    # Runs made before migration 0012 carry no profile: they followed the
+    # settings, so those are what gets frozen.
+    run_profile = run.profile or profile_service.from_config(db.get(CustomerConfig, SINGLETON_ID))
+    profile_service.freeze(incident, run_profile, actor, now)
     db.flush()
 
     append_event(
@@ -348,6 +360,7 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    deadline_service.record(db, incident, trigger="classification confirmed", actor=actor)
     db.commit()
     db.refresh(run)
     return run

@@ -30,8 +30,8 @@ Baseline runs (same code as `main` plus these tests):
 
 | ID | Status | What the code does | Test |
 |---|---|---|---|
-| C1 (A) | **Confirmed** | `confirm_classification` stores `classification_confirmed_at` at the first confirmation, whatever it said, and the DORA clock runs from it. "Not reportable" at h3 then major at h30 shows due at h7, so overdue. The arithmetic itself is right: h2→h6, h23→h24 (cap), h30→h34 (late classification) all pass. No anchor event, rule version or method is stored per deadline. The incident page labels that first time "Classified as reportable" even when it was not. There is no "time to classification as major" metric. | `test_c1_*` |
-| C2 (J) | **Confirmed** | The weekend rule reads today's settings (`clock_service` loads `CustomerConfig` live). Changing entity type, member state or the NIS2-identified flag moves a deadline from February. The GDPR high-risk flag is read from current facts, in clocks and in `draft_service._build_context`. Which regimes apply *is* frozen: each run stores its applicability snapshot. | `test_c2_*` |
+| C1 (A) | **Fixed (Phase 1)** | The DORA clock runs from the first confirmed run that called the incident major; re-confirming keeps a run's first confirmation time. Each clock stores its anchor event and time, rule version, profile version and method, and the page shows them, with the time from awareness to the major call. Each change to a computed deadline is kept as a numbered version (`tests/test_deadline_anchors.py`). Phase 0 finding: `confirm_classification` stores `classification_confirmed_at` at the first confirmation, whatever it said, and the DORA clock runs from it. "Not reportable" at h3 then major at h30 shows due at h7, so overdue. The arithmetic itself is right: h2→h6, h23→h24 (cap), h30→h34 (late classification) all pass. No anchor event, rule version or method is stored per deadline. The incident page labels that first time "Classified as reportable" even when it was not. There is no "time to classification as major" metric. | `test_c1_*` |
+| C2 (J) | **Fixed (Phase 1)** | The regulatory profile is frozen on the incident at the first confirmation (migration 0012 backfills confirmed incidents with today's settings, marked "backfilled"). Clocks, drafts and re-runs read the frozen profile; the GDPR high-risk flag comes from the confirmed run's facts. Compliance can correct the profile with a reason; the correction is versioned and re-computes the deadlines (`tests/test_deadline_anchors.py`). Phase 0 finding: The weekend rule reads today's settings (`clock_service` loads `CustomerConfig` live). Changing entity type, member state or the NIS2-identified flag moves a deadline from February. The GDPR high-risk flag is read from current facts, in clocks and in `draft_service._build_context`. Which regimes apply *is* frozen: each run stores its applicability snapshot. | `test_c2_*` |
 | C3 (B, G) | **Confirmed** | After confirmation, a fact edit leaves the status "confirmed" and reminders treat the case as settled. A repeat alert with worse facts is only logged (it lists the differing fact names and a payload hash). Two things already exist to build on: the page banner "Facts have changed since this run", and the repeat log. A repeat with nothing new correctly changes nothing. | `test_c3_*` |
 | C4 (C) | **Fixed (Phase 1)** | `close_incident` refuses while confirmed deadlines are open; compliance can close with a listed exception and a justification, which puts the incident on the "Closed with exceptions" register and keeps its reminders (`tests/test_closure.py`). Closing an undecided incident is still allowed; revisit with C8. Phase 0 finding: `close_incident` has no checks, through both the API and the dashboard. Closed incidents also drop out of reminders. Those are the only two close paths: there is no bulk close and no job that closes. Closing with no open obligation works and must keep working. | `test_c4_*` |
 | C5 (E) | **Fixed (Phase 1)** | One policy in `app/services/permissions.py`, enforced by the services and declared by every route; `tests/test_permissions.py` walks every route for every role. CSRF tokens still wait on question 7. Phase 0 finding: Dashboard draft actions (generate, edit, accept or discard polish, correction, record as submitted, export) only check that someone is signed in. The API requires the compliance role for each. The other dashboard actions match the API. CSRF is **partly solved**: the session cookie is SameSite=Lax and `app/auth/origin.py` refuses cross-site posts by Origin or Referer. There are no tokens. | `test_c5_*` |
@@ -78,7 +78,7 @@ processor mode, structured DORA fields, the delay notice, and combined submissio
 
 | Row | Status |
 |---|---|
-| DORA initial | Arithmetic right; anchor wrong (C1) |
+| DORA initial | Fixed: runs from the first confirmed major call (C1) |
 | DORA intermediate, 72h from the initial actually sent | Already solved (projected and marked provisional until sent) |
 | DORA monthly update | Not addressed |
 | DORA final, 1 month from the latest intermediate | Already solved |
@@ -104,8 +104,9 @@ and no draft without a named confirmation.
 
 ## Existing tests a fix will have to change
 
-- `tests/test_weekend_rule.py::test_incident_clocks_use_the_settings` changes the settings *after*
-  confirmation and expects the deadline to follow them. That is what C2 says is wrong.
+- `tests/test_weekend_rule.py::test_incident_clocks_use_the_settings` changed the settings *after*
+  confirmation and expected the deadline to follow them. That is what C2 said was wrong; it is now
+  `test_incident_clocks_use_the_settings_in_force_at_confirmation`.
 - Many tests feed `awareness_at` through the webhook and expect it on the incident (`DEMO_WEBHOOK_PAYLOAD`).
   H2 makes awareness a human decision, so those fixtures will need a confirm step.
 

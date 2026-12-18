@@ -64,7 +64,9 @@ def _confirm(db, incident, user, classified_hours_ago=None):
     if classified_hours_ago is not None:
         # Backdate the sign-off, as if it happened earlier and nobody
         # notified the authority since.
-        incident.classification_confirmed_at = datetime.now(UTC) - timedelta(hours=classified_hours_ago)
+        backdated = datetime.now(UTC) - timedelta(hours=classified_hours_ago)
+        incident.classification_confirmed_at = backdated
+        run.confirmed_at = backdated  # the DORA clock runs from the major call (C1)
         db.commit()
     return run
 

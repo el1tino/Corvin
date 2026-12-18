@@ -24,7 +24,7 @@ from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders
 from ..drafting.llm_client import NonEuLlmBlocked, build_llm_client
 from ..models import ClassificationRun, CustomerConfig, Draft, DraftStage, DraftStatus, Incident, User
-from . import clock_service, permissions
+from . import clock_service, deadline_service, permissions
 from .clock_service import FRAMEWORK_STAGES, STAGE_DEADLINE_LABEL
 from .permissions import Action
 
@@ -92,7 +92,10 @@ def _build_context(
         "facts": incident.facts,
         "customer": {
             "entity_name": customer.entity_name,
-            "member_state": customer.member_state,
+            # From the profile the deadlines use (frozen at confirmation),
+            # so the report names the same member state as its clock.
+            "member_state": clock_service.clock_profile(incident, confirmed_run).get("member_state")
+            or customer.member_state,
             "dora_authority_name": customer.dora_authority_name,
             "dora_authority_contact": customer.dora_authority_contact,
             "nis2_csirt_or_authority_name": customer.nis2_csirt_or_authority_name,
@@ -104,12 +107,14 @@ def _build_context(
             "detected_at": utc_text(incident.detected_at),
             "awareness_at": utc_text(incident.awareness_at),
             "classification_confirmed_at": utc_text(incident.classification_confirmed_at),
+            "classified_as_major_at": utc_text(clock_service.dora_classified_as_major_at(incident)),
         },
         "classification": confirmed_run.results.get(framework, {}),
         "deadline_due_at": utc_text(deadline.due_at) if deadline else None,
         "deadline_basis": deadline.basis if deadline else None,
+        # From the facts the confirmed decision was made on (brief item C2).
         "data_subject_notification_required": bool(
-            incident.facts.get("breach_likely_high_risk_to_individuals")
+            confirmed_run.facts_snapshot.get("breach_likely_high_risk_to_individuals")
         ),
         "confirmed_by": confirmed_by,
     }
@@ -448,6 +453,9 @@ def mark_draft_submitted(
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
+    )
+    deadline_service.record(
+        db, incident, trigger=f"{draft.stage.value} v{draft.version} recorded as submitted", actor=actor
     )
     db.commit()
     db.refresh(draft)

@@ -33,6 +33,7 @@ CONTEXT = {
         "detected_at": None,
         "awareness_at": "2026-01-01T00:00:00+00:00",
         "classification_confirmed_at": None,
+        "classified_as_major_at": None,
     },
     "classification": {"explanations": ["[MET] something"]},
     "deadline_due_at": None,

@@ -392,3 +392,6 @@ select { background: white; }
 .mb-16 { margin-bottom: 16px; }
 .text-small { font-size: 0.85rem; }
 .text-smaller { font-size: 0.82rem; }
+.clock-source { margin: 0 0 8px; }
+.deadline-history li { margin-bottom: 8px; }
+.deadline-history ul { margin: 4px 0 0; }

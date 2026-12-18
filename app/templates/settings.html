@@ -17,6 +17,9 @@
     <legend>Which regimes apply</legend>
     <p class="muted">Classification evaluates only the regimes that apply to this entity. The others show as
       not applicable, with the reason, and get no deadlines or drafts.</p>
+    <p class="muted">Changes here apply to incidents whose classification is not yet confirmed. A confirmed incident
+      keeps the profile frozen at its first confirmation, so its deadlines don't move; a compliance user can correct
+      it, with a reason, from the incident page.</p>
     {% if applicability.warning %}
       <p class="flash flash-warn" role="note">{{ applicability.warning }}</p>
     {% endif %}

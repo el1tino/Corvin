@@ -31,6 +31,15 @@ class Deadline:
 class FrameworkClock:
     framework: str
     deadlines: list[Deadline] = field(default_factory=list)
+    # Where the clock comes from (brief item C1), filled in by the service
+    # that has the records: the recorded event it runs from and when, the
+    # classification ruleset version, the regulatory profile version, and
+    # the legal rule that sets the time limits.
+    anchor_event: str | None = None
+    anchor_at: datetime | None = None
+    rule_version: str | None = None
+    profile_version: int | None = None
+    method: str | None = None
 
 
 @dataclass

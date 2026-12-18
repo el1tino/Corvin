@@ -25,9 +25,12 @@
   <dl class="kv">
     <dt>Detected</dt><dd>{{ incident.detected_at|localtime(tz) }}</dd>
     <dt>Awareness</dt><dd>{{ incident.awareness_at|localtime(tz) }}</dd>
-    <dt>Classified as reportable</dt>
-    <dd>{{ incident.classification_confirmed_at|localtime(tz) }}
-      {% if incident.confirmed_by %} by {{ incident.confirmed_by.display_label() }}{% endif %}</dd>
+    <dt>First classification confirmed</dt>
+    <dd>{{ incident.classification_confirmed_at|localtime(tz) }}</dd>
+    {% if major_at %}
+    <dt>Classified as DORA major</dt>
+    <dd>{{ major_at|localtime(tz) }} <span class="muted">({{ awareness_to_major }} after awareness)</span></dd>
+    {% endif %}
     {% if incident.status.value == 'closed' %}
     <dt>Closed</dt>
     <dd>{{ incident.closed_at|localtime(tz) }}{% if incident.closed_by %} by {{ incident.closed_by.display_label() }}{% endif %}</dd>
@@ -82,8 +85,8 @@
     {% endif %}
   </section>
   {% endif %}
-  <p class="muted mb-0">Three distinct timestamps on purpose: DORA's clocks run from classification (capped
-    at 24h from awareness), NIS2's and GDPR's from awareness.</p>
+  <p class="muted mb-0">Three distinct timestamps on purpose: DORA's clocks run from the first confirmation that
+    found it major (capped at 24h from awareness), NIS2's and GDPR's from awareness.</p>
 </div>
 
 <div class="card">
@@ -176,6 +179,10 @@
     <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}
     {% if clock.classified_after_24h is defined and clock.classified_after_24h %}
     <span class="badge badge-needs_human_input">Classified after 24h: initial due 4h from classification</span>{% endif %}</h4>
+  <p class="muted text-smaller clock-source">Runs from {{ anchor_labels.get(clock.anchor_event, clock.anchor_event) }}
+    at {{ clock.anchor_at|localtime(tz) }} &middot; {{ clock.method }}
+    {% if clock.rule_version %}&middot; rules {{ clock.rule_version }}{% endif %}
+    {% if clock.profile_version %}&middot; profile v{{ clock.profile_version }}{% endif %}</p>
   <div class="table-wrap">
   <table>
     <thead><tr><th>Milestone</th><th>Due ({{ tz }})</th><th>Remaining</th><th>Basis</th></tr></thead>
@@ -203,6 +210,93 @@
   {% endfor %}
 </div>
 {% endif %}
+
+{% if deadline_versions %}
+<div class="card">
+  <h3>Deadline history</h3>
+  <p class="muted">Deadlines change only when something they run from is recorded: a confirmed classification, a
+    submission, a new awareness time or a profile correction. Each change is kept here and in the audit trail.</p>
+  <ol class="deadline-history" reversed>
+    {% for v in deadline_versions %}
+    <li>
+      <strong>Version {{ v.version }}</strong>{% if loop.first %} <span class="badge badge-confirmed">current</span>{% endif %}
+      <span class="muted">&middot; {{ v.at|localtime(tz) }} &middot; after {{ v.trigger }}{% if v.actor %} ({{ v.actor }}){% endif %}</span>
+      {% if v["items"] %}
+      <ul>
+        {% for fw, label, due, provisional in v["items"] %}
+        <li>{{ fw|upper }} {{ label|lower }}: {{ due|localtime(tz) }}{% if provisional %} <em class="muted">(provisional)</em>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">No statutory deadlines.</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Regulatory profile</h3>
+  {% if incident.regulatory_profile %}
+  <p>Version {{ profile.version }}: {{ profile_text }}.
+    <span class="muted">{% if profile.source == 'correction' %}Corrected by {{ profile.set_by }}: {{ profile.reason }}
+    {% elif profile.source == 'backfilled' %}{{ profile.reason }}
+    {% else %}Frozen when {{ profile.set_by }} first confirmed the classification.{% endif %}</span></p>
+  <p class="muted">Settings changes apply to incidents not yet confirmed. This incident keeps this profile, so its
+    deadlines don't move when Settings change.</p>
+  {% if profile_stale %}
+  <p class="flash flash-warn" role="note">The confirmed classification ran under an earlier profile version.
+    Re-run the classification and confirm it to apply version {{ profile.version }} to which regimes are evaluated.</p>
+  {% endif %}
+  {% if can('correct_profile') %}
+  <details>
+    <summary>Correct the profile</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/profile"
+          data-confirm="Correct the regulatory profile? Its deadlines are recalculated and the old version is kept.">
+      <div class="grid">
+        <div class="field">
+          <label for="profile-entity-type">Entity type</label>
+          <select id="profile-entity-type" name="entity_type">
+            <option value="">Not set</option>
+            {% for key, (label, financial) in entity_types.items() %}
+            <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="profile-member-state">Member state</label>
+          <input id="profile-member-state" name="member_state" value="{{ profile.member_state }}" maxlength="2"
+                 pattern="[A-Za-z]{2}" autocomplete="off">
+        </div>
+        <fieldset class="field">
+          <legend>Regimes</legend>
+          {% for key, label in regime_labels %}
+          <label class="checkbox-row"><input type="checkbox" name="regimes" value="{{ key }}"{{ ' checked' if key in profile.regimes }}> {{ label }}</label>
+          {% endfor %}
+        </fieldset>
+        <div class="field field-check">
+          <input type="checkbox" id="profile-nis2-identified" name="nis2_identified_entity" value="true"{{ ' checked' if profile.nis2_identified_entity }}>
+          <label for="profile-nis2-identified">Identified as an essential or important entity under NIS2 Article 3</label>
+        </div>
+        <div class="field">
+          <label for="profile-nis2-override">Why NIS2 is evaluated although DORA applies (optional)</label>
+          <input id="profile-nis2-override" name="nis2_override_reason" value="{{ profile.nis2_override_reason }}" maxlength="500">
+        </div>
+      </div>
+      <div class="field">
+        <label for="profile-reason">Reason for the correction</label>
+        <textarea id="profile-reason" name="reason" rows="3" required minlength="20"></textarea>
+      </div>
+      <button class="btn secondary" type="submit">Correct the profile</button>
+    </form>
+  </details>
+  {% endif %}
+  {% else %}
+  <p>{{ profile_text }}. <span class="muted">Follows Settings until the classification is first confirmed, then
+    frozen on this incident.</span></p>
+  {% endif %}
+</div>
 
 {% if available_stages %}
 <div class="card">

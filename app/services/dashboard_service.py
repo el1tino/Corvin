@@ -15,7 +15,7 @@ from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import ClassificationRun, Incident, IncidentStatus
-from . import clock_service, incident_service
+from . import clock_service, incident_service, profile_service
 from .clock_service import OpenDeadline
 
 DUE_SOON = timedelta(hours=24)
@@ -99,6 +99,8 @@ def next_action(incident: Incident, nearest: OpenDeadline | None, now: datetime)
         return NextAction("Run classification", "action")
     if latest.facts_snapshot != incident.facts:
         return NextAction("Facts changed: re-run classification", "action")
+    if profile_service.run_is_behind(incident, latest):
+        return NextAction("Profile corrected: re-run classification", "action")
     if not latest.is_confirmed:
         return NextAction("Confirm classification", "action")
 
