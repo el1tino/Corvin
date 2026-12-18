@@ -28,6 +28,9 @@ VIEWS = {
     "signoff": "Awaiting sign-off",
     "unclassified": "Not classified",
     "closed": "Closed",
+    # Closed by compliance while statutory deadlines were open (brief item
+    # C4). Those deadlines stay live, so this is a register to work through.
+    "exceptions": "Closed with exceptions",
 }
 DEFAULT_VIEW = "open"
 PAGE_SIZE = 50
@@ -73,6 +76,7 @@ class Summary:
     signoff: int
     unclassified: int
     closed: int
+    exceptions: int = 0
 
 
 def _framework_badges(run: ClassificationRun | None) -> dict[str, dict]:
@@ -84,6 +88,10 @@ def _framework_badges(run: ClassificationRun | None) -> dict[str, dict]:
 def next_action(incident: Incident, nearest: OpenDeadline | None, now: datetime) -> NextAction:
     """The one thing a person should do next for this incident."""
     if incident.status is IncidentStatus.CLOSED:
+        if incident.closure_exception and nearest is not None:
+            milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
+            tone = "urgent" if nearest.deadline.due_at < now else "action"
+            return NextAction(f"Closed with an exception; {milestone} still open", tone)
         return NextAction("Closed", "done")
 
     latest = incident_service.latest_classification_run(incident)
@@ -113,15 +121,17 @@ def build_row(incident: Incident, now: datetime) -> DashboardRow:
     latest = incident_service.latest_classification_run(incident)
     clocks = clock_service.compute_incident_clocks(incident, confirmed)
     nearest = clock_service.nearest_deadline(incident, clocks)
-    is_open = incident.status is not IncidentStatus.CLOSED
-    overdue = bool(is_open and nearest and nearest.deadline.due_at < now)
+    # A deadline is live while the incident is open, and after a closure
+    # with an exception, which leaves its deadlines standing.
+    live = incident.status is not IncidentStatus.CLOSED or incident.closure_exception is not None
+    overdue = bool(live and nearest and nearest.deadline.due_at < now)
     return DashboardRow(
         incident=incident,
         frameworks=_framework_badges(confirmed or latest),
         nearest=nearest,
         next_action=next_action(incident, nearest, now),
         is_overdue=overdue,
-        is_due_soon=bool(is_open and nearest and not overdue and nearest.deadline.due_at - now <= DUE_SOON),
+        is_due_soon=bool(live and nearest and not overdue and nearest.deadline.due_at - now <= DUE_SOON),
     )
 
 
@@ -137,10 +147,14 @@ def urgency_key(row: DashboardRow) -> tuple[int, float]:
     return (3, created)
 
 
-def summarize(rows: list[DashboardRow], *, closed: int | None = None) -> Summary:
-    """Counts for the tiles and tabs. `closed` overrides the closed count when
-    closed incidents were counted in SQL instead of loaded as rows."""
+def summarize(
+    rows: list[DashboardRow], *, closed: int | None = None, exceptions: int | None = None
+) -> Summary:
+    """Counts for the tiles and tabs. `closed` and `exceptions` override the
+    counts when closed incidents were counted in SQL instead of loaded as rows."""
     open_rows = [r for r in rows if r.is_open]
+    if exceptions is None:
+        exceptions = sum(not r.is_open and r.incident.closure_exception is not None for r in rows)
     return Summary(
         open=len(open_rows),
         overdue=sum(r.is_overdue for r in open_rows),
@@ -148,6 +162,7 @@ def summarize(rows: list[DashboardRow], *, closed: int | None = None) -> Summary
         signoff=sum(r.needs_signoff for r in open_rows),
         unclassified=sum(r.is_unclassified for r in open_rows),
         closed=len(rows) - len(open_rows) if closed is None else closed,
+        exceptions=exceptions,
     )
 
 
@@ -159,10 +174,11 @@ def filter_rows(rows: list[DashboardRow], view: str) -> list[DashboardRow]:
         "signoff": lambda r: r.needs_signoff,
         "unclassified": lambda r: r.is_unclassified,
         "closed": lambda r: not r.is_open,
+        "exceptions": lambda r: not r.is_open and r.incident.closure_exception is not None,
     }
     keep = predicates.get(view, predicates[DEFAULT_VIEW])
     selected = [r for r in rows if keep(r)]
-    if view == "closed":
+    if view in ("closed", "exceptions"):
         return sorted(selected, key=lambda r: r.incident.created_at, reverse=True)
     return sorted(selected, key=urgency_key)
 
@@ -253,14 +269,17 @@ def load_dashboard(db: Session, *, view: str, query: str, page: int, now: dateti
 
     open_incidents = db.execute(_with_rows(select(Incident).where(~closed, match))).scalars().all()
     open_rows = [build_row(incident, now) for incident in open_incidents]
+    with_exception = closed & Incident.closure_exception.is_not(None)
     closed_total = db.scalar(select(func.count()).select_from(Incident).where(closed, match)) or 0
-    summary = summarize(open_rows, closed=closed_total)
+    exceptions_total = db.scalar(select(func.count()).select_from(Incident).where(with_exception, match)) or 0
+    summary = summarize(open_rows, closed=closed_total, exceptions=exceptions_total)
 
-    if view == "closed":
-        total = closed_total
+    if view in ("closed", "exceptions"):
+        where = closed if view == "closed" else with_exception
+        total = closed_total if view == "closed" else exceptions_total
         number, pages, start = _page_bounds(page, total)
         newest_first = (
-            _with_rows(select(Incident).where(closed, match))
+            _with_rows(select(Incident).where(where, match))
             .order_by(Incident.created_at.desc(), Incident.id.desc())
             .offset(start)
             .limit(PAGE_SIZE)

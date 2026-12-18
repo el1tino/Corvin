@@ -127,8 +127,20 @@ def test_next_action_follows_the_workflow_to_the_end(world):
     assert row.next_action.label == "Draft DORA intermediate report"
     assert not row.is_overdue  # 72h from the submission just recorded
 
-    incident_service.close_incident(db, incident, actor=user)
-    assert _row(incident, db).next_action.tone == "done"
+    # The intermediate report is still due: closing is refused (C4), and a
+    # closure with an exception keeps the deadline in front of people.
+    with pytest.raises(incident_service.ClosureBlockedError):
+        incident_service.close_incident(db, incident, actor=user)
+    incident_service.close_incident(
+        db,
+        incident,
+        actor=user,
+        exception="reported_outside_corvin",
+        justification="Intermediate report filed through the authority portal.",
+    )
+    action = _row(incident, db).next_action
+    assert action.label == "Closed with an exception; DORA intermediate report still open"
+    assert action.tone == "action"
 
 
 def test_nothing_reportable_is_informational_not_an_action(world):

@@ -415,6 +415,8 @@ def incident_detail(
         confirmed_run=confirmed_run,
         facts_changed_since_run=bool(latest_run and latest_run.facts_snapshot != incident.facts),
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
+        open_obligations=incident_service.open_obligations(incident),
+        closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
         met=clock_service.met_milestones(incident),
         available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
         events=events,
@@ -473,15 +475,28 @@ def incident_confirm_submit(
 
 
 @router.post("/incidents/{incident_id}/close")
-def incident_close_submit(
+async def incident_close_submit(
     incident_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CLOSE_INCIDENT)),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
-    incident_service.close_incident(db, incident, actor=user)
+    form = await request.form()
+    try:
+        incident_service.close_incident(
+            db,
+            incident,
+            actor=user,
+            exception=str(form.get("exception") or "") or None,
+            justification=str(form.get("justification") or ""),
+        )
+    except (incident_service.ClosureBlockedError, incident_service.ClosureExceptionError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    if incident.closure_exception:
+        return _redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")
     return _redirect(f"/incidents/{incident.id}", msg="Incident closed")
 
 

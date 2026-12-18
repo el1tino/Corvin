@@ -251,7 +251,6 @@ def _status(client, incident_id) -> str:
     return client.get(f"/api/incidents/{incident_id}", headers=bearer(client, "compliance")).json()["status"]
 
 
-@pytest.mark.xfail(strict=True, reason="C4 (C): an incident with open deadlines can be closed")
 @pytest.mark.parametrize("path", ["api", "dashboard"])
 def test_c4_cannot_close_with_open_deadlines(app_client, path):
     incident_id = _confirmed_webhook_incident(app_client, MAJOR)  # DORA and GDPR deadlines open

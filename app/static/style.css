@@ -242,6 +242,7 @@ pre.draft { white-space: pre-wrap; background: #f8fafc; padding: 14px; border-ra
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; font-size: 0.9rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
+.closing { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 4px; }
 code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 0.85em; }
 
 .footer { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 24px; }

@@ -237,3 +237,67 @@ def test_format_1_audit_events_survive_the_v2_upgrade(app_env):
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
     command.downgrade(cfg, "base")
+
+
+def test_existing_closed_incidents_get_who_and_when_from_the_trail(app_env):
+    """Migration 0011 on existing data: an incident closed before it gets
+    closed_at and closed_by_id from its first `incident.closed` event, the
+    trail itself is untouched, and nothing is marked as an exception."""
+    from sqlalchemy import text
+
+    from app.database import get_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0010_audit_v2")
+
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO users (id, created_at, email, full_name, hashed_password, role)"
+                " VALUES ('u1', '2026-03-10 07:00:00+00:00', 'a@example.test', 'Ann', 'x', 'analyst')"
+            )
+        )
+        for incident_id, status in [("closed-one", "closed"), ("open-one", "confirmed")]:
+            conn.execute(
+                text(
+                    "INSERT INTO incidents (id, created_at, title, source, source_system, facts, status)"
+                    " VALUES (:id, '2026-03-10 08:00:00+00:00', 'x', 'manual', '', '{}', :status)"
+                ),
+                {"id": incident_id, "status": status},
+            )
+        for seq, created in [(1, "2026-03-11 09:30:00+00:00"), (2, "2026-03-12 10:00:00+00:00")]:
+            conn.execute(
+                text(
+                    "INSERT INTO audit_events (id, created_at, seq, incident_id, actor_id, actor_label,"
+                    " event_type, summary, payload, prev_hash, hash)"
+                    " VALUES (:id, :created, :seq, 'closed-one', 'u1', 'Ann', 'incident.closed', 'closed',"
+                    " '{}', :prev, :hash)"
+                ),
+                {
+                    "id": f"e{seq}",
+                    "created": created,
+                    "seq": seq,
+                    "prev": f"{seq - 1}" * 64,
+                    "hash": f"{seq}" * 64,
+                },
+            )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        rows = {
+            r.id: r
+            for r in conn.execute(
+                text(
+                    "SELECT id, closed_at, closed_by_id, closure_exception, closure_justification FROM incidents"
+                )
+            )
+        }
+        events = conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one()
+    closed = rows["closed-one"]
+    assert str(closed.closed_at).startswith("2026-03-11 09:30:00")
+    assert (closed.closed_by_id, closed.closure_exception, closed.closure_justification) == ("u1", None, None)
+    assert tuple(rows["open-one"])[1:] == (None, None, None, None)
+    assert events == 2
+    command.downgrade(cfg, "base")

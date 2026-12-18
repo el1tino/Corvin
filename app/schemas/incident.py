@@ -32,3 +32,12 @@ class DraftGenerateIn(BaseModel):
 
 class DraftUpdateIn(BaseModel):
     content: str
+
+
+class IncidentCloseIn(BaseModel):
+    """Optional body for closing. Needed only when statutory deadlines are
+    still open: then a compliance user gives one of the fixed reasons in
+    incident_service.CLOSURE_EXCEPTIONS and a written justification."""
+
+    exception: str | None = None
+    justification: str = ""

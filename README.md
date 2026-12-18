@@ -111,6 +111,13 @@ the tool drafts and exports, and a person submits.
     last active admin can't be demoted or deactivated, so an organisation can't
     lock itself out, and a production deployment gets its first admin from
     `scripts/create_admin.py`.
+11. **Closing never drops a live deadline.** An incident with open statutory
+    deadlines can't be closed (the API answers 409 with the list). A compliance
+    user can close it anyway with a reason from a fixed list and a written
+    justification; it then appears under "Closed with exceptions" and its
+    deadline reminders keep running. One permission policy
+    (`app/services/permissions.py`) covers the API, the dashboard and the
+    services, and a test walks every route for every role.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -404,12 +411,14 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_polish_guard.py`, `test_polish_review.py`, `test_draft_lock.py` | AI polish limited to prose (field lines, numbers, dates, names and negations kept); the diff and named acceptance before export; submitted drafts locked, corrections as new versions, and SHA-256 of every draft text and exported file in the audit trail |
 | `test_duplicate_alerts.py` | The same alert twice returning the existing incident, the repeat logged without overwriting facts, concurrent deliveries creating one incident, alerts without a reference still creating new ones |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
+| `test_closure.py` | Closing refused through the API, the dashboard and the service while deadlines are open; exceptions for compliance only, with a listed reason and a justification hashed into the trail; the "Closed with exceptions" register; reminders continuing after such a closure; no other code path that closes |
+| `test_permissions.py` | Every route declares one policy action or is on the public list, and answers every role as the policy says; services refuse on their own; analysts see drafts read-only |
 | `test_api.py`, `test_smoke_e2e.py`, `test_dashboard_ui.py` | Auth and role separation, validation, conflicts, rate limiting, downloads, and the full demo walkthrough through both the JSON API and the HTML forms |
 | `test_dashboard_service.py`, `test_dashboard_pages.py` | The next action through the whole workflow, urgency order, tile counts and views, a submitted milestone never reported as due again; the role-aware menu, keyboard skip link, and the settings page (admin only, audited, bad input rejected without losing what was typed); config API updates change only the fields sent |
 | `test_login_throttle.py` | Lockout after repeated failures on either sign-in form, even for the right password; the lock lifting on time; unknown emails and other letter case treated alike; per-IP spraying across accounts; bounded memory |
 | `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
 | `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
-| `test_reminders.py`, `test_signoff_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met or closed deadlines, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" before and after the 24-hour mark, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
+| `test_reminders.py`, `test_signoff_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met deadlines or normally closed incidents, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" before and after the 24-hour mark, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
 | `test_users.py` | Users pages and API for admins only; creating, editing, resetting and deactivating accounts; duplicates (any letter case) and weak passwords refused with the form kept but the password never echoed; the last active admin protected; a refused change saving nothing; every change audited without passwords and the chain still verifying; the `create_admin` command |
 | `test_sessions.py` | Logout through the API or the dashboard ends every token of that user, copied cookies included; a dead session can still log out; changing your password keeps you signed in and signs out everything else; role changes, resets and deactivation end the target's sessions, and reactivating doesn't revive old tokens |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |

@@ -30,6 +30,7 @@ class Action(enum.StrEnum):
     CLASSIFY = "classify"
     CONFIRM_CLASSIFICATION = "confirm_classification"
     CLOSE_INCIDENT = "close_incident"
+    CLOSE_WITH_EXCEPTION = "close_with_exception"
     GENERATE_DRAFT = "generate_draft"
     EDIT_DRAFT = "edit_draft"
     REVIEW_POLISH = "review_polish"
@@ -59,6 +60,9 @@ POLICY: dict[Action, Rule] = {
     Action.CLASSIFY: Rule(ANYONE, "run the classification engine"),
     Action.CONFIRM_CLASSIFICATION: Rule(ANYONE, "confirm a classification"),
     Action.CLOSE_INCIDENT: Rule(ANYONE, "close incidents"),
+    # Closing while statutory deadlines are open (brief item C4). The route
+    # declares CLOSE_INCIDENT; the service asks for this one as well.
+    Action.CLOSE_WITH_EXCEPTION: Rule(COMPLIANCE, "close an incident with open deadlines"),
     Action.GENERATE_DRAFT: Rule(COMPLIANCE, "generate notification drafts"),
     Action.EDIT_DRAFT: Rule(COMPLIANCE, "edit notification drafts"),
     Action.REVIEW_POLISH: Rule(COMPLIANCE, "accept or discard AI-polished text"),

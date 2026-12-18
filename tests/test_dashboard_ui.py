@@ -153,11 +153,24 @@ def test_full_walkthrough_through_the_html_forms(app_client):
     assert "Recorded%20as%20submitted" in resp.headers["location"]
     assert "Record as submitted" not in app_client.get(url).text
 
+    # Later DORA reports are still due, so a plain close is refused (C4) and
+    # only a compliance user's exception closes it.
     resp = app_client.post(f"{url}/close", follow_redirects=False)
-    assert "Incident%20closed" in resp.headers["location"]
-    # A closed incident leaves the default (open) view and lives under Closed.
+    assert "open%20statutory%20deadlines" in resp.headers["location"]
+    resp = app_client.post(
+        f"{url}/close",
+        data={
+            "exception": "reported_outside_corvin",
+            "justification": "Later reports go through the authority portal directly.",
+        },
+        follow_redirects=False,
+    )
+    assert "closed%20with%20an%20exception" in resp.headers["location"]
+    # A closed incident leaves the default (open) view and lives under Closed
+    # and, with its deadlines still live, on the exceptions register.
     assert "Ransomware on file server" not in app_client.get("/dashboard").text
     assert "Ransomware on file server" in app_client.get("/dashboard?view=closed").text
+    assert "Ransomware on file server" in app_client.get("/dashboard?view=exceptions").text
 
     resp = app_client.post("/logout", follow_redirects=False)
     assert resp.headers["location"] == "/login"

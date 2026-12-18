@@ -20,7 +20,8 @@ from ..audit.service import append_event
 from ..models import ClassificationRun, CustomerConfig, Incident, IncidentSource, IncidentStatus, User
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
-from . import applicability_service, permissions
+from . import applicability_service, clock_service, permissions
+from .clock_service import OpenDeadline
 from .permissions import Action
 
 _RULESETS = load_all_rulesets()
@@ -352,17 +353,125 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
     return run
 
 
-def close_incident(db: Session, incident: Incident, *, actor: User, reason: str = "") -> Incident:
+# Fixed reasons a compliance user may give for closing an incident while
+# statutory deadlines are still open (brief item C4). The deadlines stay
+# live: the incident goes on the "closed with exceptions" register and its
+# reminders keep running.
+CLOSURE_EXCEPTIONS: dict[str, str] = {
+    "reported_outside_corvin": "Reported to the authority outside Corvin",
+    "tracked_on_another_incident": "Reported under another incident",
+    "authority_confirmed_not_required": "The authority confirmed no report is needed",
+    "legal_advice_not_applicable": "Legal advice: the obligation does not apply",
+}
+MIN_JUSTIFICATION_LENGTH = 20
+
+
+def describe_deadline(open_deadline: OpenDeadline) -> str:
+    """'DORA initial notification, due 2026-03-10 12:15 UTC'."""
+    d = open_deadline.deadline
+    return f"{open_deadline.framework.upper()} {d.label.lower()}, due {d.due_at:%Y-%m-%d %H:%M} UTC"
+
+
+class ClosureBlockedError(Exception):
+    """Closing would drop statutory deadlines that are still open."""
+
+    def __init__(self, open_deadlines: list[OpenDeadline]):
+        self.open_deadlines = open_deadlines
+        listed = "; ".join(describe_deadline(o) for o in open_deadlines)
+        super().__init__(
+            f"This incident has open statutory deadlines: {listed}. Record the submissions first, "
+            "or ask a compliance user to close it with an exception."
+        )
+
+
+class ClosureExceptionError(ValueError):
+    """The exception reason or justification is missing or not allowed."""
+
+
+def open_obligations(incident: Incident) -> list[OpenDeadline]:
+    """Statutory deadlines of the confirmed classification not yet met,
+    soonest first. Closing the incident would drop these."""
+    clocks = clock_service.compute_incident_clocks(incident, latest_confirmed_run(incident))
+    return clock_service.outstanding_deadlines(incident, clocks)
+
+
+def _validated_exception(exception: str | None, justification: str) -> tuple[str, str]:
+    if exception not in CLOSURE_EXCEPTIONS:
+        raise ClosureExceptionError(
+            "Choose one of the listed reasons to close an incident with open deadlines"
+        )
+    justification = justification.strip()
+    if len(justification) < MIN_JUSTIFICATION_LENGTH:
+        raise ClosureExceptionError(
+            f"Write a justification of at least {MIN_JUSTIFICATION_LENGTH} characters"
+        )
+    return exception, justification
+
+
+def close_incident(
+    db: Session,
+    incident: Incident,
+    *,
+    actor: User,
+    reason: str = "",
+    exception: str | None = None,
+    justification: str = "",
+) -> Incident:
+    """Close the incident, unless that would drop an open statutory deadline.
+
+    With deadlines open, only a compliance user can close it, with one of
+    CLOSURE_EXCEPTIONS and a written justification; the deadlines stay
+    live. Without open deadlines an exception has nothing to cover and is
+    not recorded.
+    """
     permissions.require(actor, Action.CLOSE_INCIDENT)
     if incident.status is IncidentStatus.CLOSED:
         return incident
+
+    still_open = open_obligations(incident)
+    if still_open and not exception:
+        raise ClosureBlockedError(still_open)
+    if still_open:
+        permissions.require(actor, Action.CLOSE_WITH_EXCEPTION)
+        exception, justification = _validated_exception(exception, justification)
+    else:
+        exception, justification = None, ""
+
+    now = datetime.now(UTC)
     incident.status = IncidentStatus.CLOSED
+    incident.closed_at = now
+    incident.closed_by_id = actor.id
+    incident.closure_exception = exception
+    incident.closure_justification = justification or None
     db.flush()
+
+    payload: dict[str, Any] = {"reason": reason}
+    summary = f"{actor.display_label()} closed the incident"
+    if exception:
+        summary += f" with an exception ({CLOSURE_EXCEPTIONS[exception]})"
+    if reason:
+        summary += f": {reason}"
+    if exception:
+        summary += ". Deadlines still open: " + "; ".join(describe_deadline(o) for o in still_open)
+        # The justification itself is kept on the incident; the trail holds
+        # its hash, so the stored text can be checked against it.
+        payload |= {
+            "exception": exception,
+            "justification_sha256": hashlib.sha256(justification.encode("utf-8")).hexdigest(),
+            "open_deadlines": [
+                {
+                    "framework": o.framework,
+                    "milestone": o.deadline.label,
+                    "due_at": o.deadline.due_at.isoformat(),
+                }
+                for o in still_open
+            ],
+        }
     append_event(
         db,
         event_type="incident.closed",
-        summary=f"{actor.display_label()} closed the incident" + (f": {reason}" if reason else ""),
-        payload={"reason": reason},
+        summary=summary,
+        payload=payload,
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),

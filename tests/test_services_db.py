@@ -94,7 +94,15 @@ def test_confirmation_records_who_confirmed_on_the_incident(db_session):
 
 def test_close_incident_is_audited_and_idempotent(db_session):
     user, _, incident, _ = _setup(db_session)
-    incident_service.close_incident(db_session, incident, actor=user, reason="resolved")
+    # DORA deadlines are open, so it closes only with an exception (C4).
+    incident_service.close_incident(
+        db_session,
+        incident,
+        actor=user,
+        reason="resolved",
+        exception="tracked_on_another_incident",
+        justification="Reported under the parent incident for the same outage.",
+    )
     incident_service.close_incident(db_session, incident, actor=user)
     assert incident.status is IncidentStatus.CLOSED
 

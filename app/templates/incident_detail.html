@@ -15,7 +15,7 @@
         &middot; created {{ incident.created_at|localtime(tz) }}
       </p>
     </div>
-    {% if incident.status.value != 'closed' %}
+    {% if incident.status.value != 'closed' and not open_obligations %}
     <form method="post" action="/incidents/{{ incident.id }}/close"
           data-confirm="Close this incident? It stays in the audit trail and can no longer be edited here.">
       <button class="btn secondary mt-0" type="submit">Close incident</button>
@@ -28,7 +28,60 @@
     <dt>Classified as reportable</dt>
     <dd>{{ incident.classification_confirmed_at|localtime(tz) }}
       {% if incident.confirmed_by %} by {{ incident.confirmed_by.display_label() }}{% endif %}</dd>
+    {% if incident.status.value == 'closed' %}
+    <dt>Closed</dt>
+    <dd>{{ incident.closed_at|localtime(tz) }}{% if incident.closed_by %} by {{ incident.closed_by.display_label() }}{% endif %}</dd>
+    {% endif %}
+    {% if incident.closure_exception %}
+    <dt>Closure exception</dt>
+    <dd>{{ closure_exceptions.get(incident.closure_exception, incident.closure_exception) }}</dd>
+    <dt>Justification</dt>
+    <dd>{{ incident.closure_justification }}</dd>
+    {% endif %}
   </dl>
+  {% if incident.closure_exception and open_obligations %}
+  <p class="flash flash-warn" role="note">Closed with an exception while statutory deadlines were open. They still
+    apply and reminders keep running until each submission is recorded.</p>
+  {% endif %}
+  {% if incident.status.value != 'closed' and open_obligations %}
+  <section class="closing" aria-labelledby="closing-heading">
+    <h3 id="closing-heading">Closing this incident</h3>
+    <p>It can't be closed while these statutory deadlines are open. Record each submission first.</p>
+    <ul>
+      {% for o in open_obligations %}
+      <li>{{ o.framework|upper }} {{ o.deadline.label|lower }}, due {{ o.deadline.due_at|localtime(tz) }}
+        {% if o.deadline.due_at < now %}<strong>(overdue)</strong>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if can('close_with_exception') %}
+    <details>
+      <summary>Close with an exception</summary>
+      <form method="post" action="/incidents/{{ incident.id }}/close"
+            data-confirm="Close this incident with open deadlines? They stay live and reminders keep running.">
+        <div class="field">
+          <label for="closure-exception">Reason</label>
+          <select id="closure-exception" name="exception" required>
+            <option value="">Choose a reason</option>
+            {% for code, label in closure_exceptions.items() %}
+            <option value="{{ code }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="closure-justification">Justification</label>
+          <textarea id="closure-justification" name="justification" rows="4" required minlength="20"
+                    aria-describedby="closure-justification-help"></textarea>
+          <p class="field-msg" id="closure-justification-help">At least 20 characters. The incident goes on the
+            "Closed with exceptions" list and its deadline reminders keep running.</p>
+        </div>
+        <button class="btn secondary" type="submit">Close with an exception</button>
+      </form>
+    </details>
+    {% else %}
+    <p class="muted">A compliance or admin user can close it with a recorded exception.</p>
+    {% endif %}
+  </section>
+  {% endif %}
   <p class="muted mb-0">Three distinct timestamps on purpose: DORA's clocks run from classification (capped
     at 24h from awareness), NIS2's and GDPR's from awareness.</p>
 </div>

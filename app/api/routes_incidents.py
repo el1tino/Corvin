@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session, selectinload
 from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import Incident, IncidentSource, IncidentStatus, User
-from ..schemas.incident import ClassificationConfirmIn, IncidentCreateManual, IncidentFactsUpdate
+from ..schemas.incident import (
+    ClassificationConfirmIn,
+    IncidentCloseIn,
+    IncidentCreateManual,
+    IncidentFactsUpdate,
+)
 from ..services import incident_service
 from ..services.dashboard_service import search_clause
 from ..services.permissions import Action
@@ -126,9 +131,31 @@ def confirm_incident_classification(
 
 @router.post("/{incident_id}/close")
 def close_incident(
+    body: IncidentCloseIn | None = None,
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.CLOSE_INCIDENT)),
 ) -> dict:
-    incident_service.close_incident(db, incident, actor=user)
+    body = body or IncidentCloseIn()
+    try:
+        incident_service.close_incident(
+            db, incident, actor=user, exception=body.exception, justification=body.justification
+        )
+    except incident_service.ClosureBlockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": str(exc),
+                "open_deadlines": [
+                    {
+                        "framework": o.framework,
+                        "milestone": o.deadline.label,
+                        "due_at": o.deadline.due_at.isoformat(),
+                    }
+                    for o in exc.open_deadlines
+                ],
+            },
+        ) from exc
+    except incident_service.ClosureExceptionError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)

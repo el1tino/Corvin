@@ -66,8 +66,19 @@ class Incident(Base, UUIDPk, Timestamped):
     created_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
+    # Set when the incident is closed. An incident with open statutory
+    # deadlines can only be closed by compliance with an exception: one of
+    # the fixed reasons in incident_service.CLOSURE_EXCEPTIONS plus a written
+    # justification. Those incidents form the "closed with exceptions"
+    # register and keep their deadline reminders.
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    closed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    closure_exception: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    closure_justification: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
 
     classification_runs: Mapped[list[ClassificationRun]] = relationship(
         back_populates="incident", order_by="ClassificationRun.created_at", cascade="all, delete-orphan"

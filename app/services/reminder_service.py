@@ -28,7 +28,7 @@ import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..audit.service import append_event
@@ -112,7 +112,9 @@ def find_due_reminders(
     incidents = (
         db.execute(
             select(Incident)
-            .where(Incident.status != IncidentStatus.CLOSED)
+            # Closed with an exception: the deadlines were still open when it
+            # was closed, so they keep their reminders (brief item C4).
+            .where(or_(Incident.status != IncidentStatus.CLOSED, Incident.closure_exception.is_not(None)))
             .options(selectinload(Incident.classification_runs), selectinload(Incident.drafts))
         )
         .scalars()
@@ -131,7 +133,9 @@ def find_due_reminders(
 
     due: list[DueReminder] = []
     for incident in incidents:
-        if incident.awareness_at is None:
+        if incident.status is IncidentStatus.CLOSED:
+            candidates = _deadline_reminders(incident, now, lead)
+        elif incident.awareness_at is None:
             candidates = [
                 DueReminder(incident, NO_AWARENESS, INCIDENT, AWARENESS_MILESTONE, incident.created_at)
             ]
@@ -195,6 +199,11 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
     lines = [f"{what.capitalize()} for incident {name} is {status}"]
     if d.deadline.provisional:
         lines.append("This deadline is provisional: it is projected from an earlier one not yet submitted.")
+    if incident.closure_exception:
+        reason = incident_service.CLOSURE_EXCEPTIONS.get(
+            incident.closure_exception, incident.closure_exception
+        )
+        lines.append(f"The incident was closed with an exception ({reason}); its deadlines still apply.")
     lines.append(link)
     return subject, "\n".join(lines)
 
