@@ -15,6 +15,7 @@ from ..schemas.incident import (
     IncidentCreateManual,
     IncidentFactsUpdate,
     ProfileCorrectionIn,
+    ProposalRejectIn,
 )
 from ..services import incident_service, profile_service
 from ..services.dashboard_service import search_clause
@@ -123,10 +124,45 @@ def confirm_incident_classification(
 ) -> dict:
     try:
         incident_service.confirm_classification(db, incident, payload.classification_run_id, user)
-    except incident_service.StaleClassificationError as exc:
+    except (incident_service.StaleClassificationError, incident_service.ProposalPendingError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/proposal/accept")
+def accept_fact_proposal(
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
+) -> dict:
+    """Accept the facts a repeat alert proposed as a new version of the
+    incident's facts. The classification review stays open until a run is
+    confirmed."""
+    try:
+        incident_service.accept_fact_proposal(db, incident, user)
+    except incident_service.NoProposalError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/proposal/reject")
+def reject_fact_proposal(
+    body: ProposalRejectIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.CONFIRM_CLASSIFICATION)),
+) -> dict:
+    """Keep the incident's facts and drop the ones a repeat alert proposed,
+    with a reason. The rules are re-run on the facts as they are, ready to be
+    re-confirmed."""
+    try:
+        incident_service.reject_fact_proposal(db, incident, user, reason=body.reason)
+    except incident_service.NoProposalError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except incident_service.ProposalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)
 
 
@@ -157,6 +193,8 @@ def close_incident(
                 ],
             },
         ) from exc
+    except incident_service.ReviewOpenError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(exc)}) from exc
     except incident_service.ClosureExceptionError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)

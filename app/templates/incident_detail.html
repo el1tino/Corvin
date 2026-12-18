@@ -15,7 +15,7 @@
         &middot; created {{ incident.created_at|localtime(tz) }}
       </p>
     </div>
-    {% if incident.status.value != 'closed' and not open_obligations %}
+    {% if incident.status.value != 'closed' and not open_obligations and not incident.review_opened_at %}
     <form method="post" action="/incidents/{{ incident.id }}/close"
           data-confirm="Close this incident? It stays in the audit trail and can no longer be edited here.">
       <button class="btn secondary mt-0" type="submit">Close incident</button>
@@ -89,6 +89,73 @@
     found it major (capped at 24h from awareness), NIS2's and GDPR's from awareness.</p>
 </div>
 
+{% if incident.review_opened_at %}
+<section class="card review" aria-labelledby="review-heading">
+  <h3 id="review-heading">Classification under review</h3>
+  <p>New facts change the confirmed classification. Opened {{ incident.review_opened_at|localtime(tz) }};
+    review due <strong>{{ incident.review_due_at|localtime(tz) }}</strong>{% if incident.review_due_at < now %}
+    <strong class="overdue">(overdue)</strong>{% endif %}. Owner of the decision: {{ review_owner }}.</p>
+  <ul class="review-reasons">
+    {% for reason in incident.review_reasons or [] %}
+    <li>{{ reason }}</li>
+    {% endfor %}
+  </ul>
+  {% if review_comparison %}
+  <table class="review-compare">
+    <caption class="visually-hidden">Confirmed result and result on the new facts, per regime</caption>
+    <thead><tr><th scope="col">Regime</th><th scope="col">Confirmed</th><th scope="col">On the new facts</th></tr></thead>
+    <tbody>
+      {% for regime, before, after in review_comparison %}
+      <tr{% if before != after %} class="changed"{% endif %}>
+        <th scope="row">{{ regime }}</th>
+        <td><span class="badge badge-{{ before }}">{{ before.replace('_',' ') }}</span></td>
+        <td><span class="badge badge-{{ after }}">{{ after.replace('_',' ') }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p class="muted">The confirmed decision still governs the deadlines below until someone re-confirms or
+    replaces it by confirming a classification run.</p>
+
+  {% if incident.fact_proposal %}
+  <h4>Facts from a repeat alert</h4>
+  <p class="muted">Sent by {{ incident.fact_proposal.source }}. They are not the incident's facts until
+    someone accepts them.</p>
+  <table class="proposal">
+    <thead><tr><th scope="col">Fact</th><th scope="col">Now</th><th scope="col">The alert says</th></tr></thead>
+    <tbody>
+      {% for label, current, proposed in proposal_rows %}
+      <tr><th scope="row">{{ label }}</th><td>{{ current }}</td><td>{{ proposed }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="proposal-actions">
+    {% if can('edit_facts') %}
+    <form method="post" action="/incidents/{{ incident.id }}/proposal/accept">
+      <button class="btn" type="submit">Accept as a new version of the facts</button>
+    </form>
+    {% endif %}
+    {% if can('confirm_classification') %}
+    <details>
+      <summary>Reject these facts</summary>
+      <form method="post" action="/incidents/{{ incident.id }}/proposal/reject">
+        <div class="field">
+          <label for="reject-reason">Why are they wrong?</label>
+          <textarea id="reject-reason" name="reason" rows="3" required minlength="20"
+                    aria-describedby="reject-reason-help"></textarea>
+          <p class="field-msg" id="reject-reason-help">At least 20 characters. The facts stay as they are and
+            the classification is re-run on them, ready to re-confirm.</p>
+        </div>
+        <button class="btn secondary" type="submit">Reject and keep the current facts</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 <div class="card">
   <h3>Facts &amp; timestamps</h3>
   {% if incident.facts %}
@@ -132,6 +199,10 @@
     {% if facts_changed_since_run %}
       <p class="flash flash-error">Facts have changed since this run. Re-run classification before confirming.</p>
     {% endif %}
+    {% if run_on_proposal %}
+      <p class="flash flash-warn" role="note">This run uses the facts the repeat alert sent. Accept or reject them
+        above before confirming.</p>
+    {% endif %}
     {% if latest_run.applicability and latest_run.applicability.warning %}
       <p class="flash flash-warn" role="note">{{ latest_run.applicability.warning }}</p>
     {% endif %}
@@ -154,7 +225,7 @@
     {% if not latest_run.is_confirmed %}
     <form method="post" action="/incidents/{{ incident.id }}/confirm" class="mt-16">
       <input type="hidden" name="run_id" value="{{ latest_run.id }}">
-      <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run }}>
+      <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run or incident.fact_proposal }}>
         I confirm this classification (named sign-off)
       </button>
       <p class="muted">

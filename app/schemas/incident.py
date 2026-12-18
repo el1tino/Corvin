@@ -46,6 +46,12 @@ class ProfileCorrectionIn(BaseModel):
     reason: str
 
 
+class ProposalRejectIn(BaseModel):
+    """Reject the facts a repeat alert proposed; `reason` says why."""
+
+    reason: str
+
+
 class IncidentCloseIn(BaseModel):
     """Optional body for closing. Needed only when statutory deadlines are
     still open: then a compliance user gives one of the fixed reasons in

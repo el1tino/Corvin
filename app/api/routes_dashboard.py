@@ -39,6 +39,7 @@ from ..services import (
     incident_service,
     permissions,
     profile_service,
+    review_service,
 )
 from ..services.config_service import ConfigValidationError, update_customer_config
 from ..services.permissions import Action
@@ -409,6 +410,13 @@ def incident_detail(
     )
     major_at = clock_service.dora_classified_as_major_at(incident)
     profile = profile_service.governing(db, incident)
+    # The newest run may be on the facts a repeat alert proposed, not yet
+    # the incident's own (brief item C3).
+    run_on_proposal = bool(
+        latest_run
+        and incident.fact_proposal
+        and latest_run.facts_snapshot == {**incident.facts, **incident.fact_proposal["facts"]}
+    )
     return _render(
         request,
         "incident_detail.html",
@@ -417,7 +425,13 @@ def incident_detail(
         incident=incident,
         latest_run=latest_run,
         confirmed_run=confirmed_run,
-        facts_changed_since_run=bool(latest_run and latest_run.facts_snapshot != incident.facts),
+        facts_changed_since_run=bool(
+            latest_run and latest_run.facts_snapshot != incident.facts and not run_on_proposal
+        ),
+        run_on_proposal=run_on_proposal,
+        review_comparison=_review_comparison(confirmed_run, latest_run) if incident.review_opened_at else [],
+        proposal_rows=_proposal_rows(incident),
+        review_owner=review_service.owner(incident, confirmed_run),
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
         open_obligations=incident_service.open_obligations(incident),
         major_at=major_at,
@@ -437,6 +451,36 @@ def incident_detail(
         events=events,
         now=datetime.now(UTC),
     )
+
+
+def _proposal_rows(incident: Incident) -> list[tuple[str, str, str]]:
+    """(fact label, value now, value the repeat alert sent), in form order."""
+    if not incident.fact_proposal:
+        return []
+    proposed = incident.fact_proposal["facts"]
+    labels = {f.name: f.label for f in FACT_FIELDS}
+    order = [f.name for f in FACT_FIELDS] + sorted(k for k in proposed if k not in labels)
+    return [
+        (
+            labels.get(name, name.replace("_", " ")),
+            review_service.value_text(incident.facts.get(name)),
+            review_service.value_text(proposed[name]),
+        )
+        for name in order
+        if name in proposed
+    ]
+
+
+def _review_comparison(confirmed_run, latest_run) -> list[tuple[str, str, str]]:
+    """(regime, confirmed result, newest result) for each regime the
+    confirmed decision evaluated, while a review is open."""
+    if confirmed_run is None or latest_run is None:
+        return []
+    return [
+        (fw.upper(), before["result"], latest_run.results.get(fw, {}).get("result", before["result"]))
+        for fw, before in confirmed_run.results.items()
+        if before["result"] != "not_applicable"
+    ]
 
 
 def _span(delta) -> str:
@@ -516,6 +560,10 @@ async def incident_facts_submit(
         awareness_at=_parse_form_datetime(form.get("awareness_at")),
         actor=user,
     )
+    if incident.review_opened_at is not None:
+        return _redirect(
+            f"/incidents/{incident.id}", msg="Facts updated. They change the classification: review it below"
+        )
     return _redirect(f"/incidents/{incident.id}", msg="Facts updated. Re-run classification")
 
 
@@ -542,9 +590,45 @@ def incident_confirm_submit(
         return incident
     try:
         incident_service.confirm_classification(db, incident, run_id, user)
-    except incident_service.StaleClassificationError as exc:
+    except (incident_service.StaleClassificationError, incident_service.ProposalPendingError) as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc))
     return _redirect(f"/incidents/{incident.id}", msg=f"Classification confirmed by {user.display_label()}")
+
+
+@router.post("/incidents/{incident_id}/proposal/accept")
+def incident_proposal_accept(
+    incident_id: str, db: Session = Depends(get_db), user: User = Depends(page_permission(Action.EDIT_FACTS))
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        incident_service.accept_fact_proposal(db, incident, user)
+    except incident_service.NoProposalError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident.id}", msg="Facts from the repeat alert accepted. Review and confirm below"
+    )
+
+
+@router.post("/incidents/{incident_id}/proposal/reject")
+def incident_proposal_reject(
+    incident_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CONFIRM_CLASSIFICATION)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        incident_service.reject_fact_proposal(db, incident, user, reason=reason)
+    except (incident_service.NoProposalError, incident_service.ProposalReasonError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident.id}",
+        msg="Facts from the repeat alert rejected. Re-confirm the classification below",
+    )
 
 
 @router.post("/incidents/{incident_id}/close")
@@ -566,7 +650,11 @@ async def incident_close_submit(
             exception=str(form.get("exception") or "") or None,
             justification=str(form.get("justification") or ""),
         )
-    except (incident_service.ClosureBlockedError, incident_service.ClosureExceptionError) as exc:
+    except (
+        incident_service.ClosureBlockedError,
+        incident_service.ClosureExceptionError,
+        incident_service.ReviewOpenError,
+    ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc))
     if incident.closure_exception:
         return _redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")

@@ -94,6 +94,14 @@ def next_action(incident: Incident, nearest: OpenDeadline | None, now: datetime)
             return NextAction(f"Closed with an exception; {milestone} still open", tone)
         return NextAction("Closed", "done")
 
+    # A confirmed decision under review after a material change (brief
+    # item C3) comes first: its review has its own clock.
+    if incident.review_due_at is not None:
+        tone = "urgent" if incident.review_due_at < now else "action"
+        if incident.fact_proposal:
+            return NextAction("Review facts from a repeat alert", tone)
+        return NextAction("Facts changed the classification: re-confirm it", tone)
+
     latest = incident_service.latest_classification_run(incident)
     if latest is None:
         return NextAction("Run classification", "action")

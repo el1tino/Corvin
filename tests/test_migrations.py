@@ -357,3 +357,39 @@ def test_confirmed_incidents_get_a_backfilled_profile(app_env):
     }
     assert profiles["pending"] is None and run_profile is None
     command.downgrade(cfg, "base")
+
+
+def test_existing_incidents_start_with_no_review(app_env):
+    """Migration 0013 on existing data: the review and proposal columns
+    start empty, a confirmed incident stays confirmed, and the downgrade
+    removes them again."""
+    from sqlalchemy import inspect, text
+
+    from app.database import get_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0012_regulatory_profile")
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, created_at, title, source, source_system, facts, status,"
+                " classification_confirmed_at) VALUES ('old', '2026-03-10 08:00:00+00:00', 'x', 'manual', '',"
+                " '{}', 'confirmed', '2026-03-10 09:00:00+00:00')"
+            )
+        )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT status, review_opened_at, review_due_at, review_reasons, fact_proposal FROM incidents"
+            )
+        ).one()
+    assert tuple(row) == ("confirmed", None, None, None, None)
+
+    command.downgrade(cfg, "0012_regulatory_profile")
+    columns = {c["name"] for c in inspect(get_engine()).get_columns("incidents")}
+    assert not columns & {"review_opened_at", "review_due_at", "review_reasons", "fact_proposal"}
+    command.downgrade(cfg, "base")

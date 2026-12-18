@@ -186,7 +186,6 @@ def test_c2_gdpr_high_risk_flag_comes_from_the_confirmed_snapshot(db_session, mo
 # --- C3 (B, G): a confirmed decision must not go stale silently --------------
 
 
-@pytest.mark.xfail(strict=True, reason="C3 (B): worse facts after confirmation change nothing")
 def test_c3_material_fact_change_reopens_the_decision(db_session, monkeypatch):
     user, incident = _world(db_session, NOT_MAJOR)
     _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(3))
@@ -214,7 +213,6 @@ def _repeat(client, facts):
     return resp.json()
 
 
-@pytest.mark.xfail(strict=True, reason="C3 (G): a repeat alert with worse facts is only logged")
 def test_c3_repeat_alert_crossing_a_threshold_reopens_the_decision(app_client):
     _confirmed_webhook_incident(app_client, NOT_MAJOR)
     assert _repeat(app_client, MAJOR)["status"] != IncidentStatus.CONFIRMED.value

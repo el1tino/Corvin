@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     # Before sign-off: how long before the 24-hour mark after awareness to
     # say "classification not confirmed" (and again when the mark passes).
     reminder_signoff_lead_minutes: int = 240
+    # After a material change to the facts of a confirmed incident (brief
+    # item C3): how long the team has to re-confirm or replace the decision
+    # before the review is reported overdue.
+    review_window_minutes: int = 240
     reminder_interval_seconds: int = 300  # 0: no in-app loop (use the CLI from cron)
     reminder_include_title: bool = False
     reminder_webhook_url: str = ""  # Slack-compatible incoming webhook

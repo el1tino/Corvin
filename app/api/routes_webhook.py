@@ -29,7 +29,10 @@ def receive_incident(payload: WebhookIncidentIn, response: Response, db: Session
 
     A repeat of an alert already received (same `source_system` and
     `source_reference`) answers 200 with the existing incident and
-    `"repeat_delivery": true`; the repeat is logged and changes nothing.
+    `"repeat_delivery": true`; the repeat is logged and never overwrites the
+    facts. On a confirmed incident, facts that would change the
+    classification wait in `fact_proposal` for a person to accept or reject,
+    and a review opens.
     Without a `source_reference` every delivery is a new incident (201).
     """
     incident, created = incident_service.receive_webhook_incident(

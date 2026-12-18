@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,9 +21,10 @@ from ..audit.service import append_event
 from ..models import ClassificationRun, CustomerConfig, Incident, IncidentSource, IncidentStatus, User
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
-from . import clock_service, deadline_service, permissions, profile_service
+from . import clock_service, deadline_service, permissions, profile_service, review_service
 from .clock_service import OpenDeadline
 from .permissions import Action
+from .review_service import ProposalPendingError, ReviewOpenError
 
 _RULESETS = load_all_rulesets()
 
@@ -97,12 +99,32 @@ def _find_by_source_key(db: Session, key: str) -> Incident | None:
 _DELIVERY_ATTEMPTS = 5
 
 
+def _propose_from_repeat(
+    db: Session, incident: Incident, facts: dict
+) -> tuple[dict, _Evaluation | None, list[str]]:
+    """What a repeat alert would change on a confirmed incident: (the facts
+    it proposes, merged with any proposal already waiting; the rules run on
+    them; why that is a material change). Nothing is written."""
+    governing = latest_confirmed_run(incident)
+    if governing is None or incident.status is IncidentStatus.CLOSED:
+        return {}, None, []
+    waiting = (incident.fact_proposal or {}).get("facts", {})
+    proposed = {k: v for k, v in {**waiting, **facts}.items() if incident.facts.get(k) != v}
+    snapshot = {**incident.facts, **proposed}
+    evaluation = _evaluate(db, incident, snapshot)
+    return proposed, evaluation, review_service.material_changes(governing, evaluation.results, snapshot)
+
+
 def _record_repeat_delivery(
     db: Session, incident: Incident, *, facts: dict, raw_payload: dict | None
 ) -> bool:
-    """Log a repeat delivery on the incident it repeats. Nothing on the
-    incident changes; the log says which facts the repeat disagrees on (names
+    """Log a repeat delivery on the incident it repeats. The incident's facts
+    never change; the log says which facts the repeat disagrees on (names
     only) and a hash of what was sent, so a person can look.
+
+    On a confirmed incident, a repeat whose facts would materially change
+    the decision (brief item C3) leaves them as a proposal for a person to
+    accept or reject, re-runs the rules on them and opens a review.
 
     False if the write hit a constraint anyway (a safety net: concurrent
     audit appends queue rather than collide); the caller tries again."""
@@ -110,10 +132,13 @@ def _record_repeat_delivery(
     payload_hash = hashlib.sha256(
         json.dumps(raw_payload or {}, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
-    summary = (
-        f"Repeat delivery of {incident.source_system} alert {incident.source_reference}; "
-        "facts were not changed"
-    )
+    actor_label = f"webhook:{incident.source_system or 'unknown'}"
+    proposed, evaluation, reasons = _propose_from_repeat(db, incident, facts)
+    summary = f"Repeat delivery of {incident.source_system} alert {incident.source_reference}; "
+    if reasons:
+        summary += "its facts would change the classification and wait to be accepted or rejected"
+    else:
+        summary += "facts were not changed"
     if differing:
         summary += f" (the repeat differs on: {', '.join(differing)})"
     try:
@@ -126,10 +151,38 @@ def _record_repeat_delivery(
                 "source_reference": incident.source_reference,
                 "differing_facts": differing,
                 "payload_sha256": payload_hash,
+                "proposed": bool(reasons),
             },
             incident_id=incident.id,
-            actor_label=f"webhook:{incident.source_system or 'unknown'}",
+            actor_label=actor_label,
         )
+        if reasons:
+            now = datetime.now(UTC)
+            incident.fact_proposal = {
+                "facts": proposed,
+                "source": actor_label,
+                "received_at": now.isoformat(),
+            }
+            snapshot = {**incident.facts, **proposed}
+            _store_run(
+                db,
+                incident,
+                evaluation,
+                snapshot,
+                actor_id=None,
+                actor_label=actor_label,
+                summary="Classification re-run on the facts a repeat alert sent",
+            )
+            review_service.open_or_update(
+                db,
+                incident,
+                reasons=reasons,
+                governing=latest_confirmed_run(incident),
+                trigger="a repeat alert",
+                actor_id=None,
+                actor_label=actor_label,
+                now=now,
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -223,6 +276,13 @@ def update_facts(
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    # A repeat alert's proposed facts that the edit now matches are settled.
+    if incident.fact_proposal:
+        remaining = {k: v for k, v in incident.fact_proposal["facts"].items() if facts.get(k) != v}
+        incident.fact_proposal = {**incident.fact_proposal, "facts": remaining} if remaining else None
+    _recheck(
+        db, incident, trigger="an edit to the facts", actor_id=actor.id, actor_label=actor.display_label()
+    )
     if timestamp_changes:
         described = "; ".join(
             f"{name.replace('_at', '').replace('detected', 'detection')} time "
@@ -246,8 +306,17 @@ def update_facts(
     return incident
 
 
-def run_classification(db: Session, incident: Incident, actor: User) -> ClassificationRun:
-    permissions.require(actor, Action.CLASSIFY)
+@dataclass(frozen=True)
+class _Evaluation:
+    """The rules run on one set of facts, under the governing profile."""
+
+    results: dict
+    ruleset_versions: dict
+    applicability: dict
+    profile: dict
+
+
+def _evaluate(db: Session, incident: Incident, facts: dict) -> _Evaluation:
     # Only the regimes that apply to this entity are evaluated; the others are
     # recorded as not applicable with the reason, and get no clocks or drafts.
     # Before the first confirmation that follows Settings; after it, the
@@ -255,7 +324,7 @@ def run_classification(db: Session, incident: Incident, actor: User) -> Classifi
     profile = profile_service.governing(db, incident)
     applicability = profile_service.applicability(profile)
     applicable = {fw: rs for fw, rs in _RULESETS.items() if applicability.applies(fw)}
-    evaluations = evaluate_all(incident.facts, applicable)
+    evaluations = evaluate_all(facts, applicable)
 
     results = {}
     for fw in _RULESETS:
@@ -281,37 +350,186 @@ def run_classification(db: Session, incident: Incident, actor: User) -> Classifi
             "missing_fields": ev.missing_fields,
             "explanations": ev.explanations,
         }
-    ruleset_versions = {fw: rs.version for fw, rs in applicable.items()}
-
-    run = ClassificationRun(
-        incident_id=incident.id,
-        ruleset_versions=ruleset_versions,
+    return _Evaluation(
         results=results,
-        facts_snapshot=dict(incident.facts),
+        ruleset_versions={fw: rs.version for fw, rs in applicable.items()},
         applicability=applicability.to_dict(),
         profile={**profile_service.fields(profile), "version": profile.get("version")},
     )
-    db.add(run)
+
+
+def _store_run(
+    db: Session,
+    incident: Incident,
+    evaluation: _Evaluation,
+    facts: dict,
+    *,
+    actor_id: str | None,
+    actor_label: str,
+    summary: str,
+) -> ClassificationRun:
+    run = ClassificationRun(
+        ruleset_versions=evaluation.ruleset_versions,
+        results=evaluation.results,
+        facts_snapshot=dict(facts),
+        applicability=evaluation.applicability,
+        profile=evaluation.profile,
+    )
+    incident.classification_runs.append(run)
     incident.status = IncidentStatus.PENDING_CONFIRMATION
     db.flush()
 
-    summary_bits = [f"{fw}={r['result']}" for fw, r in results.items()]
+    summary_bits = [f"{fw}={r['result']}" for fw, r in evaluation.results.items()]
     append_event(
         db,
         event_type="classification.run",
-        summary=f"{actor.display_label()} ran classification: " + ", ".join(summary_bits),
+        summary=f"{summary}: " + ", ".join(summary_bits),
         payload={
-            "ruleset_versions": ruleset_versions,
-            "results": results,
-            "applicability": applicability.to_dict(),
+            "ruleset_versions": evaluation.ruleset_versions,
+            "results": evaluation.results,
+            "applicability": evaluation.applicability,
         },
         incident_id=incident.id,
+        actor_id=actor_id,
+        actor_label=actor_label,
+    )
+    return run
+
+
+def run_classification(db: Session, incident: Incident, actor: User) -> ClassificationRun:
+    permissions.require(actor, Action.CLASSIFY)
+    run = _store_run(
+        db,
+        incident,
+        _evaluate(db, incident, incident.facts),
+        incident.facts,
         actor_id=actor.id,
         actor_label=actor.display_label(),
+        summary=f"{actor.display_label()} ran classification",
     )
     db.commit()
     db.refresh(run)
     return run
+
+
+def _recheck(
+    db: Session, incident: Incident, *, trigger: str, actor_id: str | None, actor_label: str
+) -> list[str]:
+    """Brief item C3: after the facts change, compare them with the
+    confirmed decision. A material change re-runs the rules and opens (or
+    updates) a review. While a review is open the newest run is kept on the
+    current facts, so the person resolving it can confirm straight away."""
+    governing = latest_confirmed_run(incident)
+    if governing is None or incident.status is IncidentStatus.CLOSED:
+        return []
+    evaluation = _evaluate(db, incident, incident.facts)
+    reasons = review_service.material_changes(governing, evaluation.results, incident.facts)
+    if not reasons and incident.review_opened_at is None:
+        return []
+    latest = latest_classification_run(incident)
+    if latest is None or latest.facts_snapshot != incident.facts:
+        _store_run(
+            db,
+            incident,
+            evaluation,
+            incident.facts,
+            actor_id=actor_id,
+            actor_label=actor_label,
+            summary=f"Classification re-run after {trigger}",
+        )
+    if reasons:
+        review_service.open_or_update(
+            db,
+            incident,
+            reasons=reasons,
+            governing=governing,
+            trigger=trigger,
+            actor_id=actor_id,
+            actor_label=actor_label,
+            now=datetime.now(UTC),
+        )
+    return reasons
+
+
+class NoProposalError(Exception):
+    """There are no facts from a repeat alert waiting on this incident."""
+
+
+class ProposalReasonError(ValueError):
+    """Rejecting a repeat alert's facts needs a written reason."""
+
+
+MIN_REJECTION_REASON_LENGTH = 20
+
+
+def _proposal_described(proposal: dict) -> str:
+    return f"{proposal['source']} ({', '.join(sorted(proposal['facts']))})"
+
+
+def accept_fact_proposal(db: Session, incident: Incident, actor: User) -> Incident:
+    """Make the facts a repeat alert sent a new version of the incident's
+    facts. The review stays open until someone confirms a run."""
+    permissions.require(actor, Action.EDIT_FACTS)
+    proposal = incident.fact_proposal
+    if not proposal:
+        raise NoProposalError("No facts from a repeat alert are waiting on this incident")
+    before = dict(incident.facts)
+    after = {**before, **proposal["facts"]}
+    incident.facts = after
+    incident.fact_proposal = None
+    append_event(
+        db,
+        event_type="incident.fact_proposal_accepted",
+        summary=f"{actor.display_label()} accepted the facts from {_proposal_described(proposal)}",
+        payload={"before": before, "after": after, "proposal": proposal},
+        incident_id=incident.id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    _recheck(
+        db,
+        incident,
+        trigger="accepting facts from a repeat alert",
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    db.commit()
+    db.refresh(incident)
+    return incident
+
+
+def reject_fact_proposal(db: Session, incident: Incident, actor: User, *, reason: str) -> Incident:
+    """Keep the incident's facts and drop what a repeat alert sent. The
+    rules are re-run on the facts as they are, ready to be re-confirmed."""
+    permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
+    proposal = incident.fact_proposal
+    if not proposal:
+        raise NoProposalError("No facts from a repeat alert are waiting on this incident")
+    reason = (reason or "").strip()
+    if len(reason) < MIN_REJECTION_REASON_LENGTH:
+        raise ProposalReasonError(
+            f"Say why the alert's facts are wrong, in at least {MIN_REJECTION_REASON_LENGTH} characters"
+        )
+    incident.fact_proposal = None
+    append_event(
+        db,
+        event_type="incident.fact_proposal_rejected",
+        summary=f"{actor.display_label()} rejected the facts from {_proposal_described(proposal)}: {reason}",
+        payload={"proposal": proposal, "reason": reason},
+        incident_id=incident.id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    _recheck(
+        db,
+        incident,
+        trigger="rejecting facts from a repeat alert",
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    db.commit()
+    db.refresh(incident)
+    return incident
 
 
 class StaleClassificationError(Exception):
@@ -329,12 +547,17 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
     ).scalar_one_or_none()
     if run is None:
         raise ValueError("Classification run not found for this incident")
+    if incident.fact_proposal:
+        raise ProposalPendingError(
+            "Facts from a repeat alert are waiting: accept or reject them before confirming"
+        )
     if run.facts_snapshot != incident.facts:
         raise StaleClassificationError(
             "Incident facts have changed since this classification run; re-run classification first"
         )
 
     now = datetime.now(UTC)
+    previous = latest_confirmed_run(incident)
     run.is_confirmed = True
     # Confirming the same run again keeps when and by whom it was first
     # confirmed: DORA's clock runs from that moment (brief item C1).
@@ -360,6 +583,10 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    if incident.review_opened_at is not None:
+        review_service.close(
+            db, incident, run=run, previous=previous, actor_id=actor.id, actor_label=actor.display_label()
+        )
     deadline_service.record(db, incident, trigger="classification confirmed", actor=actor)
     db.commit()
     db.refresh(run)
@@ -440,6 +667,11 @@ def close_incident(
     permissions.require(actor, Action.CLOSE_INCIDENT)
     if incident.status is IncidentStatus.CLOSED:
         return incident
+    if incident.review_opened_at is not None:
+        raise ReviewOpenError(
+            "The classification is under review after a material change to the facts. "
+            "Re-confirm or replace it before closing the incident."
+        )
 
     still_open = open_obligations(incident)
     if still_open and not exception:

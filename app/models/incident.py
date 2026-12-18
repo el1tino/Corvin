@@ -74,6 +74,18 @@ class Incident(Base, UUIDPk, Timestamped):
     # version. NULL until the first confirmation.
     regulatory_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
+    # A review of the confirmed decision, open after a material change to
+    # the facts (brief item C3; app/services/review_service.py). The
+    # confirmed decision keeps governing the deadlines until a named person
+    # confirms a run again. review_reasons is a list of plain sentences.
+    review_opened_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    review_due_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    review_reasons: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Facts a repeat alert sent that would change the decision, waiting for
+    # a person to accept or reject them: {"facts": {...}, "source": ...,
+    # "received_at": ...}. Only the facts that differ are kept.
+    fact_proposal: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
     created_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 

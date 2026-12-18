@@ -128,6 +128,17 @@ the tool drafts and exports, and a person submits.
     correction is versioned in the trail. Every clock says what it runs from,
     under which rule and profile version, and each change to a computed
     deadline is kept as a numbered version with its trigger.
+13. **New facts reopen a confirmed decision when they matter.** After
+    confirmation, a change to the facts is compared with the confirmed
+    decision. If a regime's result changes, a criterion becomes met or stops
+    being met, or the EU Member States affected, malicious access or GDPR
+    high risk change, the rules run again on the new facts, the incident goes
+    back to awaiting sign-off with a review due in 4 hours, and an alert
+    naming the owner of the decision goes out. The confirmed decision keeps
+    governing the deadlines until someone confirms a run again; the trail
+    says whether they re-confirmed or replaced it. A repeat alert never
+    overwrites the facts: what it sent waits as a proposal to accept or to
+    reject with a reason. An incident under review can't be closed.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -336,8 +347,12 @@ A new incident answers `201` with `"repeat_delivery": false`. Sending an alert
 with the same `source_system` and `source_reference` again answers `200` with
 the existing incident and `"repeat_delivery": true`; the repeat is in the audit
 trail with a hash of its payload and the names of any facts that differed, and
-the incident's facts are not changed. An alert without `source_reference`
-always creates a new incident.
+the incident's facts are not changed. On a confirmed incident, a repeat whose
+facts would change the classification puts them in `fact_proposal` and opens a
+review (`review` in the response); accept them with
+`POST /api/incidents/{id}/proposal/accept` or reject them with
+`POST /api/incidents/{id}/proposal/reject` and a `reason`. An alert without
+`source_reference` always creates a new incident.
 
 Only `title` and `source_system` are required. Every `facts` field is optional;
 what the sender doesn't know comes back as *needs human input* rather than a
@@ -392,6 +407,7 @@ health check.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `REMINDER_EMAIL_TO`, `REMINDER_EMAIL_FROM` | Email reminders; on when `SMTP_HOST` and `REMINDER_EMAIL_TO` are set | unset (off) · `587` · STARTTLS on |
 | `REMINDER_LEAD_MINUTES`, `REMINDER_INTERVAL_SECONDS` | How early to remind; how often the app checks (`0`: no in-app loop, run `python -m scripts.send_reminders` from cron) | `120`, `300` |
 | `REMINDER_SIGNOFF_LEAD_MINUTES` | While a classification is not confirmed: how long before the 24-hour mark after awareness to send "classification not confirmed" (sent again when it passes) | `240` |
+| `REVIEW_WINDOW_MINUTES` | After a material change to a confirmed incident's facts: how long until the classification review is reported overdue | `240` |
 | `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
 | `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
 | `AUDIT_CHECKPOINT_FILE`, `AUDIT_CHECKPOINT_WEBHOOK_URL` | Where scheduled checkpoints go: a file appended one JSON line per checkpoint (the format `verify_audit_export.py --checkpoints` reads), and/or a URL each one is POSTed to as JSON (a secret if it carries a token). Either turns the schedule on and needs `AUDIT_SIGNING_KEY`; a file that cannot be opened stops startup | unset (no schedule) |
@@ -411,6 +427,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 
 | Tests | Cover |
 |---|---|
+| `test_review.py` | A material change after confirmation (a result or criterion changing, a further Member State, GDPR high risk) reopening the decision with a review clock while the confirmed decision keeps governing; changes that cross nothing leaving it; confirming a run closing the review as re-confirmed or replaced; repeat alerts proposing facts instead of overwriting them, accepted or rejected with a reason; the review alert naming the owner and the overdue alert, each once; closing refused while under review |
 | `test_rules_engine.py`, `test_rules_engine_conditions.py`, `test_fixtures.py` | Every operator and combinator, YAML loading and version precedence, and six realistic incidents: DORA-only, GDPR-only, NIS2-only, all three, none, needs-human-input |
 | `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |
 | `test_applicability.py` | Entity type and regimes: NIS2 not applicable for DORA financial entities, the audited override, GDPR unaffected, the warning and all three evaluated when nothing is set, validation, the migration |

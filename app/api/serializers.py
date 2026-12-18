@@ -53,6 +53,7 @@ def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
         "created_at": run.created_at.isoformat(),
         "ruleset_versions": run.ruleset_versions,
         "results": run.results,
+        "facts_snapshot": run.facts_snapshot,
         "applicability": run.applicability,
         "is_confirmed": run.is_confirmed,
         "confirmed_by": run.confirmed_by.display_label() if run.confirmed_by else None,
@@ -117,6 +118,16 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "closed_by": incident.closed_by.display_label() if incident.closed_by else None,
         "closure_exception": incident.closure_exception,
         "closure_justification": incident.closure_justification,
+        "review": (
+            {
+                "opened_at": iso(incident.review_opened_at),
+                "due_at": iso(incident.review_due_at),
+                "reasons": incident.review_reasons or [],
+            }
+            if incident.review_opened_at
+            else None
+        ),
+        "fact_proposal": incident.fact_proposal,
         "latest_classification": serialize_classification_run(latest_run) if latest_run else None,
         "confirmed_classification": serialize_classification_run(confirmed_run) if confirmed_run else None,
         "drafts": [serialize_draft(d) for d in incident.drafts],
