@@ -92,7 +92,7 @@
 {% if incident.review_opened_at %}
 <section class="card review" aria-labelledby="review-heading">
   <h3 id="review-heading">Classification under review</h3>
-  <p>New facts change the confirmed classification. Opened {{ incident.review_opened_at|localtime(tz) }};
+  <p>The confirmed classification needs review, for the reasons below. Opened {{ incident.review_opened_at|localtime(tz) }};
     review due <strong>{{ incident.review_due_at|localtime(tz) }}</strong>{% if incident.review_due_at < now %}
     <strong class="overdue">(overdue)</strong>{% endif %}. Owner of the decision: {{ review_owner }}.</p>
   <ul class="review-reasons">
@@ -225,6 +225,19 @@
     {% if not latest_run.is_confirmed %}
     <form method="post" action="/incidents/{{ incident.id }}/confirm" class="mt-16">
       <input type="hidden" name="run_id" value="{{ latest_run.id }}">
+      {% if confirm_contested %}
+      <p class="flash flash-warn" role="note">{{ confirm_contested.values()|join('; ') }}.
+        Confirming needs a reason, and a second person must check the decision.
+        It takes effect at once; until it is checked,
+        {{ confirm_contested.keys()|map('upper')|join(' and ') }} keeps its provisional deadlines.</p>
+      <div class="field">
+        <label for="confirm-reason">Why is it not reportable?</label>
+        <textarea id="confirm-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}"
+                  aria-describedby="confirm-reason-help"></textarea>
+        <p class="field-msg" id="confirm-reason-help">At least {{ min_reason_length }} characters. The second
+          person sees it, and it goes in the audit trail.</p>
+      </div>
+      {% endif %}
       <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run or incident.fact_proposal }}>
         I confirm this classification (named sign-off)
       </button>
@@ -242,15 +255,98 @@
   {% endif %}
 </div>
 
+{% if checks %}
+<section class="card checks" aria-labelledby="checks-heading">
+  <h3 id="checks-heading">Second-person checks</h3>
+  {% for item in checks %}
+  {% set c = item.check %}
+  {% set regimes = c.payload.get('frameworks', [])|map('upper')|join(' and ') %}
+  <article class="check check-{{ item.state }}">
+    <h4>{{ check_kind_labels.get(c.kind, c.kind) }}: {{ regimes }}
+      <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h4>
+    <p>{{ c.summary }}.</p>
+    <dl class="check-facts">
+      <dt>Decided by</dt>
+      <dd>{{ c.requested_by.display_label() }}, <span class="when">{{ c.requested_at|localtime(tz) }}</span></dd>
+      <dt>Reason</dt>
+      <dd>{{ c.reason }}</dd>
+      {% if c.emergency_at %}
+      <dt>Settled alone</dt>
+      <dd>{{ c.emergency_by.display_label() }}, <span class="when">{{ c.emergency_at|localtime(tz) }}</span>: {{ c.emergency_reason }}</dd>
+      {% endif %}
+      {% if c.decided_by %}
+      <dt>{{ 'Agreed' if c.status == 'approved' else 'Disagreed' }}</dt>
+      <dd>{{ c.decided_by.display_label() }}, <span class="when">{{ c.decided_at|localtime(tz) }}</span>{% if c.decision_note %}: {{ c.decision_note }}{% endif %}</dd>
+      {% endif %}
+    </dl>
+    {% if item.state == 'waiting' %}
+    <p class="flash flash-warn" role="note">Another person must check this. The decision already applies; until
+      it is checked, {{ regimes }} keeps its provisional deadlines and the incident can't be closed.</p>
+    {% elif item.state == 'alone' %}
+    <p class="flash flash-warn" role="note">Settled by one person on the emergency path. Another person must
+      review it afterwards.</p>
+    {% elif item.state == 'rejected' %}
+    <p class="muted">The classification is back under review. Run the classification engine again and confirm a
+      decision; if it is still not reportable, give a new reason for a new check.</p>
+    {% endif %}
+    {% if c.is_open %}
+    <div class="proposal-actions">
+      {% if not item.refusal %}
+      <form method="post" action="/incidents/{{ incident.id }}/approvals/{{ c.id }}/approve">
+        <div class="field">
+          <label for="check-note-{{ c.id }}">Note (optional)</label>
+          <input type="text" id="check-note-{{ c.id }}" name="note" maxlength="5000">
+        </div>
+        <button class="btn" type="submit">{{ 'Reviewed: I agree' if c.emergency_at else 'I agree with this decision' }}</button>
+      </form>
+      <details>
+        <summary>I disagree</summary>
+        <form method="post" action="/incidents/{{ incident.id }}/approvals/{{ c.id }}/reject">
+          <div class="field">
+            <label for="check-reject-{{ c.id }}">Why is it wrong?</label>
+            <textarea id="check-reject-{{ c.id }}" name="note" rows="3" required minlength="{{ min_reason_length }}"
+                      aria-describedby="check-reject-help-{{ c.id }}"></textarea>
+            <p class="field-msg" id="check-reject-help-{{ c.id }}">At least {{ min_reason_length }} characters.
+              The classification goes back under review.</p>
+          </div>
+          <button class="btn secondary" type="submit">Disagree and reopen the decision</button>
+        </form>
+      </details>
+      {% elif not item.may_settle_alone %}
+      <p class="muted mb-0">{{ item.refusal }}.</p>
+      {% endif %}
+      {% if item.may_settle_alone %}
+      <details>
+        <summary>Nobody else can check it now</summary>
+        <form method="post" action="/incidents/{{ incident.id }}/approvals/{{ c.id }}/emergency">
+          <div class="field">
+            <label for="check-alone-{{ c.id }}">Why can't anyone else check it now?</label>
+            <textarea id="check-alone-{{ c.id }}" name="reason" rows="3" required minlength="{{ min_reason_length }}"
+                      aria-describedby="check-alone-help-{{ c.id }}"></textarea>
+            <p class="field-msg" id="check-alone-help-{{ c.id }}">At least {{ min_reason_length }} characters.
+              The check stays flagged until someone else reviews it, but no longer blocks closing.</p>
+          </div>
+          <button class="btn secondary" type="submit">Settle it alone (emergency)</button>
+        </form>
+      </details>
+      {% endif %}
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
 {% if provisional %}
 <section class="card provisional-card" aria-labelledby="provisional-heading">
-  <h3 id="provisional-heading">Provisional deadlines <span class="badge badge-provisional">not confirmed</span></h3>
+  {% set result_label = 'Result' if incident.classification_confirmed_at else 'Unconfirmed result' %}
+  <h3 id="provisional-heading">Provisional deadlines <span class="badge badge-provisional">{{ 'not checked' if incident.classification_confirmed_at else 'not confirmed' }}</span></h3>
   <p>{{ provisional_note }}</p>
   {% if not incident.awareness_at %}<p class="flash flash-warn" role="note">{{ no_awareness_note }}</p>{% endif %}
   <div class="table-wrap">
   <table class="stack-table">
     <thead><tr><th scope="col">Milestone</th><th scope="col">Earliest due ({{ tz }})</th><th scope="col">Remaining</th>
-      <th scope="col">Unconfirmed result</th><th scope="col">Basis</th></tr></thead>
+      <th scope="col">{{ result_label }}</th><th scope="col">Basis</th></tr></thead>
     <tbody>
       {% for p in provisional %}
       {% set result = latest_run.results.get(p.framework, {}).get('result') if latest_run else None %}
@@ -259,7 +355,7 @@
         <td class="deadline" data-label="Earliest due ({{ tz }})">{{ p.deadline.due_at|localtime(tz) }}
           <span class="deadline-note">{{ p.deadline.due_at|localtime('UTC') }}</span></td>
         <td class="deadline{{ ' passed' if p.deadline.due_at < now }}" data-label="Remaining">{{ provisional_due(p.deadline.due_at, now) }}</td>
-        <td data-label="Unconfirmed result">{% if result %}<span class="badge badge-{{ result }}">{{ result.replace('_',' ') }}</span>{% else %}<span class="muted">not classified</span>{% endif %}</td>
+        <td data-label="{{ result_label }}">{% if result %}<span class="badge badge-{{ result }}">{{ result.replace('_',' ') }}</span>{% else %}<span class="muted">not classified</span>{% endif %}</td>
         <td class="muted text-smaller" data-label="Basis">Runs from {{ anchor_labels.get(p.anchor_event, p.anchor_event) }}
           at {{ p.anchor_at|localtime(tz) }}.<br>{{ p.deadline.basis[:1]|upper }}{{ p.deadline.basis[1:] }}</td>
       </tr>

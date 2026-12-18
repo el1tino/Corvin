@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..models import ClassificationRun, CustomerConfig, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
-from . import clock_service, incident_service, profile_service
+from . import approval_service, clock_service, incident_service, profile_service
 from .clock_service import OpenDeadline, ProvisionalDeadline
 
 DUE_SOON = timedelta(hours=24)
@@ -110,6 +110,8 @@ def next_action(
         tone = "urgent" if incident.review_due_at < now else "action"
         if incident.fact_proposal:
             return NextAction("Review facts from a repeat alert", tone)
+        if approval_service.disagreed(incident):
+            return NextAction("A second person disagreed: re-confirm it", tone)
         return NextAction("Facts changed the classification: re-confirm it", tone)
 
     # Before sign-off, urgent once the earliest provisional deadline passed.
@@ -123,6 +125,12 @@ def next_action(
         return NextAction("Profile corrected: re-run classification", "action")
     if not latest.is_confirmed:
         return NextAction("Confirm classification", signoff)
+    # A "not reportable" decision waiting for a second person (brief item
+    # C6), unless a statutory deadline falls before its provisional one.
+    if approval_service.blocking(incident) and (
+        nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
+    ):
+        return NextAction("Check a decision", signoff)
 
     if not any(r["result"] == "reportable" for r in latest.results.values()):
         return NextAction("Nothing to notify; close when resolved", "info")
@@ -289,7 +297,11 @@ def _page_bounds(page: int, total: int) -> tuple[int, int, int]:
 
 
 def _with_rows(stmt):
-    return stmt.options(selectinload(Incident.classification_runs), selectinload(Incident.drafts))
+    return stmt.options(
+        selectinload(Incident.classification_runs),
+        selectinload(Incident.drafts),
+        selectinload(Incident.approvals),
+    )
 
 
 def load_dashboard(db: Session, *, view: str, query: str, page: int, now: datetime) -> DashboardData:

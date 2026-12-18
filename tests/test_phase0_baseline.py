@@ -18,11 +18,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import (
+    CONFIRM_REASON,
     DEMO_WEBHOOK_PAYLOAD,
     DORA_V2_NOT_MET,
     PASSWORD,
     USERS,
     WEBHOOK_TOKEN,
+    approve_checks,
     bearer,
     classify_and_confirm,
     post_webhook,
@@ -46,7 +48,7 @@ from app.models import (
 )
 from app.models.customer_config import SINGLETON_ID
 from app.notifications import NotificationFailed
-from app.services import clock_service, draft_service, incident_service, reminder_service
+from app.services import approval_service, clock_service, draft_service, incident_service, reminder_service
 
 # Hour 0 is awareness, a Tuesday, so every time below lands on a working day.
 AWARE = datetime(2026, 2, 3, 8, 0, tzinfo=UTC)
@@ -106,7 +108,7 @@ def _clock_at(monkeypatch, when: datetime):
 def _classify_and_confirm_at(db, monkeypatch, incident, user, when) -> ClassificationRun:
     run = incident_service.run_classification(db, incident, user)
     with _clock_at(monkeypatch, when):
-        incident_service.confirm_classification(db, incident, run.id, user)
+        incident_service.confirm_classification(db, incident, run.id, user, reason=CONFIRM_REASON)
     return run
 
 
@@ -255,6 +257,7 @@ def test_c4_cannot_close_with_open_deadlines(app_client, path):
 def test_c4_closing_without_open_obligations_still_works(app_client):
     facts = {**NOT_MAJOR, "personal_data_involved": False, "severe_operational_disruption": False}
     incident_id = _confirmed_webhook_incident(app_client, facts)
+    approve_checks(app_client, incident_id)  # GDPR: breach without risk needs a second person (C6)
     assert _close(app_client, incident_id, "api").status_code == 200
     assert _status(app_client, incident_id) == IncidentStatus.CLOSED.value
 
@@ -305,18 +308,29 @@ def test_c5_dashboard_refuses_what_the_api_refuses_an_analyst(app_client, action
 
 
 # --- C6 (K): a second person for risky decisions ------------------------------
-# The exact behaviour (refuse, hold as pending, emergency path) waits on the
-# owner's answer about one-person deployments; this only pins the gap.
+# Owner's answer: the decision applies at once, so no clock waits for an
+# approval; a second person checks it, and one person on duty may settle it
+# alone with a reason (the emergency path). Full tests: test_second_person.py.
 
 
-@pytest.mark.xfail(strict=True, reason="C6 (K): one person alone settles a borderline 'not reportable'")
 def test_c6_borderline_not_reportable_needs_a_second_person(db_session, monkeypatch):
     borderline = {**NOT_MAJOR, "critical_services_affected": True}  # one DORA condition met
     user, incident = _world(db_session, borderline)
-    run = _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))
+    run = incident_service.run_classification(db_session, incident, user)
     assert run.results["dora"]["result"] == "not_reportable"
     assert "dora.critical_services" in run.results["dora"]["fired_rules"]
-    assert incident.status is not IncidentStatus.CONFIRMED
+    with pytest.raises(approval_service.ApprovalReasonError, match="second person"):
+        incident_service.confirm_classification(db_session, incident, run.id, user)
+
+    with _clock_at(monkeypatch, hour(1)):
+        incident_service.confirm_classification(
+            db_session, incident, run.id, user, reason="Only the test tenant was reached."
+        )
+    assert incident.status is IncidentStatus.CONFIRMED  # applies at once
+    (check,) = incident.approvals
+    assert check.is_open and check.payload["frameworks"] == ["dora"]
+    # Until someone else checks it, DORA keeps its provisional deadline.
+    assert [p.framework for p in clock_service.provisional_deadlines(incident, {})] == ["dora"]
 
 
 # --- C7: NIS2 anchor follows national law (Finland: detection) ---------------

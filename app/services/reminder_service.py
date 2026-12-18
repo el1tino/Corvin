@@ -26,6 +26,11 @@ facts (brief item C3), one alert goes out at once, naming the person who
 confirmed the decision, and another when the review's own clock passes.
 The decision's deadline reminders keep running meanwhile.
 
+When a decision waits for a second person's check (brief item C6), one
+alert goes out at once, naming who decided and the regimes; when one person
+settles a check alone on the emergency path, another alert says so. Neither
+carries the reason, which can describe the breach.
+
 Messages carry the framework, the milestone, the due time and a link. The
 incident title is left out unless REMINDER_INCLUDE_TITLE is set: chat and
 mail providers may be outside the EU, and a title can describe the breach.
@@ -44,7 +49,7 @@ from ..audit.service import append_event
 from ..clocks.utils import to_local
 from ..config import Settings, get_settings
 from ..database import get_session_factory
-from ..models import CustomerConfig, DeadlineReminder, Incident, IncidentStatus
+from ..models import Approval, ApprovalStatus, CustomerConfig, DeadlineReminder, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
 from ..notifications import NotificationFailed, Notifier, build_notifiers
 from . import clock_service, dashboard_service, incident_service, profile_service, review_service
@@ -74,6 +79,10 @@ AWARENESS_MILESTONE = "Awareness time"
 SIGNOFF_HALFWAY_LEAD = timedelta(hours=12)
 REVIEW = "review"
 REVIEW_MILESTONE = "Classification review"
+# A decision waiting for a second person (brief item C6); the milestone is the check's id.
+CHECK_REQUESTED = "check_requested"
+CHECK_SETTLED_ALONE = "check_settled_alone"
+CHECK = "check"
 
 
 @dataclass(frozen=True)
@@ -137,6 +146,20 @@ def _review_reminders(incident: Incident, now: datetime) -> list[DueReminder]:
     return due
 
 
+def _check_reminders(incident: Incident) -> list[DueReminder]:
+    """One alert per check when it is asked for, and one when it is settled
+    alone, each due at once."""
+    due = []
+    for check in incident.approvals:
+        if not check.is_open:
+            continue
+        if check.emergency_at is None:
+            due.append(DueReminder(incident, CHECK_REQUESTED, CHECK, check.id, check.requested_at))
+        else:
+            due.append(DueReminder(incident, CHECK_SETTLED_ALONE, CHECK, check.id, check.emergency_at))
+    return due
+
+
 def find_due_reminders(
     db: Session, now: datetime, lead: timedelta, signoff_lead: timedelta = timedelta(hours=4)
 ) -> list[DueReminder]:
@@ -146,8 +169,19 @@ def find_due_reminders(
             select(Incident)
             # Closed with an exception: the deadlines were still open when it
             # was closed, so they keep their reminders (brief item C4).
-            .where(or_(Incident.status != IncidentStatus.CLOSED, Incident.closure_exception.is_not(None)))
-            .options(selectinload(Incident.classification_runs), selectinload(Incident.drafts))
+            .where(
+                or_(
+                    Incident.status != IncidentStatus.CLOSED,
+                    Incident.closure_exception.is_not(None),
+                    # A check settled alone still waits for its review.
+                    Incident.approvals.any(Approval.status == ApprovalStatus.PENDING.value),
+                )
+            )
+            .options(
+                selectinload(Incident.classification_runs),
+                selectinload(Incident.drafts),
+                selectinload(Incident.approvals),
+            )
         )
         .scalars()
         .all()
@@ -166,7 +200,7 @@ def find_due_reminders(
     due: list[DueReminder] = []
     for incident in incidents:
         if incident.status is IncidentStatus.CLOSED:
-            candidates = _deadline_reminders(incident, now, lead)
+            candidates = _deadline_reminders(incident, now, lead) if incident.closure_exception else []
         elif incident.awareness_at is None:
             candidates = [
                 DueReminder(incident, NO_AWARENESS, INCIDENT, AWARENESS_MILESTONE, incident.created_at)
@@ -178,6 +212,7 @@ def find_due_reminders(
             candidates = _deadline_reminders(incident, now, lead)
         if incident.review_opened_at is not None and incident.status is not IncidentStatus.CLOSED:
             candidates = candidates + _review_reminders(incident, now)
+        candidates = candidates + _check_reminders(incident)
         due.extend(r for r in candidates if r.key not in sent)
     return sorted(due, key=lambda r: r.due_at)
 
@@ -222,10 +257,35 @@ def _compose_review(reminder: DueReminder, *, now: datetime, name: str, tz_name:
     else:
         subject = f"Corvin: classification of incident {name} needs review"
         first = (
-            f"New facts on incident {name} change its classification under {regimes}. "
+            f"The confirmed classification of incident {name} under {regimes} needs review. "
             f"Owner of the decision: {owner}. Review due by {local_due}."
         )
     return subject, "\n".join([first, governs])
+
+
+def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
+    check = next(a for a in reminder.incident.approvals if a.id == reminder.milestone)
+    # Who and which regimes, never the reason: like the title, it can
+    # describe the breach, and the provider may be outside the EU.
+    regimes = " and ".join(f.upper() for f in check.payload.get("frameworks", [])) or "a regime"
+    if reminder.kind == CHECK_SETTLED_ALONE:
+        who = check.emergency_by.full_name if check.emergency_by else "Someone"
+        subject = f"Corvin: incident {name}: a decision was settled by one person"
+        lines = [
+            f"{who} settled the check on the decision that {regimes} is not reportable on incident {name} "
+            "alone, on the emergency path.",
+            "Someone else must review it afterwards.",
+        ]
+    else:
+        who = check.requested_by.full_name if check.requested_by else "Someone"
+        subject = f"Corvin: a decision on incident {name} waits for a second person"
+        lines = [
+            f"{who} decided that {regimes} is not reportable on incident {name}, although part of a "
+            "criterion is met or the regime was reportable before. A second person must check it.",
+            f"Until then, {regimes} keeps its provisional deadlines. The person who decided and the "
+            "incident's creator cannot check it.",
+        ]
+    return subject, "\n".join(lines)
 
 
 def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name: str) -> tuple[str, str]:
@@ -244,6 +304,9 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
         return subject, f"{text}\n{link}"
     if reminder.kind in (REVIEW_OPENED, REVIEW_OVERDUE):
         subject, text = _compose_review(reminder, now=now, name=name, tz_name=tz_name)
+        return subject, f"{text}\n{link}"
+    if reminder.kind in (CHECK_REQUESTED, CHECK_SETTLED_ALONE):
+        subject, text = _compose_check(reminder, name=name)
         return subject, f"{text}\n{link}"
     if reminder.kind in (SIGNOFF_HALFWAY, SIGNOFF_DUE_SOON, SIGNOFF_PASSED):
         subject, text = _compose_signoff(reminder, now=now, name=name, local=local_due)

@@ -20,6 +20,7 @@ from conftest import (
     DORA_V2_NOT_MET,
     PASSWORD,
     USERS,
+    approve_checks,
     bearer,
     classify_and_confirm,
     post_webhook,
@@ -54,6 +55,7 @@ def _confirmed(client, facts=None) -> str:
     payload = {**DEMO_WEBHOOK_PAYLOAD, "facts": facts or DEMO_WEBHOOK_PAYLOAD["facts"]}
     incident_id = post_webhook(client, payload)["id"]
     classify_and_confirm(client, incident_id, bearer(client, "compliance"))
+    approve_checks(client, incident_id)  # a borderline decision's second-person check (C6)
     return incident_id
 
 
@@ -200,6 +202,7 @@ def test_reminders_keep_running_after_an_exception_closure(app_client, app_db):
         app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "other", "facts": NOTHING_REPORTABLE}
     )["id"]
     classify_and_confirm(app_client, resolved, bearer(app_client, "compliance"))
+    approve_checks(app_client, resolved)
     assert _close_api(app_client, resolved, "analyst").status_code == 200
 
     later = datetime.now(UTC) + timedelta(days=60)

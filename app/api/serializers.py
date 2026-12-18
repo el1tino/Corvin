@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy.orm import object_session
 
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
-from ..models import ClassificationRun, Draft, Incident
+from ..models import Approval, ClassificationRun, Draft, Incident
 from ..services import clock_service, draft_service, incident_service, profile_service
 
 
@@ -63,6 +63,8 @@ def serialize_provisional(incident: Incident, profile: dict) -> dict[str, Any] |
     latest = incident_service.latest_classification_run(incident)
     results = latest.results if latest else {}
     note = clock_service.PROVISIONAL_NOTE
+    if incident.classification_confirmed_at is not None:
+        note = clock_service.CHECK_PENDING_NOTE
     if incident.awareness_at is None:
         note = f"{note} {clock_service.NO_AWARENESS_NOTE}"
     return {
@@ -79,7 +81,38 @@ def serialize_provisional(incident: Incident, profile: dict) -> dict[str, Any] |
             }
             for p in provisional
         ],
-        "missing_facts": incident_service.missing_facts(latest),
+        # Before sign-off only: a confirmed decision has settled the open outcomes.
+        "missing_facts": {}
+        if incident.classification_confirmed_at
+        else incident_service.missing_facts(latest),
+    }
+
+
+def serialize_approval(check: Approval) -> dict[str, Any]:
+    """A second person's check on a decision (brief item C6)."""
+
+    def label(user):
+        return user.display_label() if user else None
+
+    def iso(dt):
+        return dt.isoformat() if dt else None
+
+    return {
+        "id": check.id,
+        "kind": check.kind,
+        "status": check.status,
+        "emergency": check.emergency_at is not None,
+        "frameworks": check.payload.get("frameworks", []),
+        "summary": check.summary,
+        "requested_by": label(check.requested_by),
+        "requested_at": iso(check.requested_at),
+        "reason": check.reason,
+        "emergency_by": label(check.emergency_by),
+        "emergency_at": iso(check.emergency_at),
+        "emergency_reason": check.emergency_reason,
+        "decided_by": label(check.decided_by),
+        "decided_at": iso(check.decided_at),
+        "decision_note": check.decision_note,
     }
 
 
@@ -164,6 +197,7 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
             else None
         ),
         "fact_proposal": incident.fact_proposal,
+        "approvals": [serialize_approval(a) for a in incident.approvals],
         "latest_classification": serialize_classification_run(latest_run) if latest_run else None,
         "confirmed_classification": serialize_classification_run(confirmed_run) if confirmed_run else None,
         "drafts": [serialize_draft(d) for d in incident.drafts],

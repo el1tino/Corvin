@@ -29,6 +29,7 @@ class Action(enum.StrEnum):
     EDIT_FACTS = "edit_facts"
     CLASSIFY = "classify"
     CONFIRM_CLASSIFICATION = "confirm_classification"
+    DECIDE_CHECK = "decide_check"
     CLOSE_INCIDENT = "close_incident"
     CLOSE_WITH_EXCEPTION = "close_with_exception"
     CORRECT_PROFILE = "correct_profile"
@@ -60,6 +61,11 @@ POLICY: dict[Action, Rule] = {
     Action.EDIT_FACTS: Rule(ANYONE, "edit incident facts and timestamps"),
     Action.CLASSIFY: Rule(ANYONE, "run the classification engine"),
     Action.CONFIRM_CLASSIFICATION: Rule(ANYONE, "confirm a classification"),
+    # Checking someone else's decision, or settling it alone (brief item
+    # C6). The route declares this; the service then asks for the
+    # permission the decision itself needs, and refuses the person who
+    # made it and the incident's creator.
+    Action.DECIDE_CHECK: Rule(ANYONE, "check a decision"),
     Action.CLOSE_INCIDENT: Rule(ANYONE, "close incidents"),
     # Closing while statutory deadlines are open (brief item C4). The route
     # declares CLOSE_INCIDENT; the service asks for this one as well.

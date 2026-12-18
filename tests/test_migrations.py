@@ -393,3 +393,36 @@ def test_existing_incidents_start_with_no_review(app_env):
     columns = {c["name"] for c in inspect(get_engine()).get_columns("incidents")}
     assert not columns & {"review_opened_at", "review_due_at", "review_reasons", "fact_proposal"}
     command.downgrade(cfg, "base")
+
+
+def test_existing_incidents_have_no_checks(app_env):
+    """Migration 0014 on existing data: decisions made before it stand as
+    they were made, with no second-person check, and the downgrade removes
+    the table again."""
+    from sqlalchemy import inspect, text
+
+    from app.database import get_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0013_decision_review")
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, created_at, title, source, source_system, facts, status,"
+                " classification_confirmed_at) VALUES ('old', '2026-03-10 08:00:00+00:00', 'x', 'manual', '',"
+                " '{}', 'confirmed', '2026-03-10 09:00:00+00:00')"
+            )
+        )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM approvals")).scalar() == 0
+        assert conn.execute(text("SELECT status FROM incidents")).scalar() == "confirmed"
+    indexes = {i["name"] for i in inspect(get_engine()).get_indexes("approvals")}
+    assert "ix_approvals_incident_id" in indexes
+
+    command.downgrade(cfg, "0013_decision_review")
+    assert not inspect(get_engine()).has_table("approvals")
+    command.downgrade(cfg, "base")

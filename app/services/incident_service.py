@@ -21,7 +21,8 @@ from ..audit.service import append_event
 from ..models import ClassificationRun, CustomerConfig, Incident, IncidentSource, IncidentStatus, User
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
-from . import clock_service, deadline_service, permissions, profile_service, review_service
+from . import approval_service, clock_service, deadline_service, permissions, profile_service, review_service
+from .approval_service import ApprovalPendingError
 from .clock_service import OpenDeadline
 from .permissions import Action
 from .review_service import ProposalPendingError, ReviewOpenError
@@ -538,7 +539,14 @@ class StaleClassificationError(Exception):
     so it must be re-run before it can be treated as authoritative."""
 
 
-def confirm_classification(db: Session, incident: Incident, run_id: str, actor: User) -> ClassificationRun:
+def confirm_classification(
+    db: Session, incident: Incident, run_id: str, actor: User, *, reason: str | None = None
+) -> ClassificationRun:
+    """Make `run` the incident's decision. A decision that settles a regime
+    as not reportable while one of its criteria is met, or drops a regime
+    the confirmed decision found reportable, needs a reason and opens a
+    second person's check (brief item C6). It takes effect at once all the
+    same, so no clock waits for the check."""
     permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
     run = db.execute(
         select(ClassificationRun).where(
@@ -558,6 +566,9 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
 
     now = datetime.now(UTC)
     previous = latest_confirmed_run(incident)
+    contested = approval_service.confirm_needs_check(incident, run)
+    if contested:
+        reason = approval_service.required_reason(contested, reason)
     run.is_confirmed = True
     # Confirming the same run again keeps when and by whom it was first
     # confirmed: DORA's clock runs from that moment (brief item C1).
@@ -587,6 +598,9 @@ def confirm_classification(db: Session, incident: Incident, run_id: str, actor: 
         review_service.close(
             db, incident, run=run, previous=previous, actor_id=actor.id, actor_label=actor.display_label()
         )
+    approval_service.lapse_replaced(db, incident, run, actor=actor, now=now)
+    if contested:
+        approval_service.request_check(db, incident, run, contested, actor=actor, reason=reason, now=now)
     deadline_service.record(db, incident, trigger="classification confirmed", actor=actor)
     db.commit()
     db.refresh(run)
@@ -671,6 +685,11 @@ def close_incident(
         raise ReviewOpenError(
             "The classification is under review after a material change to the facts. "
             "Re-confirm or replace it before closing the incident."
+        )
+    if approval_service.blocking(incident):
+        raise ApprovalPendingError(
+            "A decision on this incident waits for a second person's check. Ask someone else to check it, "
+            "or settle it alone on the emergency path with a reason."
         )
 
     still_open = open_obligations(incident)

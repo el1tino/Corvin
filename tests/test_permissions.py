@@ -98,7 +98,15 @@ def world(app_client):
         headers=bearer(app_client, "admin"),
     ).json()
     tokens = {role: bearer(app_client, role)["Authorization"].removeprefix("Bearer ") for role in USERS}
-    return {"incident_id": incident_id, "draft_id": draft["id"], "user_id": target["id"], "tokens": tokens}
+    # No check exists: an allowed role gets "not found", which is not a refusal.
+    approval_id = "00000000-0000-0000-0000-000000000000"
+    return {
+        "incident_id": incident_id,
+        "draft_id": draft["id"],
+        "user_id": target["id"],
+        "approval_id": approval_id,
+        "tokens": tokens,
+    }
 
 
 def _refused(resp, path: str, action: Action) -> bool:
@@ -115,7 +123,7 @@ def test_every_route_answers_each_role_as_the_policy_says(app_client, world):
         if (method, path) in PUBLIC:
             continue
         [action] = _declared_actions(route.dependant)
-        url = path.format(**{k: world[k] for k in ("incident_id", "draft_id", "user_id")})
+        url = path.format(**{k: world[k] for k in ("incident_id", "draft_id", "user_id", "approval_id")})
         for role, token in world["tokens"].items():
             if path.startswith(JSON_PREFIXES):
                 auth = {"Authorization": f"Bearer {token}"}

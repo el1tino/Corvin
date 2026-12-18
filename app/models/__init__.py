@@ -1,3 +1,4 @@
+from .approval import Approval, ApprovalStatus
 from .audit_event import AuditChainHead, AuditEvent
 from .classification import ClassificationRun
 from .customer_config import CustomerConfig
@@ -7,6 +8,8 @@ from .reminder import DeadlineReminder
 from .user import Role, User
 
 __all__ = [
+    "Approval",
+    "ApprovalStatus",
     "AuditChainHead",
     "AuditEvent",
     "ClassificationRun",

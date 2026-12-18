@@ -12,6 +12,7 @@ from .base import Timestamped, UUIDPk
 from .types import UTCDateTime
 
 if TYPE_CHECKING:
+    from .approval import Approval
     from .classification import ClassificationRun
     from .draft import Draft
     from .user import User
@@ -108,4 +109,8 @@ class Incident(Base, UUIDPk, Timestamped):
     )
     drafts: Mapped[list[Draft]] = relationship(
         back_populates="incident", order_by="Draft.created_at", cascade="all, delete-orphan"
+    )
+    # Second-person checks on its decisions (brief item C6), oldest first.
+    approvals: Mapped[list[Approval]] = relationship(
+        back_populates="incident", order_by="Approval.requested_at", cascade="all, delete-orphan"
     )

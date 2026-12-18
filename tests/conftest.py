@@ -189,14 +189,33 @@ def post_webhook(client: TestClient, payload: dict | None = None) -> dict:
     return resp.json()
 
 
-def classify_and_confirm(client: TestClient, incident_id: str, headers: dict) -> dict:
+# Given on every confirmation in tests: a decision that settles a regime as
+# not reportable while one of its criteria is met needs one (brief item C6).
+CONFIRM_REASON = "Assessed by the test suite: below the thresholds."
+
+
+def classify_and_confirm(
+    client: TestClient, incident_id: str, headers: dict, reason: str | None = CONFIRM_REASON
+) -> dict:
     run = client.post(f"/api/incidents/{incident_id}/classify", headers=headers).json()[
         "latest_classification"
     ]
     resp = client.post(
         f"/api/incidents/{incident_id}/classify/confirm",
-        json={"classification_run_id": run["id"]},
+        json={"classification_run_id": run["id"], "reason": reason},
         headers=headers,
     )
     assert resp.status_code == 200, resp.text
     return resp.json()
+
+
+def approve_checks(client: TestClient, incident_id: str, role: str = "admin") -> dict:
+    """Have a second person (`role`) agree with every decision on the
+    incident that waits for one; returns the incident."""
+    headers = bearer(client, role)
+    body = client.get(f"/api/incidents/{incident_id}", headers=headers).json()
+    for check in body["approvals"]:
+        if check["status"] == "pending":
+            resp = client.post(f"/api/approvals/{check['id']}/approve", json={}, headers=headers)
+            assert resp.status_code == 200, resp.text
+    return client.get(f"/api/incidents/{incident_id}", headers=headers).json()

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .facts import IncidentFacts
 
@@ -23,6 +23,22 @@ class IncidentFactsUpdate(BaseModel):
 
 class ClassificationConfirmIn(BaseModel):
     classification_run_id: str
+    # Needed when the decision settles a regime as not reportable while one
+    # of its criteria is met, or drops one found reportable (brief item C6).
+    reason: str | None = Field(default=None, max_length=5000)
+
+
+class ApprovalNoteIn(BaseModel):
+    """A second person's answer to a check: why they agree (optional) or
+    disagree (at least 20 characters)."""
+
+    note: str | None = Field(default=None, max_length=5000)
+
+
+class ApprovalEmergencyIn(BaseModel):
+    """Settle a check alone: why nobody else can check it now."""
+
+    reason: str | None = Field(default=None, max_length=5000)
 
 
 class DraftGenerateIn(BaseModel):

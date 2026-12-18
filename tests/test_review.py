@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import (
+    CONFIRM_REASON,
     DEMO_WEBHOOK_PAYLOAD,
     DORA_V2_NOT_MET,
     PASSWORD,
@@ -62,7 +63,7 @@ def _world(db, facts, role=Role.COMPLIANCE):
 def _confirmed(db, facts):
     user, incident = _world(db, facts)
     run = incident_service.run_classification(db, incident, user)
-    incident_service.confirm_classification(db, incident, run.id, user)
+    incident_service.confirm_classification(db, incident, run.id, user, reason=CONFIRM_REASON)
     return user, incident, run
 
 

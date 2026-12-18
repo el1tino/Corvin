@@ -14,6 +14,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .api.routes_approvals import router as approvals_router
 from .api.routes_audit import router as audit_router
 from .api.routes_audit import trail_router as audit_trail_router
 from .api.routes_audit_pages import router as audit_pages_router
@@ -187,6 +188,7 @@ app.include_router(auth_router)
 app.include_router(webhook_router)
 app.include_router(incidents_router)
 app.include_router(drafts_router)
+app.include_router(approvals_router)
 app.include_router(audit_router)
 app.include_router(audit_trail_router)
 app.include_router(config_router)

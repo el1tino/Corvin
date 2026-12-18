@@ -25,13 +25,14 @@ from ..clocks.utils import to_local
 from ..config import get_settings
 from ..database import get_db
 from ..drafting.llm_client import llm_configured, residency_status
-from ..models import CustomerConfig, Draft, Incident, IncidentSource, User
+from ..models import Approval, CustomerConfig, Draft, Incident, IncidentSource, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import ENTITY_TYPES, REGIMES, CustomerConfigIn
 from ..schemas.facts import FACT_FIELDS, IncidentFacts
 from ..services import (
     applicability_service,
+    approval_service,
     clock_service,
     dashboard_service,
     deadline_service,
@@ -433,11 +434,32 @@ def incident_detail(
         review_comparison=_review_comparison(confirmed_run, latest_run) if incident.review_opened_at else [],
         proposal_rows=_proposal_rows(incident),
         review_owner=review_service.owner(incident, confirmed_run),
+        confirm_contested=(
+            approval_service.confirm_needs_check(incident, latest_run)
+            if latest_run and not latest_run.is_confirmed
+            else {}
+        ),
+        checks=[
+            {
+                "check": check,
+                "state": approval_service.status_key(check),
+                "refusal": approval_service.why_not(user, check),
+                "may_settle_alone": approval_service.may_settle_alone(user, check),
+            }
+            for check in reversed(incident.approvals)
+        ],
+        check_status_text=approval_service.STATUS_TEXT,
+        check_kind_labels=approval_service.KIND_LABELS,
+        min_reason_length=approval_service.MIN_REASON_LENGTH,
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
         provisional=clock_service.provisional_deadlines(incident, profile),
-        provisional_note=clock_service.PROVISIONAL_NOTE,
+        provisional_note=(
+            clock_service.CHECK_PENDING_NOTE
+            if incident.classification_confirmed_at
+            else clock_service.PROVISIONAL_NOTE
+        ),
         no_awareness_note=clock_service.NO_AWARENESS_NOTE,
-        missing_facts=_labelled_missing_facts(latest_run),
+        missing_facts=({} if incident.classification_confirmed_at else _labelled_missing_facts(latest_run)),
         open_obligations=incident_service.open_obligations(incident),
         major_at=major_at,
         awareness_to_major=(
@@ -596,6 +618,7 @@ def incident_classify_submit(
 def incident_confirm_submit(
     incident_id: str,
     run_id: str = Form(...),
+    reason: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CONFIRM_CLASSIFICATION)),
 ):
@@ -603,10 +626,92 @@ def incident_confirm_submit(
     if isinstance(incident, RedirectResponse):
         return incident
     try:
-        incident_service.confirm_classification(db, incident, run_id, user)
-    except (incident_service.StaleClassificationError, incident_service.ProposalPendingError) as exc:
+        incident_service.confirm_classification(db, incident, run_id, user, reason=reason)
+    except (
+        incident_service.StaleClassificationError,
+        incident_service.ProposalPendingError,
+        approval_service.ApprovalReasonError,
+    ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    if approval_service.blocking(incident):
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg=f"Classification confirmed by {user.display_label()}. A second person must check it",
+        )
     return _redirect(f"/incidents/{incident.id}", msg=f"Classification confirmed by {user.display_label()}")
+
+
+def _check_or_redirect(db: Session, incident_id: str, approval_id: str) -> Approval | RedirectResponse:
+    check = db.get(Approval, approval_id)
+    if check is None or check.incident_id != incident_id:
+        return _redirect(f"/incidents/{incident_id}", err="Check not found")
+    return check
+
+
+def _decide_check(db: Session, incident_id: str, approval_id: str, step, done: str):
+    check = _check_or_redirect(db, incident_id, approval_id)
+    if isinstance(check, RedirectResponse):
+        return check
+    try:
+        step(check)
+    except (
+        approval_service.ApprovalNotAllowed,
+        approval_service.ApprovalReasonError,
+        approval_service.ApprovalClosedError,
+    ) as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc))
+    return _redirect(f"/incidents/{incident_id}", msg=done)
+
+
+@router.post("/incidents/{incident_id}/approvals/{approval_id}/approve")
+def incident_check_approve(
+    incident_id: str,
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(
+        db,
+        incident_id,
+        approval_id,
+        lambda check: approval_service.approve(db, check, actor=user, note=note),
+        "Decision checked",
+    )
+
+
+@router.post("/incidents/{incident_id}/approvals/{approval_id}/reject")
+def incident_check_reject(
+    incident_id: str,
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(
+        db,
+        incident_id,
+        approval_id,
+        lambda check: approval_service.reject(db, check, actor=user, note=note),
+        "You disagreed: the classification is back under review",
+    )
+
+
+@router.post("/incidents/{incident_id}/approvals/{approval_id}/emergency")
+def incident_check_settle_alone(
+    incident_id: str,
+    approval_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(
+        db,
+        incident_id,
+        approval_id,
+        lambda check: approval_service.settle_alone(db, check, actor=user, reason=reason),
+        "Settled alone on the emergency path. Someone else must review it afterwards",
+    )
 
 
 @router.post("/incidents/{incident_id}/proposal/accept")
@@ -668,6 +773,7 @@ async def incident_close_submit(
         incident_service.ClosureBlockedError,
         incident_service.ClosureExceptionError,
         incident_service.ReviewOpenError,
+        approval_service.ApprovalPendingError,
     ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc))
     if incident.closure_exception:

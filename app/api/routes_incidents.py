@@ -17,7 +17,7 @@ from ..schemas.incident import (
     ProfileCorrectionIn,
     ProposalRejectIn,
 )
-from ..services import incident_service, profile_service
+from ..services import approval_service, incident_service, profile_service
 from ..services.dashboard_service import search_clause
 from ..services.permissions import Action
 from .deps import get_incident_or_404
@@ -52,6 +52,7 @@ def list_incidents(
         .options(
             selectinload(Incident.classification_runs),
             selectinload(Incident.drafts),
+            selectinload(Incident.approvals),
             selectinload(Incident.confirmed_by),
         )
         .order_by(Incident.created_at.desc(), Incident.id.desc())
@@ -123,9 +124,13 @@ def confirm_incident_classification(
     user: User = Depends(api_permission(Action.CONFIRM_CLASSIFICATION)),
 ) -> dict:
     try:
-        incident_service.confirm_classification(db, incident, payload.classification_run_id, user)
+        incident_service.confirm_classification(
+            db, incident, payload.classification_run_id, user, reason=payload.reason
+        )
     except (incident_service.StaleClassificationError, incident_service.ProposalPendingError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except approval_service.ApprovalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return serialize_incident(incident)
@@ -193,7 +198,7 @@ def close_incident(
                 ],
             },
         ) from exc
-    except incident_service.ReviewOpenError as exc:
+    except (incident_service.ReviewOpenError, approval_service.ApprovalPendingError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(exc)}) from exc
     except incident_service.ClosureExceptionError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

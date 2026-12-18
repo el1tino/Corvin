@@ -13,7 +13,9 @@ since an updated intermediate report restarts it.
 
 Before anyone confirms a classification, provisional_deadlines() shows the
 earliest each first deadline can fall if the incident is reportable (brief
-item C8). They are labelled as provisional and never start a clock.
+item C8). They are labelled as provisional and never start a clock. A
+confirmed "not reportable" decision that waits for a second person's check
+(brief item C6) keeps them for the regimes in question.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from ..clocks import (
     compute_nis2_clock,
 )
 from ..models import ClassificationRun, Incident, IncidentStatus
-from . import applicability_service
+from . import applicability_service, approval_service
 from .working_day_service import weekend_rule
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
@@ -231,6 +233,11 @@ PROVISIONAL_NOTE = (
     "deadlines can fall if the incident is reportable: provisional, not a confirmed legal deadline. "
     "Confirming the classification replaces them with the real clocks."
 )
+CHECK_PENDING_NOTE = (
+    "The confirmed decision found these regimes not reportable, but a second person has not checked that "
+    "decision yet, or disagreed with it. Until it is settled, these are the earliest the deadlines can fall "
+    "if the regime is reportable after all: provisional, not a confirmed legal deadline."
+)
 # The deadlines the sign-off reminders escalate towards: the 24-hour ones.
 FIRST_REPORTS = {("dora", "Initial notification"), ("nis2", "Early warning")}
 
@@ -251,7 +258,9 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     """Provisional deadlines for an open incident with no confirmed
     classification, soonest first, for every regime the profile says
     applies. What an unconfirmed run found does not hide a regime: only a
-    confirmed decision can settle that one is not reportable.
+    confirmed decision can settle that one is not reportable. Once a
+    decision is confirmed, only the regimes it found not reportable whose
+    second-person check is not settled keep theirs (brief item C6).
 
     Only the deadlines that run from the incident itself are shown; the
     later ones run from a report being sent. DORA's initial notification
@@ -259,15 +268,22 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     limit for an incident classified in time is shown: 24 hours from
     awareness. Without an awareness time they run from detection.
     """
-    if incident.status is IncidentStatus.CLOSED or incident.classification_confirmed_at is not None:
+    if incident.status is IncidentStatus.CLOSED:
         return []
     anchor_at = incident.awareness_at or incident.detected_at
     if anchor_at is None:
         return []
     anchor_event = "awareness" if incident.awareness_at else "detection"
-    applies = applicability_service.assess(
-        profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
-    ).applies
+    if incident.classification_confirmed_at is not None:
+        contested = approval_service.contested_regimes(incident)
+        if not contested:
+            return []
+        profile = incident.regulatory_profile or profile
+        applies = contested.__contains__
+    else:
+        applies = applicability_service.assess(
+            profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
+        ).applies
 
     found: list[ProvisionalDeadline] = []
     if applies("dora"):
