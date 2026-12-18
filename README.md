@@ -171,6 +171,22 @@ the tool drafts and exports, and a person submits.
     closing) until someone who neither recorded it nor confirmed the
     classification checks that it reached the authority. If they disagree,
     it stops counting and a correction can be recorded.
+16. **A second person checks a change that would loosen a deadline.**
+    Correcting an incident's regulatory profile, or its detection or
+    awareness time once the classification is confirmed, in a way that
+    would make a deadline still to meet fall later or disappear, or stop a
+    regime applying, needs a reason and waits for someone else's check
+    before it applies. So does a Settings change that stops a regime
+    applying, once applicability has been set up (another admin checks it).
+    The page shows what the change would do ("GDPR supervisory authority
+    notification: due 2026-03-13 08:15 UTC, would be 2026-03-13 20:00
+    UTC"). Until the
+    check, the current values and their earlier deadlines stay, so the check
+    can never cause a late filing; a change that only brings deadlines
+    forward applies at once. Agreeing applies it. Disagreeing discards it.
+    The emergency path applies it at once, flagged for review; a
+    disagreement after that undoes it. A held change whose starting values
+    changed meanwhile lapses instead of applying.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -391,6 +407,11 @@ the request carries a `reason`; the open check is in `approvals` on the
 incident. Another person answers it with `POST /api/approvals/{id}/approve`
 or `POST /api/approvals/{id}/reject` (a `note`, required to disagree), and
 `POST /api/approvals/{id}/emergency` with a `reason` settles it alone.
+A profile correction, a facts update with a new detection or awareness time,
+or a Settings change that would loosen a deadline or stop a regime applying
+answers `422` until it carries a `reason`, and then `202`: the change is held
+(in `approvals` on the incident, or `held_changes` in `GET /api/config`), with
+`from`, `to` and its `effects` on the deadlines, until someone approves it.
 
 Only `title` and `source_system` are required. Every `facts` field is optional;
 what the sender doesn't know comes back as *needs human input* rather than a
@@ -468,6 +489,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_nis2_jurisdiction.py` | Finland's NIS2 clocks from detection (Act 124/2025 s. 11(2)) with the Finnish report names, the Directive from awareness elsewhere with a note, the earlier anchor and a warning when no country is set, fallbacks without a detection time or before the Act took effect, the page and API |
 | `test_provisional_deadlines.py` | Provisional deadlines for a new or classified-but-unconfirmed incident on the page (local time and UTC, never "overdue"), the dashboard (sorted, not counted as overdue) and the API; the regimes from the settings, not an unconfirmed run; the missing facts per open regime; none once confirmed or closed; detection when awareness is missing; escalation at 12 and 20 hours and when the 24 hours pass, and from detection for Finnish NIS2 |
 | `test_second_person.py` | A borderline or dropped "not reportable" needing a reason; the decision applying at once while the regime keeps its provisional deadline; a clear decision needing nothing; the checker not being the decider or the incident's creator; agreeing, disagreeing (reopening the decision, and a closed incident), a newer decision replacing the check, and no second ask for the same run; the emergency path flagged until reviewed and not blocking closing; alerts without the reason or title; the page, its forms and the dashboard's next action; a recorded submission starting the later clocks at once while its milestone stays open until checked, the classifier unable to check it, and a disputed one no longer counting |
+| `test_held_changes.py` | A later detection or awareness time, a profile correction that moves a deadline later or drops a regime, and a Settings change that stops a regime applying, each held with a reason and its effect on the deadlines; earlier-only changes, unconfirmed incidents and the first Settings setup applying at once; who may check each; agreeing applying it, disagreeing discarding it, the emergency path applying it at once and a later disagreement undoing it (unless edited again since); a stale change lapsing and a newer one replacing it; closing blocked; the incident and Settings pages, the dashboard notice and the alert without the reason |
 | `test_review.py` | A material change after confirmation (a result or criterion changing, a further Member State, GDPR high risk) reopening the decision with a review clock while the confirmed decision keeps governing; changes that cross nothing leaving it; confirming a run closing the review as re-confirmed or replaced; repeat alerts proposing facts instead of overwriting them, accepted or rejected with a reason; the review alert naming the owner and the overdue alert, each once; closing refused while under review |
 | `test_rules_engine.py`, `test_rules_engine_conditions.py`, `test_fixtures.py` | Every operator and combinator, YAML loading and version precedence, and six realistic incidents: DORA-only, GDPR-only, NIS2-only, all three, none, needs-human-input |
 | `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |

@@ -10,7 +10,10 @@ existing deadline.
 
 Correcting a frozen profile (it was wrong at the time) is a separate act: a
 compliance user gives a reason, the version goes up, the change is audited
-and a new deadline version is recorded.
+and a new deadline version is recorded. A correction that would make a
+deadline still to meet fall later or disappear, or stop a regime applying,
+is held until a second person checks it (brief item C6); until then the
+current profile and its deadlines stay.
 """
 
 from __future__ import annotations
@@ -22,10 +25,10 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..models import ClassificationRun, CustomerConfig, Incident, User
+from ..models import Approval, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
 from ..schemas.config import ENTITY_TYPES, REGIMES
-from . import applicability_service, deadline_service, permissions
+from . import applicability_service, approval_service, clock_service, deadline_service, permissions
 from .applicability_service import Applicability
 from .permissions import Action
 
@@ -133,12 +136,23 @@ def _validated(current: dict[str, Any], changes: dict[str, Any]) -> dict[str, An
     return new
 
 
+def excluded(before: Applicability, after: Applicability) -> list[str]:
+    """Regimes that apply under `before` and would not under `after`."""
+    return [fw for fw in REGIMES if before.applies(fw) and not after.applies(fw)]
+
+
+def _governing_run(incident: Incident) -> ClassificationRun | None:
+    confirmed = [r for r in incident.classification_runs if r.is_confirmed]
+    return confirmed[-1] if confirmed else None
+
+
 def correct(
     db: Session, incident: Incident, *, actor: User, changes: dict[str, Any], reason: str
-) -> dict[str, Any]:
+) -> Approval | None:
     """Correct the frozen profile of a confirmed incident. The new version
     applies to its deadlines at once; the old version stays in the trail and
-    the deadline history."""
+    the deadline history. A correction that would loosen a deadline or drop
+    a regime is held instead, and the check is returned."""
     permissions.require(actor, Action.CORRECT_PROFILE)
     old = incident.regulatory_profile
     if not old:
@@ -153,13 +167,70 @@ def correct(
     if new_fields == fields(old):
         raise ProfileCorrectionError("Nothing changed: the corrected profile is the same as the current one")
 
+    dropped = excluded(applicability(old), applicability(new_fields))
+    moves = clock_service.deadline_changes(incident, _governing_run(incident), profile=new_fields)
+    looser = [m for m in moves if m.looser]
+    if dropped or looser:
+        effects = [f"{fw.upper()} would no longer apply to this incident" for fw in dropped]
+        check = approval_service.request_change(
+            db,
+            incident,
+            kind=approval_service.KIND_PROFILE,
+            subject_id=incident.id,
+            summary=f"Profile correction: {_changed_text(fields(old), new_fields)}",
+            before=fields(old),
+            after=new_fields,
+            effects=effects + [m.text for m in moves],
+            frameworks=list(dict.fromkeys(dropped + [m.framework for m in looser])),
+            actor=actor,
+            reason=reason,
+            now=datetime.now(UTC),
+        )
+        db.commit()
+        return check
+    _apply(db, incident, new_fields, actor=actor, reason=reason)
+    db.commit()
+    db.refresh(incident)
+    return None
+
+
+def _changed_text(old: dict[str, Any], new: dict[str, Any]) -> str:
+    """'regimes DORA, GDPR to DORA; member state NL to FI'."""
+
+    def shown(name: str, value: Any) -> str:
+        if name == "regimes":
+            return ", ".join(r.upper() for r in value) or "none"
+        if name == "entity_type":
+            return applicability_service.entity_type_label(value) or "none"
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        return str(value) if value else "none"
+
+    return "; ".join(
+        f"{name.replace('_', ' ')} {shown(name, old[name])} to {shown(name, new[name])}"
+        for name in PROFILE_FIELDS
+        if old[name] != new[name]
+    )
+
+
+def _apply(
+    db: Session,
+    incident: Incident,
+    new_fields: dict[str, Any],
+    *,
+    actor: User,
+    reason: str,
+    how: str = "",
+    set_by: User | None = None,
+) -> None:
+    old = incident.regulatory_profile
     version = int(old.get("version") or 1) + 1
     incident.regulatory_profile = {
         **new_fields,
         "version": version,
         "source": "correction",
         "set_at": datetime.now(UTC).isoformat(),
-        "set_by": actor.display_label(),
+        "set_by": (set_by or actor).display_label(),
         "reason": reason,
     }
     db.flush()
@@ -169,7 +240,7 @@ def correct(
         event_type="profile.corrected",
         summary=(
             f"{actor.display_label()} corrected the regulatory profile to version {version} "
-            f"({', '.join(name.replace('_', ' ') for name in changed)}): {reason}"
+            f"({', '.join(name.replace('_', ' ') for name in changed)}): {how or reason}"
         ),
         payload={
             "from": {**fields(old), "version": old.get("version")},
@@ -183,6 +254,25 @@ def correct(
     deadline_service.record(
         db, incident, trigger=f"regulatory profile corrected to version {version}", actor=actor
     )
-    db.commit()
-    db.refresh(incident)
-    return incident.regulatory_profile
+
+
+def _held_current(db: Session, check: Approval) -> dict[str, Any]:
+    return fields(check.incident.regulatory_profile)
+
+
+def _held_apply(db: Session, check: Approval, values: dict[str, Any], actor: User, how: str) -> None:
+    # Applying it keeps the reason given for the correction; undoing it
+    # records the disagreement, which `how` carries.
+    applying = values == check.payload["to"]
+    _apply(
+        db,
+        check.incident,
+        fields(values),
+        actor=actor,
+        reason=(check.reason or "") if applying else how,
+        how=how,
+        set_by=check.requested_by if applying else actor,
+    )
+
+
+approval_service.register(approval_service.KIND_PROFILE, current=_held_current, apply=_held_apply)

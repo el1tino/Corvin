@@ -27,6 +27,11 @@
   {% endif %}
 </div>
 
+{% if held_settings %}
+  <p class="flash flash-warn" role="note">A change to Settings waits for a second person.
+    <a href="/settings#checks-heading">Review it in Settings</a>.</p>
+{% endif %}
+
 {% if not has_any %}
   <div class="card empty">
     <h2>No incidents yet</h2>

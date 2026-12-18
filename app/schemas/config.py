@@ -47,6 +47,9 @@ class CustomerConfigIn(BaseModel):
     # Identified under NIS2 Article 3: no weekend relief for initial and
     # intermediate DORA reports (2025/301 Article 5(5)).
     nis2_identified_entity: bool = False
+    # Not stored: why a change that stops a regime applying is made. Needed
+    # then, since a second person checks it before it applies (brief item C6).
+    reason: str | None = Field(default=None, max_length=5000)
 
     @field_validator("entity_type")
     @classmethod

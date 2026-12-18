@@ -183,6 +183,16 @@
           <input type="datetime-local" id="edit-awareness_at" name="awareness_at" value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') if incident.awareness_at else '' }}">
         </div>
       </div>
+      {% if incident.classification_confirmed_at %}
+      <div class="field">
+        <label for="edit-change_reason">Reason for a new detection or awareness time</label>
+        <textarea id="edit-change_reason" name="change_reason" rows="2" maxlength="5000"
+                  aria-describedby="edit-change_reason-help"></textarea>
+        <p class="field-msg" id="edit-change_reason-help">Needed only when the new time would move a deadline
+          later. Such a change waits for a second person's check; until then the current time and its deadlines
+          stay. A time that only brings deadlines forward applies at once.</p>
+      </div>
+      {% endif %}
       {{ fact_inputs(incident.facts, prefix="edit-") }}
       <button class="btn secondary" type="submit">Save facts</button>
     </form>
@@ -259,90 +269,8 @@
 <section class="card checks" aria-labelledby="checks-heading">
   <h3 id="checks-heading">Second-person checks</h3>
   {% for item in checks %}
-  {% set c = item.check %}
-  {% set regimes = c.payload.get('frameworks', [])|map('upper')|join(' and ') %}
-  {% set submission = c.kind == 'submission' %}
-  <article class="check check-{{ item.state }}">
-    <h4>{{ check_kind_labels.get(c.kind, c.kind) }}: {{ c.payload.get('milestone') if submission else regimes }}
-      <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h4>
-    <p>{{ c.summary }}.</p>
-    <dl class="check-facts">
-      <dt>{{ 'Recorded by' if submission else 'Decided by' }}</dt>
-      <dd>{{ c.requested_by.display_label() }}, <span class="when">{{ c.requested_at|localtime(tz) }}</span></dd>
-      {% if c.reason %}
-      <dt>Reason</dt>
-      <dd>{{ c.reason }}</dd>
-      {% endif %}
-      {% if c.emergency_at %}
-      <dt>Settled alone</dt>
-      <dd>{{ c.emergency_by.display_label() }}, <span class="when">{{ c.emergency_at|localtime(tz) }}</span>: {{ c.emergency_reason }}</dd>
-      {% endif %}
-      {% if c.decided_by %}
-      <dt>{{ 'Agreed' if c.status == 'approved' else 'Disagreed' }}</dt>
-      <dd>{{ c.decided_by.display_label() }}, <span class="when">{{ c.decided_at|localtime(tz) }}</span>{% if c.decision_note %}: {{ c.decision_note }}{% endif %}</dd>
-      {% endif %}
-    </dl>
-    {% if item.state == 'waiting' and submission %}
-    <p class="flash flash-warn" role="note">Another person must check this: did it reach the authority? The
-      clocks that run from it have started; until it is checked, the milestone stays open and the incident
-      can't be closed.</p>
-    {% elif item.state == 'waiting' %}
-    <p class="flash flash-warn" role="note">Another person must check this. The decision already applies; until
-      it is checked, {{ regimes }} keeps its provisional deadlines and the incident can't be closed.</p>
-    {% elif item.state == 'alone' %}
-    <p class="flash flash-warn" role="note">Settled by one person on the emergency path. Another person must
-      review it afterwards.</p>
-    {% elif item.state == 'rejected' and submission %}
-    <p class="muted">This submission no longer counts: the milestone is open again. If it needs sending again,
-      start a correction of the draft and record that.</p>
-    {% elif item.state == 'rejected' %}
-    <p class="muted">The classification is back under review. Run the classification engine again and confirm a
-      decision; if it is still not reportable, give a new reason for a new check.</p>
-    {% endif %}
-    {% if c.is_open %}
-    <div class="proposal-actions">
-      {% if not item.refusal %}
-      <form method="post" action="/incidents/{{ incident.id }}/approvals/{{ c.id }}/approve">
-        <div class="field">
-          <label for="check-note-{{ c.id }}">Note (optional)</label>
-          <input type="text" id="check-note-{{ c.id }}" name="note" maxlength="5000">
-        </div>
-        <button class="btn" type="submit">{{ 'Reviewed: I agree' if c.emergency_at else ('It reached the authority' if submission else 'I agree with this decision') }}</button>
-      </form>
-      <details>
-        <summary>I disagree</summary>
-        <form method="post" action="/incidents/{{ incident.id }}/approvals/{{ c.id }}/reject">
-          <div class="field">
-            <label for="check-reject-{{ c.id }}">Why is it wrong?</label>
-            <textarea id="check-reject-{{ c.id }}" name="note" rows="3" required minlength="{{ min_reason_length }}"
-                      aria-describedby="check-reject-help-{{ c.id }}"></textarea>
-            <p class="field-msg" id="check-reject-help-{{ c.id }}">At least {{ min_reason_length }} characters.
-              {{ 'The milestone opens again.' if submission else 'The classification goes back under review.' }}</p>
-          </div>
-          <button class="btn secondary" type="submit">{{ 'Disagree: it does not count' if submission else 'Disagree and reopen the decision' }}</button>
-        </form>
-      </details>
-      {% elif not item.may_settle_alone %}
-      <p class="muted mb-0">{{ item.refusal }}.</p>
-      {% endif %}
-      {% if item.may_settle_alone %}
-      <details>
-        <summary>Nobody else can check it now</summary>
-        <form method="post" action="/incidents/{{ incident.id }}/approvals/{{ c.id }}/emergency">
-          <div class="field">
-            <label for="check-alone-{{ c.id }}">Why can't anyone else check it now?</label>
-            <textarea id="check-alone-{{ c.id }}" name="reason" rows="3" required minlength="{{ min_reason_length }}"
-                      aria-describedby="check-alone-help-{{ c.id }}"></textarea>
-            <p class="field-msg" id="check-alone-help-{{ c.id }}">At least {{ min_reason_length }} characters.
-              The check stays flagged until someone else reviews it, but no longer blocks closing.</p>
-          </div>
-          <button class="btn secondary" type="submit">Settle it alone (emergency)</button>
-        </form>
-      </details>
-      {% endif %}
-    </div>
-    {% endif %}
-  </article>
+  {% set action_base = "/incidents/" ~ incident.id ~ "/approvals" %}
+  {% include "_check.html" %}
   {% endfor %}
 </section>
 {% endif %}

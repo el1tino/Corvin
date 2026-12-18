@@ -283,6 +283,15 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
             "alone, on the emergency path.",
             "Someone else must review it afterwards.",
         ]
+    elif check.kind in approval_service.HELD_KINDS:
+        who = check.requested_by.full_name if check.requested_by else "Someone"
+        subject = f"Corvin: a change on incident {name} waits for a second person"
+        lines = [
+            f"{who} asked for {approval_service.what(check)} on incident {name}. It would move a deadline "
+            f"of {regimes} later or stop it applying, so it is not applied until a second person checks it.",
+            "Until then the current values and their earlier deadlines stay. The person who asked, whoever "
+            "confirmed the classification and the incident's creator cannot check it.",
+        ]
     elif check.kind == approval_service.KIND_SUBMISSION:
         who = check.requested_by.full_name if check.requested_by else "Someone"
         milestone = check.payload.get("milestone", "a notification")

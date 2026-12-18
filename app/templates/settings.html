@@ -12,6 +12,17 @@
   <div class="flash flash-error" role="alert">Nothing was saved. Fix the {{ errors|length }} highlighted field(s) below.</div>
 {% endif %}
 
+{% if checks %}
+<section class="card checks" aria-labelledby="checks-heading">
+  <h2 id="checks-heading">Second-person checks</h2>
+  <p class="muted">A change that stops a regime applying waits for another admin's check before it applies.</p>
+  {% for item in checks %}
+  {% set action_base = "/settings/approvals" %}
+  {% include "_check.html" %}
+  {% endfor %}
+</section>
+{% endif %}
+
 <form method="post" action="/settings" class="settings-form" novalidate>
   <fieldset class="card">
     <legend>Which regimes apply</legend>
@@ -81,6 +92,18 @@
         {{ a.reason }}</dd>
       {% endfor %}
     </dl>
+    {% if applicability_configured %}
+    <div class="field{{ ' field-error' if 'reason' in errors }}">
+      <label for="reason">Reason for a change that stops a regime applying</label>
+      <textarea id="reason" name="reason" maxlength="5000" rows="2" aria-describedby="reason-help">{{ values.get('reason', '') }}</textarea>
+      {% if 'reason' in errors %}
+        <p class="field-msg error" id="reason-help">{{ errors.reason }}</p>
+      {% else %}
+        <p class="field-msg" id="reason-help">Needed only when a regime would stop applying. That change waits for
+          another admin's check before it applies; the other settings save at once.</p>
+      {% endif %}
+    </div>
+    {% endif %}
   </fieldset>
 
   {% for title, fields in sections %}

@@ -262,9 +262,17 @@ def test_the_dashboard_correction_form(app_client):
         "reason": REASON,
     }
     resp = app_client.post(f"/incidents/{incident_id}/profile", data=form, follow_redirects=False)
-    assert "corrected to version 2" in unquote(resp.headers["location"])
+    # Unset applicability evaluated NIS2 in case; a bank drops it, so a
+    # second person checks the correction before it applies (brief item C6).
+    assert "held for a second person" in unquote(resp.headers["location"])
+    body = app_client.get(f"/api/incidents/{incident_id}", headers=compliance).json()
+    assert body["regulatory_profile"]["version"] == 1
+    (check,) = [c for c in body["approvals"] if c["kind"] == "profile_correction"]
+    resp = app_client.post(f"/api/approvals/{check['id']}/approve", headers=bearer(app_client, "admin"))
+    assert resp.status_code == 200, resp.text
     profile = app_client.get(f"/api/incidents/{incident_id}", headers=compliance).json()["regulatory_profile"]
     assert profile["member_state"] == "FI" and profile["regimes"] == ["dora", "gdpr"]
+    assert profile["version"] == 2
 
     app_client.cookies.clear()
     app_client.post("/login", data={"username": USERS["analyst"][0], "password": PASSWORD})

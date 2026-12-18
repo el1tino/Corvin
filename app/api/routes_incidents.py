@@ -91,18 +91,28 @@ def get_incident(
 @router.patch("/{incident_id}/facts")
 def update_incident_facts(
     payload: IncidentFactsUpdate,
+    response: Response,
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.EDIT_FACTS)),
 ) -> dict:
-    incident_service.update_facts(
-        db,
-        incident,
-        facts=payload.facts.to_engine_dict(),
-        detected_at=payload.detected_at,
-        awareness_at=payload.awareness_at,
-        actor=user,
-    )
+    """Store new facts and times. A time that would move a deadline later
+    on a confirmed incident is held for a second person: 202, with the check
+    in `approvals`."""
+    try:
+        held = incident_service.update_facts(
+            db,
+            incident,
+            facts=payload.facts.to_engine_dict(),
+            detected_at=payload.detected_at,
+            awareness_at=payload.awareness_at,
+            actor=user,
+            reason=payload.reason,
+        )
+    except approval_service.ApprovalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
     return serialize_incident(incident)
 
 
@@ -208,16 +218,22 @@ def close_incident(
 @router.post("/{incident_id}/profile")
 def correct_profile(
     body: ProfileCorrectionIn,
+    response: Response,
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.CORRECT_PROFILE)),
 ) -> dict:
     """Correct the profile frozen at confirmation. The deadlines follow the
-    new version at once; earlier versions stay in the deadline history."""
+    new version at once; earlier versions stay in the deadline history. A
+    correction that would move a deadline later or drop a regime is held
+    for a second person: 202, with the check in `approvals`."""
     try:
-        profile_service.correct(
+        held = profile_service.correct(
             db, incident, actor=user, changes=body.model_dump(exclude={"reason"}), reason=body.reason
         )
     except profile_service.ProfileCorrectionError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
+    db.refresh(incident)
     return serialize_incident(incident)

@@ -266,6 +266,7 @@ pre.draft { white-space: pre-wrap; background: #f8fafc; padding: 14px; border-ra
 .check-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 12px; }
 .check-facts dt { font-weight: 600; }
 .check-facts dd { margin: 0; overflow-wrap: break-word; }
+.check-effects { margin: 0; padding-left: 1.1em; }
 .check-facts .when { white-space: nowrap; }
 .check-waiting, .check-rejected { border-left: 4px solid var(--warn); padding-left: 12px; }
 .check-alone { border-left: 4px dashed var(--warn); padding-left: 12px; }

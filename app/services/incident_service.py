@@ -18,7 +18,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..models import ClassificationRun, CustomerConfig, Incident, IncidentSource, IncidentStatus, User
+from ..models import (
+    Approval,
+    ClassificationRun,
+    CustomerConfig,
+    Incident,
+    IncidentSource,
+    IncidentStatus,
+    User,
+)
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
 from . import approval_service, clock_service, deadline_service, permissions, profile_service, review_service
@@ -241,6 +249,17 @@ def receive_webhook_incident(
     raise RuntimeError(f"webhook delivery from {source_system!r} kept colliding; gave up after retries")
 
 
+_TIME_NAMES = {"detected_at": "detection time", "awareness_at": "awareness time"}
+
+
+def _utc_iso(value: datetime | None) -> str | None:
+    return value.astimezone(UTC).isoformat() if value else None
+
+
+def _shown(iso: str | None) -> str:
+    return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M UTC") if iso else "unset"
+
+
 def update_facts(
     db: Session,
     incident: Incident,
@@ -249,25 +268,32 @@ def update_facts(
     detected_at: datetime | None = None,
     awareness_at: datetime | None = None,
     actor: User,
-) -> Incident:
+    reason: str | None = None,
+) -> Approval | None:
+    """Store new facts and any new detection or awareness time.
+
+    On a confirmed incident, a time change that would make a deadline still
+    to meet fall later or disappear is held for a second person's check
+    (brief item C6) and returned; it needs a reason, without which nothing
+    is saved. The facts themselves apply at once.
+    """
     permissions.require(actor, Action.EDIT_FACTS)
+    changed_times = {
+        name: new_value
+        for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
+        if new_value is not None and getattr(incident, name) != new_value
+    }
+    moves = []
+    if changed_times and (run := latest_confirmed_run(incident)) is not None:
+        moves = clock_service.deadline_changes(incident, run, times=changed_times)
+    looser = [m for m in moves if m.looser]
+    if looser:
+        reason = approval_service.required_reason(
+            {"times": f"This would move a deadline later: {looser[0].text}"}, reason, held=True
+        )
+
     before = dict(incident.facts)
     incident.facts = facts
-
-    # Detection and awareness times anchor the statutory clocks, so a change
-    # to either is audited with both values, separately from the facts.
-    timestamp_changes: dict[str, dict[str, str | None]] = {}
-    for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at)):
-        if new_value is None:
-            continue
-        old_value = getattr(incident, name)
-        if old_value != new_value:
-            timestamp_changes[name] = {
-                "from": old_value.isoformat() if old_value else None,
-                "to": new_value.isoformat(),
-            }
-            setattr(incident, name, new_value)
-
     append_event(
         db,
         event_type="incident.facts_updated",
@@ -284,27 +310,82 @@ def update_facts(
     _recheck(
         db, incident, trigger="an edit to the facts", actor_id=actor.id, actor_label=actor.display_label()
     )
-    if timestamp_changes:
-        described = "; ".join(
-            f"{name.replace('_at', '').replace('detected', 'detection')} time "
-            f"{change['from'] or 'unset'} -> {change['to']}"
-            for name, change in timestamp_changes.items()
-        )
-        append_event(
+    check = None
+    if looser:
+        before_times = {name: _utc_iso(getattr(incident, name)) for name in changed_times}
+        after_times = {name: _utc_iso(value) for name, value in changed_times.items()}
+        check = approval_service.request_change(
             db,
-            event_type="incident.timestamps_changed",
-            summary=f"{actor.display_label()} changed {described} (deadlines move with these)",
-            payload=timestamp_changes,
-            incident_id=incident.id,
-            actor_id=actor.id,
-            actor_label=actor.display_label(),
+            incident,
+            kind=approval_service.KIND_TIMESTAMPS,
+            subject_id=incident.id,
+            summary="; ".join(
+                f"{_TIME_NAMES[name].capitalize()} {_shown(before_times[name])} to {_shown(iso)}"
+                for name, iso in after_times.items()
+            ),
+            before=before_times,
+            after=after_times,
+            effects=[m.text for m in moves],
+            frameworks=list(dict.fromkeys(m.framework for m in looser)),
+            actor=actor,
+            reason=reason,
+            now=datetime.now(UTC),
         )
-        deadline_service.record(
-            db, incident, trigger="a change to the detection or awareness time", actor=actor
-        )
+    elif changed_times:
+        _set_times(db, incident, changed_times, actor=actor)
     db.commit()
     db.refresh(incident)
-    return incident
+    return check
+
+
+def _set_times(
+    db: Session, incident: Incident, values: dict[str, datetime | None], *, actor: User, how: str = ""
+) -> None:
+    """Detection and awareness times anchor the statutory clocks, so a change
+    to either is audited with both values, separately from the facts, and
+    records a new deadline version."""
+    timestamp_changes: dict[str, dict[str, str | None]] = {}
+    for name, new_value in values.items():
+        old_value = getattr(incident, name)
+        if old_value != new_value:
+            timestamp_changes[name] = {
+                "from": old_value.isoformat() if old_value else None,
+                # None only when undoing a held change that set an unset time.
+                "to": new_value.isoformat() if new_value else None,
+            }
+            setattr(incident, name, new_value)
+    if not timestamp_changes:
+        return
+    described = "; ".join(
+        f"{name.replace('_at', '').replace('detected', 'detection')} time "
+        f"{change['from'] or 'unset'} -> {change['to'] or 'unset'}"
+        for name, change in timestamp_changes.items()
+    )
+    append_event(
+        db,
+        event_type="incident.timestamps_changed",
+        summary=(
+            f"{actor.display_label()} changed {described} (deadlines move with these)"
+            + (f", {how}" if how else "")
+        ),
+        payload=timestamp_changes,
+        incident_id=incident.id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    deadline_service.record(db, incident, trigger="a change to the detection or awareness time", actor=actor)
+
+
+def _held_times(db: Session, check: Approval) -> dict[str, str | None]:
+    return {name: _utc_iso(getattr(check.incident, name)) for name in check.payload["from"]}
+
+
+def _apply_held_times(db: Session, check: Approval, values: dict, actor: User, how: str) -> None:
+    times = {name: datetime.fromisoformat(iso) if iso else None for name, iso in values.items()}
+    _set_times(db, check.incident, times, actor=actor, how=how)
+
+
+approval_service.register(approval_service.KIND_TIMESTAMPS, current=_held_times, apply=_apply_held_times)
 
 
 @dataclass(frozen=True)
@@ -688,8 +769,8 @@ def close_incident(
         )
     if approval_service.blocking(incident):
         raise ApprovalPendingError(
-            "A decision on this incident waits for a second person's check. Ask someone else to check it, "
-            "or settle it alone on the emergency path with a reason."
+            "A decision or change on this incident waits for a second person's check. Ask someone else to "
+            "check it, or settle it alone on the emergency path with a reason."
         )
 
     still_open = open_obligations(incident)

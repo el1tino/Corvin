@@ -42,7 +42,7 @@ from ..services import (
     profile_service,
     review_service,
 )
-from ..services.config_service import ConfigValidationError, update_customer_config
+from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
 from ..services.permissions import Action
 from ..services.user_service import end_sessions
 from .deps import get_customer_config
@@ -81,6 +81,24 @@ _BOOL_FACTS = {
 }
 templates.env.globals["fact_fields"] = FACT_FIELDS
 templates.env.globals["polish_diff"] = draft_service.polish_diff
+# For _check.html, on the incident and settings pages (brief item C6).
+templates.env.globals["check_status_text"] = approval_service.STATUS_TEXT
+templates.env.globals["check_kind_labels"] = approval_service.KIND_LABELS
+templates.env.globals["min_reason_length"] = approval_service.MIN_REASON_LENGTH
+templates.env.globals["held_kinds"] = approval_service.HELD_KINDS
+
+
+def _check_items(user: User, checks) -> list[dict[str, Any]]:
+    """Second-person checks with what this person may do with each."""
+    return [
+        {
+            "check": check,
+            "state": approval_service.status_key(check),
+            "refusal": approval_service.why_not(user, check),
+            "may_settle_alone": approval_service.may_settle_alone(user, check),
+        }
+        for check in checks
+    ]
 
 
 def _redirect(url: str, *, msg: str | None = None, err: str | None = None) -> RedirectResponse:
@@ -221,6 +239,7 @@ def dashboard(
         q=q,
         has_any=data.has_any,
         now=now,
+        held_settings=(len(settings_checks(db)) if permissions.allowed(user, Action.CHANGE_SETTINGS) else 0),
     )
 
 
@@ -275,13 +294,16 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     return values
 
 
-def _render_settings(request, user, config, values, errors, status_code=200):
+def _render_settings(request, db, user, config, values, errors, status_code=200):
     settings = get_settings()
     response = _render(
         request,
         "settings.html",
         user,
         config,
+        checks=_check_items(user, settings_checks(db)),
+        # The reason field matters only once applicability is set up.
+        applicability_configured=applicability_service.for_config(config).configured,
         sections=SETTINGS_SECTIONS,
         values=values,
         errors=errors,
@@ -322,10 +344,11 @@ def _render_settings(request, user, config, values, errors, status_code=200):
 @router.get("/settings")
 def settings_page(
     request: Request,
+    db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CHANGE_SETTINGS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    return _render_settings(request, user, config, _settings_values(config), errors={})
+    return _render_settings(request, db, user, config, _settings_values(config), errors={})
 
 
 @router.post("/settings")
@@ -343,18 +366,25 @@ async def settings_submit(
     values["regimes"] = form.getlist("regimes")
     values["nis2_override_reason"] = (form.get("nis2_override_reason") or "").strip()
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
+    values["reason"] = (form.get("reason") or "").strip()
     try:
         validated = CustomerConfigIn(**values)
     except ValidationError as exc:
         errors = {str(err["loc"][0]): err["msg"].removeprefix("Value error, ") for err in exc.errors()}
-        return _render_settings(request, user, config, values, errors, status_code=422)
+        return _render_settings(request, db, user, config, values, errors, status_code=422)
     try:
-        changes = update_customer_config(db, config, validated.model_dump(), user)
+        update = update_customer_config(
+            db, config, validated.model_dump(exclude={"reason"}), user, reason=validated.reason
+        )
     except ConfigValidationError as exc:
-        return _render_settings(request, user, config, values, {exc.field: str(exc)}, status_code=422)
-    if not changes:
-        return _redirect("/settings", msg="No changes to save")
-    return _redirect("/settings", msg=f"Saved {len(changes)} change(s); recorded in the audit trail")
+        return _render_settings(request, db, user, config, values, {exc.field: str(exc)}, status_code=422)
+    except approval_service.ApprovalReasonError as exc:
+        return _render_settings(request, db, user, config, values, {"reason": str(exc)}, status_code=422)
+    saved = f"Saved {len(update.changes)} change(s); recorded in the audit trail" if update.changes else ""
+    if update.held is not None:
+        held = "The change that stops a regime applying is held for a second person's check"
+        return _redirect("/settings", msg=f"{saved}. {held}" if saved else held)
+    return _redirect("/settings", msg=saved or "No changes to save")
 
 
 @router.get("/incidents/new")
@@ -439,18 +469,7 @@ def incident_detail(
             if latest_run and not latest_run.is_confirmed
             else {}
         ),
-        checks=[
-            {
-                "check": check,
-                "state": approval_service.status_key(check),
-                "refusal": approval_service.why_not(user, check),
-                "may_settle_alone": approval_service.may_settle_alone(user, check),
-            }
-            for check in reversed(incident.approvals)
-        ],
-        check_status_text=approval_service.STATUS_TEXT,
-        check_kind_labels=approval_service.KIND_LABELS,
-        min_reason_length=approval_service.MIN_REASON_LENGTH,
+        checks=_check_items(user, reversed(incident.approvals)),
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
         provisional=clock_service.provisional_deadlines(incident, profile),
         provisional_note=(
@@ -568,13 +587,21 @@ async def incident_profile_submit(
         "nis2_override_reason": str(form.get("nis2_override_reason") or "").strip(),
     }
     try:
-        profile = profile_service.correct(
+        held = profile_service.correct(
             db, incident, actor=user, changes=changes, reason=str(form.get("reason") or "")
         )
     except profile_service.ProfileCorrectionError as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    if held is not None:
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg="Correction held for a second person's check: it would move a deadline later or drop "
+            "a regime",
+        )
+    db.refresh(incident)
     return _redirect(
-        f"/incidents/{incident.id}", msg=f"Regulatory profile corrected to version {profile['version']}"
+        f"/incidents/{incident.id}",
+        msg=f"Regulatory profile corrected to version {incident.regulatory_profile['version']}",
     )
 
 
@@ -589,14 +616,24 @@ async def incident_facts_submit(
     if isinstance(incident, RedirectResponse):
         return incident
     form = await request.form()
-    incident_service.update_facts(
-        db,
-        incident,
-        facts=IncidentFacts(**_facts_from_form(form)).to_engine_dict(),
-        detected_at=_parse_form_datetime(form.get("detected_at")),
-        awareness_at=_parse_form_datetime(form.get("awareness_at")),
-        actor=user,
-    )
+    try:
+        held = incident_service.update_facts(
+            db,
+            incident,
+            facts=IncidentFacts(**_facts_from_form(form)).to_engine_dict(),
+            detected_at=_parse_form_datetime(form.get("detected_at")),
+            awareness_at=_parse_form_datetime(form.get("awareness_at")),
+            actor=user,
+            reason=str(form.get("change_reason") or ""),
+        )
+    except approval_service.ApprovalReasonError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}")
+    if held is not None:
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg="Facts updated. The new time would move a deadline later, so it is held for a second "
+            "person's check",
+        )
     if incident.review_opened_at is not None:
         return _redirect(
             f"/incidents/{incident.id}", msg="Facts updated. They change the classification: review it below"
@@ -642,26 +679,66 @@ def incident_confirm_submit(
     return _redirect(f"/incidents/{incident.id}", msg=f"Classification confirmed by {user.display_label()}")
 
 
-def _check_or_redirect(db: Session, incident_id: str, approval_id: str) -> Approval | RedirectResponse:
+def _check_or_redirect(db: Session, incident_id: str | None, approval_id: str) -> Approval | RedirectResponse:
+    """The check, if it belongs where the form was: an incident, or Settings
+    (incident_id None)."""
+    back = f"/incidents/{incident_id}" if incident_id else "/settings"
     check = db.get(Approval, approval_id)
     if check is None or check.incident_id != incident_id:
-        return _redirect(f"/incidents/{incident_id}", err="Check not found")
+        return _redirect(back, err="Check not found")
     return check
 
 
-def _decide_check(db: Session, incident_id: str, approval_id: str, step, done: str):
+def _approved_text(check: Approval) -> str:
+    if check.kind in approval_service.HELD_KINDS:
+        return "Reviewed: the change stays" if check.emergency_at else "Change checked and applied"
+    return "Decision checked"
+
+
+def _rejected_text(check: Approval) -> str:
+    if check.kind in approval_service.HELD_KINDS:
+        return "You disagreed: the change was " + ("undone" if check.emergency_at else "not applied")
+    if check.kind == approval_service.KIND_SUBMISSION:
+        return "You disagreed: the submission no longer counts and the milestone is open again"
+    return "You disagreed: the classification is back under review"
+
+
+def _alone_text(check: Approval) -> str:
+    done = "Applied" if check.kind in approval_service.HELD_KINDS else "Settled"
+    return f"{done} alone on the emergency path. Someone else must review it afterwards"
+
+
+_STEPS = {
+    "approve": (
+        lambda db, check, user, text: approval_service.approve(db, check, actor=user, note=text),
+        _approved_text,
+    ),
+    "reject": (
+        lambda db, check, user, text: approval_service.reject(db, check, actor=user, note=text),
+        _rejected_text,
+    ),
+    "emergency": (
+        lambda db, check, user, text: approval_service.settle_alone(db, check, actor=user, reason=text),
+        _alone_text,
+    ),
+}
+
+
+def _decide_check(db: Session, incident_id: str | None, approval_id: str, verb: str, user: User, text: str):
+    back = f"/incidents/{incident_id}" if incident_id else "/settings"
     check = _check_or_redirect(db, incident_id, approval_id)
     if isinstance(check, RedirectResponse):
         return check
+    step, done = _STEPS[verb]
     try:
-        step(check)
+        step(db, check, user, text)
     except (
         approval_service.ApprovalNotAllowed,
         approval_service.ApprovalReasonError,
         approval_service.ApprovalClosedError,
     ) as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc))
-    return _redirect(f"/incidents/{incident_id}", msg=done)
+        return _redirect(back, err=str(exc))
+    return _redirect(back, msg=done(check))
 
 
 @router.post("/incidents/{incident_id}/approvals/{approval_id}/approve")
@@ -672,13 +749,7 @@ def incident_check_approve(
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.DECIDE_CHECK)),
 ):
-    return _decide_check(
-        db,
-        incident_id,
-        approval_id,
-        lambda check: approval_service.approve(db, check, actor=user, note=note),
-        "Decision checked",
-    )
+    return _decide_check(db, incident_id, approval_id, "approve", user, note)
 
 
 @router.post("/incidents/{incident_id}/approvals/{approval_id}/reject")
@@ -689,13 +760,7 @@ def incident_check_reject(
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.DECIDE_CHECK)),
 ):
-    return _decide_check(
-        db,
-        incident_id,
-        approval_id,
-        lambda check: approval_service.reject(db, check, actor=user, note=note),
-        "You disagreed: the classification is back under review",
-    )
+    return _decide_check(db, incident_id, approval_id, "reject", user, note)
 
 
 @router.post("/incidents/{incident_id}/approvals/{approval_id}/emergency")
@@ -706,13 +771,37 @@ def incident_check_settle_alone(
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.DECIDE_CHECK)),
 ):
-    return _decide_check(
-        db,
-        incident_id,
-        approval_id,
-        lambda check: approval_service.settle_alone(db, check, actor=user, reason=reason),
-        "Settled alone on the emergency path. Someone else must review it afterwards",
-    )
+    return _decide_check(db, incident_id, approval_id, "emergency", user, reason)
+
+
+@router.post("/settings/approvals/{approval_id}/approve")
+def settings_check_approve(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "approve", user, note)
+
+
+@router.post("/settings/approvals/{approval_id}/reject")
+def settings_check_reject(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "reject", user, note)
+
+
+@router.post("/settings/approvals/{approval_id}/emergency")
+def settings_check_settle_alone(
+    approval_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "emergency", user, reason)
 
 
 @router.post("/incidents/{incident_id}/proposal/accept")

@@ -19,6 +19,9 @@ class IncidentFactsUpdate(BaseModel):
     facts: IncidentFacts
     awareness_at: datetime | None = None
     detected_at: datetime | None = None
+    # Needed when a new time would move a deadline later on a confirmed
+    # incident: the change then waits for a second person (brief item C6).
+    reason: str | None = Field(default=None, max_length=5000)
 
 
 class ClassificationConfirmIn(BaseModel):

@@ -120,6 +120,11 @@ def serialize_approval(check: Approval) -> dict[str, Any]:
         "decided_by": label(check.decided_by),
         "decided_at": iso(check.decided_at),
         "decision_note": check.decision_note,
+        # A held change (a clock override or an applicability exclusion):
+        # the values it changes and what it would do to the deadlines.
+        "from": check.payload.get("from"),
+        "to": check.payload.get("to"),
+        "effects": check.payload.get("effects", []),
     }
 
 

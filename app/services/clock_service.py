@@ -137,22 +137,32 @@ def clock_profile(incident: Incident, confirmed_run: ClassificationRun) -> dict:
 
 
 def compute_incident_clocks(
-    incident: Incident, confirmed_run: ClassificationRun | None
+    incident: Incident,
+    confirmed_run: ClassificationRun | None,
+    *,
+    profile: dict | None = None,
+    times: dict[str, datetime] | None = None,
 ) -> dict[str, FrameworkClock]:
-    if confirmed_run is None or incident.awareness_at is None:
+    """The deadline clocks of the confirmed classification. `profile` and
+    `times` (detected_at, awareness_at) stand in for the incident's own, to
+    see what a change would do before it is made (brief item C6)."""
+    times = times or {}
+    awareness_at = times.get("awareness_at", incident.awareness_at)
+    detected_at = times.get("detected_at", incident.detected_at)
+    if confirmed_run is None or awareness_at is None:
         return {}
 
     def reportable(framework: str) -> bool:
         return confirmed_run.results.get(framework, {}).get("result") == "reportable"
 
-    profile = clock_profile(incident, confirmed_run)
+    profile = profile if profile is not None else clock_profile(incident, confirmed_run)
     clocks: dict[str, FrameworkClock] = {}
     anchors: dict[str, tuple[str, datetime]] = {}
 
     major_at = dora_classified_as_major_at(incident)
     if reportable("dora") and major_at is not None:
         clocks["dora"] = compute_dora_clock(
-            awareness_at=incident.awareness_at,
+            awareness_at=awareness_at,
             classification_at=major_at,
             initial_notification_sent_at=_earliest_submission(incident, "dora_initial"),
             intermediate_report_sent_at=_latest_submission(incident, "dora_intermediate"),
@@ -167,9 +177,9 @@ def compute_incident_clocks(
         # The anchor depends on the country's law (brief item C7), so the
         # clock sets its own anchor and method.
         clocks["nis2"] = compute_nis2_clock(
-            awareness_at=incident.awareness_at,
+            awareness_at=awareness_at,
             incident_notification_sent_at=_earliest_submission(incident, "nis2_notification"),
-            detected_at=incident.detected_at,
+            detected_at=detected_at,
             member_state=profile.get("member_state"),
         )
     if reportable("gdpr"):
@@ -177,12 +187,12 @@ def compute_incident_clocks(
         # facts: an edit after confirmation changes nothing until it is
         # re-classified and confirmed.
         clocks["gdpr"] = compute_gdpr_clock(
-            awareness_at=incident.awareness_at,
+            awareness_at=awareness_at,
             high_risk_to_individuals=bool(
                 confirmed_run.facts_snapshot.get("breach_likely_high_risk_to_individuals")
             ),
         )
-        anchors["gdpr"] = ("awareness", incident.awareness_at)
+        anchors["gdpr"] = ("awareness", awareness_at)
 
     for framework, clock in clocks.items():
         if framework in anchors:
@@ -251,6 +261,53 @@ def nearest_deadline(incident: Incident, clocks: dict[str, FrameworkClock]) -> O
     """The soonest milestone not yet met, across all applicable frameworks."""
     outstanding = outstanding_deadlines(incident, clocks)
     return outstanding[0] if outstanding else None
+
+
+@dataclass(frozen=True)
+class DeadlineChange:
+    """How a deadline still to meet would move if a change were made."""
+
+    framework: str
+    text: str
+    # Later or no longer due: the change needs a second person (brief item C6).
+    looser: bool
+
+
+def _utc(when: datetime) -> str:
+    return when.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def deadline_changes(
+    incident: Incident,
+    confirmed_run: ClassificationRun | None,
+    *,
+    profile: dict | None = None,
+    times: dict[str, datetime] | None = None,
+) -> list[DeadlineChange]:
+    """What a new profile or new detection and awareness times would do to
+    the deadlines still to meet: 'DORA initial notification: due 2026-03-14
+    13:00 UTC, would be 2026-03-16 11:00 UTC'. Overdue ones count too."""
+    current = outstanding_deadlines(incident, compute_incident_clocks(incident, confirmed_run))
+    proposed = compute_incident_clocks(incident, confirmed_run, profile=profile, times=times)
+    new_due = {(fw, d.label): d.due_at for fw, clock in proposed.items() for d in clock.deadlines}
+    changes = []
+    for item in current:
+        key = (item.framework, item.deadline.label)
+        name = f"{item.framework.upper()} {item.deadline.label.lower()}"
+        due, after = item.deadline.due_at, new_due.pop(key, None)
+        if after is None:
+            changes.append(
+                DeadlineChange(item.framework, f"{name}: due {_utc(due)}, would no longer be due", True)
+            )
+        elif after != due:
+            text = f"{name}: due {_utc(due)}, would be {_utc(after)}"
+            changes.append(DeadlineChange(item.framework, text, after > due))
+    met = met_milestones(incident)
+    for (framework, label), after in new_due.items():
+        if (framework, label) not in met:
+            text = f"{framework.upper()} {label.lower()}: would be due {_utc(after)}"
+            changes.append(DeadlineChange(framework, text, False))
+    return changes
 
 
 # --- before sign-off (brief item C8) -------------------------------------------

@@ -30,13 +30,29 @@ counting and a correction can be recorded. For every kind but the "not
 reportable" decision, the person who confirmed the classification cannot
 check it either (the brief: not the creator or the classifier).
 
-This module never imports incident_service or clock_service.
+Clock overrides and applicability exclusions (HELD_KINDS) work the other
+way round: the change is held and applies only once a second person checks
+it, because holding it keeps the earlier deadlines running. Only changes
+that would make a deadline still to meet fall later or disappear, or stop a
+regime applying, are held; those are a profile correction, a detection or
+awareness time edit on a confirmed incident, and a Settings change that
+stops a regime applying. The emergency path applies the change at once,
+flagged; a disagreement after that undoes it, which only brings deadlines
+back, so it needs no check of its own. A held change whose starting values
+changed meanwhile lapses instead of applying.
+
+This module never imports incident_service, clock_service, profile_service
+or config_service: they register how to read and set their values in
+HOLDERS.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
@@ -46,13 +62,47 @@ from .permissions import Action
 
 KIND_NOT_REPORTABLE = "not_reportable"
 KIND_SUBMISSION = "submission"
+KIND_PROFILE = "profile_correction"
+KIND_TIMESTAMPS = "timestamps"
+KIND_SETTINGS = "settings_exclusion"
+# Changes that wait for the check before they apply.
+HELD_KINDS = (KIND_PROFILE, KIND_TIMESTAMPS, KIND_SETTINGS)
 # The permission the checker needs: the one the decision itself needs.
 KIND_ACTIONS: dict[str, Action] = {
     KIND_NOT_REPORTABLE: Action.CONFIRM_CLASSIFICATION,
     KIND_SUBMISSION: Action.RECORD_SUBMISSION,
+    KIND_PROFILE: Action.CORRECT_PROFILE,
+    KIND_TIMESTAMPS: Action.EDIT_FACTS,
+    KIND_SETTINGS: Action.CHANGE_SETTINGS,
 }
-KIND_LABELS = {KIND_NOT_REPORTABLE: '"Not reportable" decision', KIND_SUBMISSION: "Recorded submission"}
+KIND_LABELS = {
+    KIND_NOT_REPORTABLE: '"Not reportable" decision',
+    KIND_SUBMISSION: "Recorded submission",
+    KIND_PROFILE: "Profile correction",
+    KIND_TIMESTAMPS: "Detection or awareness time",
+    KIND_SETTINGS: "Regime exclusion in Settings",
+}
 MIN_REASON_LENGTH = 20
+
+
+@dataclass(frozen=True)
+class Holder:
+    """How to read and set the values a held change is about.
+
+    current(db, check) returns them as they are now, in the form of the
+    check's payload["from"]; apply(db, check, values, actor, how) sets them,
+    audits it with `how` ('asked by X and checked by Y') and records any new
+    deadline version, without committing."""
+
+    current: Callable[[Session, Approval], dict]
+    apply: Callable[[Session, Approval, dict, User, str], None]
+
+
+HOLDERS: dict[str, Holder] = {}
+
+
+def register(kind: str, *, current: Callable, apply: Callable) -> None:
+    HOLDERS[kind] = Holder(current, apply)
 
 
 class ApprovalReasonError(Exception):
@@ -65,6 +115,11 @@ class ApprovalNotAllowed(Exception):
 
 class ApprovalClosedError(Exception):
     """The check was already decided, or replaced by a newer decision."""
+
+
+class ApprovalStaleError(ApprovalClosedError):
+    """The values a held change started from changed since it was asked
+    for, so it lapsed instead of applying."""
 
 
 class ApprovalPendingError(Exception):
@@ -89,6 +144,12 @@ def what(check: Approval) -> str:
     not reportable', 'the recorded submission of DORA initial notification v1'."""
     if check.kind == KIND_SUBMISSION:
         return f"the recorded submission of {check.payload.get('milestone', 'a notification')}"
+    if check.kind == KIND_PROFILE:
+        return "the correction of the regulatory profile"
+    if check.kind == KIND_TIMESTAMPS:
+        return "the change to the detection or awareness time"
+    if check.kind == KIND_SETTINGS:
+        return f"the change to Settings that stops {_names(check.payload.get('frameworks', []))} applying"
     return f"the decision that {_names(check.payload.get('frameworks', []))} is not reportable"
 
 
@@ -120,13 +181,17 @@ def needs_new_check(incident: Incident, run: ClassificationRun) -> bool:
     return not any(a.is_open or a.status == ApprovalStatus.APPROVED for a in checks_on(incident, run))
 
 
-def required_reason(contested: dict[str, str], reason: str | None) -> str:
+def required_reason(contested: dict[str, str], reason: str | None, *, held: bool = False) -> str:
+    """The reason, or ApprovalReasonError saying why one is needed."""
     reason = (reason or "").strip()
     if len(reason) < MIN_REASON_LENGTH:
-        raise ApprovalReasonError(
-            f"{'; '.join(contested.values())}. Give a reason of at least {MIN_REASON_LENGTH} characters: "
-            "a second person will check the decision."
+        then = (
+            "a second person must check the change before it applies"
+            if held
+            else "a second person will check the decision"
         )
+        why = "; ".join(contested.values())
+        raise ApprovalReasonError(f"{why}. Give a reason of at least {MIN_REASON_LENGTH} characters: {then}.")
     return reason
 
 
@@ -183,11 +248,98 @@ def _create(
         event_type="approval.requested",
         summary=event_summary,
         payload={"approval_id": check.id, "kind": kind, "reason": reason, **payload},
-        incident_id=incident.id,
+        incident_id=incident.id if incident is not None else None,
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
     return check
+
+
+def _lapse(
+    db: Session, check: Approval, *, actor: User, now: datetime, why: str, payload: dict | None = None
+) -> None:
+    check.status = ApprovalStatus.LAPSED.value
+    check.decided_at = now
+    append_event(
+        db,
+        event_type="approval.lapsed",
+        summary=f"The check on {what(check)} lapsed: {why}",
+        payload={"approval_id": check.id, **(payload or {})},
+        incident_id=check.incident_id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+
+
+def request_change(
+    db: Session,
+    incident: Incident | None,
+    *,
+    kind: str,
+    subject_id: str,
+    summary: str,
+    before: dict,
+    after: dict,
+    effects: list[str],
+    frameworks: list[str],
+    actor: User,
+    reason: str,
+    now: datetime,
+) -> Approval:
+    """Hold a change until a second person checks it. A newer request for
+    the same thing replaces one still waiting."""
+    open_ = (
+        incident.approvals
+        if incident is not None
+        else db.execute(
+            select(Approval).where(Approval.kind == kind, Approval.status == ApprovalStatus.PENDING.value)
+        ).scalars()
+    )
+    for older in list(open_):
+        if (
+            older.kind == kind
+            and older.subject_id == subject_id
+            and older.is_open
+            and older.emergency_at is None
+        ):
+            _lapse(db, older, actor=actor, now=now, why="a newer request replaced it")
+    check = _create(
+        db,
+        incident,
+        kind=kind,
+        subject_id=subject_id,
+        summary=summary,
+        payload={"frameworks": frameworks, "from": before, "to": after, "effects": effects},
+        actor=actor,
+        reason=reason,
+        now=now,
+        event_summary=(
+            f"{actor.display_label()} asked a second person to check {summary[0].lower()}{summary[1:]}: "
+            f"{reason}. It is held until then: " + "; ".join(effects)
+        ),
+    )
+    return check
+
+
+def _apply(db: Session, check: Approval, values: dict, *, actor: User, how: str) -> None:
+    HOLDERS[check.kind].apply(db, check, values, actor, how)
+
+
+def _still(db: Session, check: Approval, values: dict) -> bool:
+    return HOLDERS[check.kind].current(db, check) == values
+
+
+def _apply_held(db: Session, check: Approval, *, actor: User, how: str) -> None:
+    """Apply a held change, or lapse it (and raise) when what it starts from
+    changed since it was asked for."""
+    if not _still(db, check, check.payload["from"]):
+        _lapse(db, check, actor=actor, now=_now(), why="the values it starts from changed since")
+        db.commit()
+        raise ApprovalStaleError(
+            "The values this change starts from changed since it was asked for, so it was not applied. "
+            "Ask again if it is still needed."
+        )
+    _apply(db, check, check.payload["to"], actor=actor, how=how)
 
 
 def request_check(
@@ -266,19 +418,13 @@ def lapse_replaced(
     for check in incident.approvals:
         if check.kind != KIND_NOT_REPORTABLE or not check.is_open or check.subject_id == run.id:
             continue
-        check.status = ApprovalStatus.LAPSED.value
-        check.decided_at = now
-        append_event(
+        _lapse(
             db,
-            event_type="approval.lapsed",
-            summary=(
-                f"The check on {_names(check.payload.get('frameworks', []))} lapsed: "
-                "a newer decision replaced it"
-            ),
-            payload={"approval_id": check.id, "classification_run_id": run.id},
-            incident_id=incident.id,
-            actor_id=actor.id,
-            actor_label=actor.display_label(),
+            check,
+            actor=actor,
+            now=now,
+            why="a newer decision replaced it",
+            payload={"classification_run_id": run.id},
         )
 
 
@@ -361,12 +507,21 @@ def _allowed(user: User, check: Approval) -> None:
         raise ApprovalNotAllowed(refusal)
 
 
+def _asked(check: Approval) -> str:
+    who = check.requested_by.display_label() if check.requested_by else "someone"
+    return f"asked by {who} ({check.reason})"
+
+
 def approve(db: Session, check: Approval, *, actor: User, note: str = "") -> Approval:
+    """Agree. A held change applies now, unless it was already applied on
+    the emergency path."""
     _open(check)
     _allowed(actor, check)
-    now = _now()
     note = (note or "").strip()
     was_emergency = check.emergency_at is not None
+    if check.kind in HELD_KINDS and not was_emergency:
+        _apply_held(db, check, actor=actor, how=f"{_asked(check)} and checked by {actor.display_label()}")
+    now = _now()
     check.status = ApprovalStatus.APPROVED.value
     check.decided_by_id = actor.id
     check.decided_at = now
@@ -389,8 +544,9 @@ def approve(db: Session, check: Approval, *, actor: User, note: str = "") -> App
 def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
     """The second person disagrees. A "not reportable" decision is reopened
     as a review, and the regime keeps its provisional deadlines until someone
-    confirms a decision again; a recorded submission stops counting. A
-    closed incident is reopened."""
+    confirms a decision again; a recorded submission stops counting; a held
+    change is not applied, or undone if it was applied alone. A closed
+    incident is reopened, unless nothing changed."""
     _open(check)
     _allowed(actor, check)
     note = (note or "").strip()
@@ -411,8 +567,16 @@ def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    if check.kind in HELD_KINDS:
+        _undo(db, check, actor=actor, note=note)
     incident = check.incident
-    if incident.status is IncidentStatus.CLOSED:
+    if incident is None:
+        db.commit()
+        db.refresh(check)
+        return check
+    # A held change never applied changes nothing, so it reopens nothing.
+    changed_nothing = check.kind in HELD_KINDS and check.emergency_at is None
+    if incident.status is IncidentStatus.CLOSED and not changed_nothing:
         _reopen(db, incident, actor=actor)
     run = next((r for r in incident.classification_runs if r.id == check.subject_id), None)
     if check.kind == KIND_NOT_REPORTABLE and run is not None:
@@ -432,6 +596,35 @@ def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
     db.commit()
     db.refresh(check)
     return check
+
+
+def _undo(db: Session, check: Approval, *, actor: User, note: str) -> None:
+    """A disagreement with a held change: one never applied is simply not
+    applied; one applied on the emergency path is undone, if nothing
+    changed it since."""
+    if check.emergency_at is None:
+        return
+    if not _still(db, check, check.payload["to"]):
+        append_event(
+            db,
+            event_type="approval.not_undone",
+            summary=(
+                f"{what(check)[0].upper()}{what(check)[1:]} was not undone: the values changed again since. "
+                "Check them by hand"
+            ),
+            payload={"approval_id": check.id},
+            incident_id=check.incident_id,
+            actor_id=actor.id,
+            actor_label=actor.display_label(),
+        )
+        return
+    _apply(
+        db,
+        check,
+        check.payload["from"],
+        actor=actor,
+        how=f"undoing a change a second person disagreed with ({note})",
+    )
 
 
 def _reopen(db: Session, incident: Incident, *, actor: User) -> None:
@@ -474,6 +667,8 @@ def settle_alone(db: Session, check: Approval, *, actor: User, reason: str) -> A
         raise ApprovalReasonError(
             f"Say why nobody else can check this now, in at least {MIN_REASON_LENGTH} characters"
         )
+    if check.kind in HELD_KINDS:
+        _apply_held(db, check, actor=actor, how=f"{_asked(check)} and applied alone on the emergency path")
     check.emergency_by_id = actor.id
     check.emergency_at = _now()
     check.emergency_reason = reason
