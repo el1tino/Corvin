@@ -62,6 +62,15 @@ class Incident(Base, UUIDPk, Timestamped):
     # NIS2 and GDPR disagree on which one starts their clocks.
     detected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     awareness_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # A sending system only claims times (brief item H2). Corvin keeps its
+    # claims, the moment the alert arrived, and who confirmed the awareness
+    # time: it starts at receipt and only a named person confirms or moves
+    # it. The detection time is the sender's claim, never after receipt.
+    received_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    claimed_detected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    claimed_awareness_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    awareness_confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    awareness_confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     # The first time any classification was confirmed. DORA's clock does not
     # run from this: it runs from the first confirmation that found DORA
     # major (clock_service.dora_classified_as_major_at).
@@ -103,6 +112,7 @@ class Incident(Base, UUIDPk, Timestamped):
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
     closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    awareness_confirmed_by: Mapped[User | None] = relationship(foreign_keys=[awareness_confirmed_by_id])
 
     classification_runs: Mapped[list[ClassificationRun]] = relationship(
         back_populates="incident", order_by="ClassificationRun.created_at", cascade="all, delete-orphan"

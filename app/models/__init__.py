@@ -6,6 +6,7 @@ from .draft import Draft, DraftStage, DraftStatus
 from .incident import Incident, IncidentSource, IncidentStatus
 from .reminder import DeadlineReminder
 from .user import Role, User
+from .webhook_delivery import DeliveryOutcome, WebhookDelivery
 
 __all__ = [
     "Approval",
@@ -15,6 +16,7 @@ __all__ = [
     "ClassificationRun",
     "CustomerConfig",
     "DeadlineReminder",
+    "DeliveryOutcome",
     "Draft",
     "DraftStage",
     "DraftStatus",
@@ -23,4 +25,5 @@ __all__ = [
     "IncidentStatus",
     "Role",
     "User",
+    "WebhookDelivery",
 ]

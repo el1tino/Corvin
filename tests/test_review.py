@@ -22,10 +22,10 @@ from conftest import (
     DORA_V2_NOT_MET,
     PASSWORD,
     USERS,
-    WEBHOOK_TOKEN,
     bearer,
     classify_and_confirm,
     post_webhook,
+    send_webhook,
 )
 from sqlalchemy import select
 
@@ -233,11 +233,7 @@ def test_edits_before_the_first_confirmation_open_no_review(db_session):
 
 
 def _webhook(client, facts):
-    return client.post(
-        "/webhook/incidents",
-        json={**DEMO_WEBHOOK_PAYLOAD, "facts": facts},
-        headers={"X-Webhook-Token": WEBHOOK_TOKEN},
-    )
+    return send_webhook(client, {**DEMO_WEBHOOK_PAYLOAD, "facts": facts})
 
 
 def _confirmed_alert(client, facts) -> str:

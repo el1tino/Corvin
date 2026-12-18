@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy.orm import object_session
 
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
-from ..models import Approval, ClassificationRun, Draft, Incident
+from ..models import Approval, ClassificationRun, Draft, Incident, WebhookDelivery
 from ..services import clock_service, draft_service, incident_service, profile_service
 
 
@@ -201,6 +201,15 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "facts": incident.facts,
         "detected_at": iso(incident.detected_at),
         "awareness_at": iso(incident.awareness_at),
+        # Brief item H2: what a sending system claimed, when its alert
+        # arrived, and who confirmed the awareness time (None: nobody yet).
+        "received_at": iso(incident.received_at),
+        "claimed_detected_at": iso(incident.claimed_detected_at),
+        "claimed_awareness_at": iso(incident.claimed_awareness_at),
+        "awareness_confirmed_by": (
+            incident.awareness_confirmed_by.display_label() if incident.awareness_confirmed_by else None
+        ),
+        "awareness_confirmed_at": iso(incident.awareness_confirmed_at),
         "classification_confirmed_at": iso(incident.classification_confirmed_at),
         "dora_classified_as_major_at": iso(major_at),
         "minutes_from_awareness_to_major": (
@@ -233,4 +242,20 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "provisional": serialize_provisional(
             incident, profile_service.governing(object_session(incident), incident)
         ),
+    }
+
+
+def serialize_delivery(delivery: WebhookDelivery) -> dict[str, Any]:
+    return {
+        "id": delivery.id,
+        "received_at": delivery.received_at.isoformat(),
+        "outcome": delivery.outcome.value,
+        "status_code": delivery.status_code,
+        "source": delivery.source,
+        "message_id": delivery.message_id,
+        "body_sha256": delivery.body_sha256,
+        "body_bytes": delivery.body_bytes,
+        "detail": delivery.detail,
+        "incident_id": delivery.incident_id,
+        "quarantined_body": delivery.quarantined_body,
     }

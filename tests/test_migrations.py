@@ -489,3 +489,96 @@ def test_existing_submissions_keep_their_time_after_the_evidence_upgrade(app_env
         statuses = dict(conn.execute(text("SELECT id, status FROM drafts")).all())
     assert statuses == {"open": "edited", "sent": "submitted"}
     command.downgrade(cfg, "base")
+
+
+def test_existing_incidents_keep_their_times_after_the_signed_webhook_upgrade(app_env):
+    """Migration 0016 on existing data: no time an incident runs on changes.
+    A webhook incident gets its receipt time and the sender's claims from its
+    payload; the awareness time counts as confirmed by the last person the
+    trail shows setting it, else by a manual incident's creator; a webhook
+    incident nobody touched stays unconfirmed. The trail is not written."""
+    import json
+
+    from sqlalchemy import text
+
+    from app.database import get_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0015_submission_evidence")
+
+    engine = get_engine()
+    created = "2026-03-10 09:00:00+00:00"
+    claims = {"detected_at": "2026-03-10T08:00:00Z", "awareness_at": "2026-03-10T08:15:00Z"}
+    with engine.begin() as conn:
+        for user_id in ("u1", "u2"):
+            conn.execute(
+                text(
+                    "INSERT INTO users (id, created_at, email, full_name, hashed_password, role)"
+                    " VALUES (:id, :at, :email, 'X', 'x', 'analyst')"
+                ),
+                {"id": user_id, "at": created, "email": f"{user_id}@example.test"},
+            )
+        for incident_id, source, creator, awareness in [
+            ("hook-untouched", "webhook", None, "2026-03-10 08:15:00+00:00"),
+            ("hook-edited", "webhook", None, "2026-03-10 07:50:00+00:00"),
+            ("manual-set", "manual", "u1", "2026-03-10 08:30:00+00:00"),
+            ("manual-unset", "manual", "u1", None),
+        ]:
+            conn.execute(
+                text(
+                    "INSERT INTO incidents (id, created_at, title, source, source_system, facts, status,"
+                    " raw_payload, created_by_id, awareness_at) VALUES (:id, :at, 'x', :source, '', '{}',"
+                    " 'new', :raw, :creator, :awareness)"
+                ),
+                {
+                    "id": incident_id,
+                    "at": created,
+                    "source": source,
+                    "raw": json.dumps(claims) if source == "webhook" else None,
+                    "creator": creator,
+                    "awareness": awareness,
+                },
+            )
+        conn.execute(
+            text(
+                "INSERT INTO audit_events (id, created_at, seq, incident_id, actor_id, actor_label, event_type,"
+                " summary, payload, prev_hash, hash) VALUES ('e1', '2026-03-11 10:00:00+00:00', 1,"
+                " 'hook-edited', 'u2', 'X', 'incident.timestamps_changed', 'changed', :payload, :prev, :hash)"
+            ),
+            {
+                "payload": json.dumps({"awareness_at": {"from": "a", "to": "b"}}),
+                "prev": "0" * 64,
+                "hash": "1" * 64,
+            },
+        )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        rows = {
+            r.id: r
+            for r in conn.execute(
+                text(
+                    "SELECT id, awareness_at, received_at, claimed_detected_at, claimed_awareness_at,"
+                    " awareness_confirmed_by_id, awareness_confirmed_at FROM incidents"
+                )
+            )
+        }
+        events = conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one()
+    untouched, edited = rows["hook-untouched"], rows["hook-edited"]
+    assert str(untouched.awareness_at).startswith("2026-03-10 08:15:00")
+    assert str(untouched.received_at).startswith("2026-03-10 09:00:00")
+    assert str(untouched.claimed_detected_at).startswith("2026-03-10 08:00:00")
+    assert str(untouched.claimed_awareness_at).startswith("2026-03-10 08:15:00")
+    assert untouched.awareness_confirmed_by_id is None and untouched.awareness_confirmed_at is None
+    assert str(edited.awareness_at).startswith("2026-03-10 07:50:00")
+    assert edited.awareness_confirmed_by_id == "u2"
+    assert str(edited.awareness_confirmed_at).startswith("2026-03-11 10:00:00")
+    assert rows["manual-set"].awareness_confirmed_by_id == "u1" and rows["manual-set"].received_at is None
+    assert rows["manual-unset"].awareness_confirmed_by_id is None
+    assert events == 1
+
+    command.downgrade(cfg, "0015_submission_evidence")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM incidents")).scalar_one() == 4
+    command.downgrade(cfg, "base")

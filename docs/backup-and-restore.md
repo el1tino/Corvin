@@ -18,7 +18,7 @@ not run.
 | The database | All of Corvin's data | Encrypted (it holds personal data), off the database host |
 | The checkpoints (`AUDIT_CHECKPOINT_FILE`, or whatever receives `AUDIT_CHECKPOINT_WEBHOOK_URL`) | The only way to prove a live or restored trail has lost or changed nothing | Where the database's administrators cannot change it: write-once storage or another account |
 | The checkpoint public key(s) | Needed to check the checkpoints | With the checkpoints; it is not secret |
-| Secrets from `.env` (`JWT_SECRET_KEY`, `WEBHOOK_TOKEN`, `AUDIT_SIGNING_KEY`, SMTP and webhook secrets) | Needed to run Corvin again | A secrets manager, never with the database dumps |
+| Secrets from `.env` (`JWT_SECRET_KEY`, the secrets in `WEBHOOK_SOURCES`, `AUDIT_SIGNING_KEY`, SMTP and reminder webhook secrets) | Needed to run Corvin again | A secrets manager, never with the database dumps |
 
 Never store `AUDIT_SIGNING_KEY` with the database or its dumps: anyone
 holding both could rewrite history and sign it again. Losing

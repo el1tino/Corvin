@@ -15,7 +15,7 @@ from ..auth.deps import page_permission
 from ..config import get_settings
 from ..database import get_db
 from ..models import CustomerConfig, User
-from ..services import audit_log_service
+from ..services import audit_log_service, webhook_service
 from ..services.permissions import Action
 from .deps import get_customer_config
 from .routes_dashboard import _redirect, _render, templates
@@ -35,6 +35,10 @@ def audit_url(kind: str = audit_log_service.DEFAULT_KIND, q: str = "", page: int
 
 
 templates.env.globals["audit_url"] = audit_url
+
+
+# Webhook calls shown under the trail; the API lists more (brief item H2).
+RECENT_DELIVERIES = 25
 
 
 @router.get("/audit")
@@ -60,6 +64,7 @@ def audit_page(
         page=audit_log_service.load_page(db, kind, q, page),
         last_check=audit_log_service.last_verification(db),
         signing=audit_log_service.checkpoint_status(db, get_settings()),
+        deliveries=webhook_service.deliveries(db, limit=RECENT_DELIVERIES),
     )
 
 

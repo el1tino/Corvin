@@ -656,6 +656,41 @@ async def incident_facts_submit(
     return _redirect(f"/incidents/{incident.id}", msg="Facts updated. Re-run classification")
 
 
+@router.post("/incidents/{incident_id}/awareness")
+def incident_awareness_submit(
+    incident_id: str,
+    awareness_at: str = Form(""),
+    use: str = Form(""),
+    change_reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.EDIT_FACTS)),
+):
+    """Confirm the awareness time as shown, give another one, or take the
+    sending system's claim (brief item H2)."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        target = incident.claimed_awareness_at if use == "claim" else _parse_form_datetime(awareness_at)
+    except ValueError:
+        return _redirect(
+            f"/incidents/{incident.id}", err="Nothing saved. Give the time as date and time (UTC)"
+        )
+    try:
+        held = incident_service.confirm_awareness(
+            db, incident, awareness_at=target, actor=user, reason=change_reason
+        )
+    except (incident_service.AwarenessError, approval_service.ApprovalReasonError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}")
+    if held is not None:
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg="The new awareness time would move a deadline later, so it is held for a second "
+            "person's check",
+        )
+    return _redirect(f"/incidents/{incident.id}", msg=f"Awareness time confirmed by {user.display_label()}")
+
+
 @router.post("/incidents/{incident_id}/classify")
 def incident_classify_submit(
     incident_id: str, db: Session = Depends(get_db), user: User = Depends(page_permission(Action.CLASSIFY))

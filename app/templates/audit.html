@@ -103,4 +103,39 @@
   {% endif %}
   {% endif %}
 </div>
+
+<section class="card card-flush deliveries-card" aria-labelledby="deliveries-heading">
+  <div class="card-pad">
+    <h2 id="deliveries-heading">Webhook calls</h2>
+    <p class="muted">Every call to the webhook, newest first, with the source whose secret signed it. An invalid
+      payload from a known source is kept for you to look at; nothing else of a call is kept beyond its hash.
+      The {{ deliveries|length }} most recent are shown; <code>GET /api/webhook-deliveries</code> lists more.</p>
+  </div>
+  {% if not deliveries %}
+    <div class="empty"><p>No webhook calls yet.</p></div>
+  {% else %}
+  <div class="table-wrap">
+    <table class="audit-table deliveries-table">
+      <thead>
+        <tr><th scope="col">When</th><th scope="col">Source</th><th scope="col">Outcome</th><th scope="col">Detail</th><th scope="col">Incident</th><th scope="col">Body hash</th></tr>
+      </thead>
+      <tbody>
+        {% for d in deliveries %}
+        <tr>
+          <td class="cell-when">{{ d.received_at|localtime(tz, '%Y-%m-%d %H:%M:%S') }}</td>
+          <td>{% if d.source %}<strong>{{ d.source }}</strong>{% else %}<span class="muted">unknown</span>{% endif %}</td>
+          <td><span class="badge badge-delivery-{{ d.outcome.value }}">{{ d.outcome.value.replace('_', ' ') }}</span></td>
+          <td class="cell-what">{{ d.detail }}
+            {% if d.quarantined_body %}
+            <details class="quarantine"><summary>Quarantined payload</summary><pre>{{ d.quarantined_body }}</pre></details>
+            {% endif %}</td>
+          <td class="cell-incident">{% if d.incident_id %}<a href="/incidents/{{ d.incident_id }}">Open incident</a>{% else %}<span class="muted no-incident">none</span>{% endif %}</td>
+          <td class="cell-hash">{% if d.body_sha256 %}<span class="hash" title="{{ d.body_sha256 }}">{{ d.body_sha256[:12] }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
 {% endblock %}

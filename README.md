@@ -44,9 +44,11 @@ the tool drafts and exports, and a person submits.
 ## What it does
 
 1. **Intake.** One documented JSON webhook any SIEM/EDR/scanner can post to, plus a manual form.
-   The same alert sent twice (same `source_system` and `source_reference`)
-   returns the existing incident and logs the repeat delivery without
-   touching its facts, also when the two arrive at the same moment.
+   Each sending system signs its calls with its own secret, and the source
+   is whoever's secret verified, never what the payload says. The same
+   alert sent twice (same source and `source_reference`) returns the
+   existing incident and logs the repeat delivery without touching its
+   facts, also when the two arrive at the same moment.
 2. **Classification.** A transparent, versioned, *rules-as-data* engine returns
    `reportable` / `not_reportable` / `needs_human_input` per framework, with
    which rules fired and which facts are still missing, in plain language.
@@ -200,6 +202,14 @@ the tool drafts and exports, and a person submits.
     reference or receipt. The follow-up clocks run from the authority's
     time. A rejection opens that deadline again until a correction is sent;
     the clocks that run from the rejected report keep running from it.
+18. **A sender only claims its times.** The detection and awareness times an
+    alert carries are kept as the sender's claims next to the moment it
+    arrived. The awareness time starts at receipt until a named person
+    confirms it or gives the right one on the incident page (taking the
+    sender's time is one click); moving it later on a confirmed incident
+    still waits for a second person. Every webhook call, refused or not, is
+    logged with its source, time and body hash, and an invalid payload from
+    a known source is kept for a person to look at, on the Audit page.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -347,7 +357,7 @@ Everything else is a thin layer around them.
 ## Quick start
 
 ```bash
-cp .env.example .env          # set JWT_SECRET_KEY / WEBHOOK_TOKEN for anything beyond a demo
+cp .env.example .env          # set JWT_SECRET_KEY / WEBHOOK_SOURCES for anything beyond a demo
 docker compose up --build     # Postgres + app; migrations and demo seed run on start
 ```
 
@@ -359,7 +369,7 @@ Open <http://localhost:8000> and log in with one of the seeded demo accounts:
 | `compliance@corvin.demo` | `CorvinDemo!2026` | compliance: drafts, exports, records submissions, audit trail |
 | `admin@corvin.demo` | `CorvinDemo!2026` | admin: users and customer config (authorities, timezone) |
 
-With `APP_ENV=production` the app refuses to start on weak secrets: any placeholder the repository publishes (the built-in defaults and every value in `.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the 32 bytes RFC 7518 requires for HS256. Generate real ones with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`. The demo accounts are never created there either: the container skips the seed and the seed script itself refuses to run, since their password is public. Create the first admin instead, then add everyone else under **Users**:
+With `APP_ENV=production` the app refuses to start on weak secrets: any placeholder the repository publishes (the built-in defaults and every value in `.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the 32 bytes RFC 7518 requires for HS256. Generate a JWT secret with `python -c 'import secrets; print(secrets.token_urlsafe(48))'` and webhook secrets as `.env.example` shows. The demo accounts are never created there either: the container skips the seed and the seed script itself refuses to run, since their password is public. Create the first admin instead, then add everyone else under **Users**:
 
 ```bash
 docker compose exec web python -m scripts.create_admin --email you@example.eu --name "Your Name"
@@ -370,13 +380,14 @@ It asks for the password twice without echoing it (or reads `CORVIN_ADMIN_PASSWO
 ### Ten-minute demo
 
 ```bash
-CORVIN_URL=http://localhost:8000 CORVIN_WEBHOOK_TOKEN=<your token> \
-  python scripts/phishing_scanner_webhook_client.py
+CORVIN_URL=http://localhost:8000 python scripts/phishing_scanner_webhook_client.py
 ```
 
 That sends a confirmed phishing-borne data exfiltration the way an email/threat
-scanner would, with `personal_data_involved` already set, so the GDPR path
-lights up. Then in the dashboard: run classification, confirm, watch three
+scanner would, signed with the demo source's published secret (set
+`CORVIN_WEBHOOK_SECRET` for a real one), with `personal_data_involved` already
+set, so the GDPR path lights up. Then in the dashboard: confirm the awareness
+time, run classification, confirm, watch three
 clocks appear, generate the DORA initial and GDPR Art. 33 drafts, edit a
 placeholder, approve the text, export PDF, record it as sent with the
 authority's reference, download the audit trail.
@@ -385,12 +396,15 @@ authority's reference, download the audit trail.
 
 ```
 POST /webhook/incidents
-X-Webhook-Token: <WEBHOOK_TOKEN>
+Content-Type: application/json
+webhook-id: msg_2KWPBgLlAfxdpx2AI54pPJ85f4W
+webhook-timestamp: 1773130500
+webhook-signature: v1,<base64 HMAC-SHA256>
 ```
 ```json
 {
+  "schema_version": 1,
   "title": "Phishing-borne data exfiltration",
-  "source_system": "wazuh",
   "source_reference": "alert-12345",
   "detected_at": "2026-03-10T08:00:00Z",
   "awareness_at": "2026-03-10T08:15:00Z",
@@ -405,8 +419,39 @@ X-Webhook-Token: <WEBHOOK_TOKEN>
 }
 ```
 
+Each sending system is listed in `WEBHOOK_SOURCES` with its own secret (two
+while one is being replaced) and calls-per-minute limit. A call is signed the
+[Standard Webhooks](https://www.standardwebhooks.com/) way: HMAC-SHA256, keyed
+with the base64 bytes after `whsec_`, over `{webhook-id}.{webhook-timestamp}.{body}`
+(the raw body as sent), base64 in `webhook-signature` after `v1,`; the
+reference libraries for most languages do this. The incident's source is the
+source whose secret verified. `source_system` may be left out; if given, it
+must name that source (`422` otherwise). A timestamp more than five minutes
+from the server's clock is refused (`401`), and the same `webhook-id` again
+answers `200` with the incident it led to and changes nothing, so a sender
+can retry safely. Bodies over `WEBHOOK_MAX_BODY_BYTES` (256 KiB) get `413`; a
+source over its limit gets `429` with `Retry-After: 60`, and the limit is
+counted in the database, so it holds across restarts and workers.
+
+`detected_at` and `awareness_at` are the sender's claims, kept as
+`claimed_detected_at` and `claimed_awareness_at` next to `received_at`. The
+incident's `awareness_at` starts at `received_at`; `detected_at` is the claim,
+never later than receipt, and a claim in the future is refused. A person
+confirms the awareness time with `POST /api/incidents/{id}/awareness` (no body:
+as it stands; or `awareness_at`, and a `reason` if it moves a deadline later on
+a confirmed incident, which then answers `202` and waits for a second person).
+The incident shows `awareness_confirmed_by` and `awareness_confirmed_at`.
+
+Every call is logged with its outcome (`accepted`, `duplicate`,
+`unauthorized`, `invalid`, `too_large`, `rate_limited`), the source that
+signed it (none when no secret verified), the time and the SHA-256 of the
+body. An invalid payload from a known source is kept for a person to look at;
+nothing else of a call is kept beyond its hash. Compliance and admins read the
+log on the Audit page and with `GET /api/webhook-deliveries` (`outcome`,
+`source`, `limit`).
+
 A new incident answers `201` with `"repeat_delivery": false`. Sending an alert
-with the same `source_system` and `source_reference` again answers `200` with
+with the same source and `source_reference` again answers `200` with
 the existing incident and `"repeat_delivery": true`; the repeat is in the audit
 trail with a hash of its payload and the names of any facts that differed, and
 the incident's facts are not changed. On a confirmed incident, a repeat whose
@@ -436,10 +481,11 @@ default the latest export of the approved text), `authority_reference` and
 `note`, or `receipt`), and optionally `authority_reference` and
 `receipt_sha256`.
 
-Only `title` and `source_system` are required. Every `facts` field is optional;
-what the sender doesn't know comes back as *needs human input* rather than a
-guess. The full field list is [`app/schemas/facts.py`](app/schemas/facts.py);
-the endpoint is token-authenticated and rate-limited. The OpenAPI spec is at
+Only `schema_version` (`1`) and `title` are required. Every `facts` field is
+optional; what the sender doesn't know comes back as *needs human input*
+rather than a guess. The full field list is
+[`app/schemas/facts.py`](app/schemas/facts.py) and the payload is
+[`app/schemas/webhook.py`](app/schemas/webhook.py). The OpenAPI spec is at
 `/docs` when running.
 
 `GET /api/incidents` lists newest first and takes `q` (search), `status`
@@ -476,7 +522,9 @@ health check.
 | Variable | Purpose | Default |
 |---|---|---|
 | `DATABASE_URL` | SQLAlchemy URL (Postgres in prod, SQLite works for local/tests) | compose-internal Postgres |
-| `JWT_SECRET_KEY`, `WEBHOOK_TOKEN` | Session signing (HS256, at least 32 bytes) / webhook shared secret | placeholders (refused in production) |
+| `JWT_SECRET_KEY` | Session signing (HS256, at least 32 bytes) | a placeholder (refused in production) |
+| `WEBHOOK_SOURCES` | The systems allowed to post alerts, as JSON: `{"name": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}`, one or two secrets each (24 to 64 random bytes, base64). A malformed entry stops startup | the demo `phishing-scanner` source with a published secret (refused in production) |
+| `WEBHOOK_MAX_BODY_BYTES` | Largest webhook body read | `262144` |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` | Optional prose polish for drafts; a classifier refusal is retried server-side on a fallback model, and the draft records which model wrote it | unset (templates only) · `claude-opus-5-5` · `medium` |
 | `LLM_PROVIDER`, `VERTEX_PROJECT_ID`, `VERTEX_REGION` | Which endpoint drafting calls: the Claude API, or Claude on Vertex AI (Google credentials). Only Vertex AI with `VERTEX_REGION=eu` counts as EU | `anthropic`, unset, unset |
 | `ALLOW_NON_EU_LLM` | Data-residency gate for any endpoint without an EU guarantee (the environment key; an admin must also confirm in Settings) | `false` |
@@ -524,6 +572,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |
 | `test_polish_guard.py`, `test_polish_review.py`, `test_draft_lock.py` | AI polish limited to prose (field lines, numbers, dates, names and negations kept); the diff and named acceptance before export; submitted drafts locked, corrections as new versions, and SHA-256 of every draft text and exported file in the audit trail |
 | `test_submission_evidence.py` | Approval by one compliance user (refused with a placeholder left, withdrawn by an edit, kept by an export); recording as sent only approved text, with the hash of the exported or uploaded file, the authority's time (not the future, not before the file was exported), reference or receipt; back-dated or reference-less records marked unverified, per-authority settings; follow-up clocks from the authority's time; acceptance, rejection reopening the milestone, and the page forms |
+| `test_signed_webhooks.py` | Signed calls per source (two secrets during a rotation, several signatures, the old shared token refused), stale timestamps, replays and two copies at once processed once, the source from the credential not the payload, quarantined invalid payloads, the size limit, per-source limits counted in the database, receipt-time awareness with the claims kept, confirming or moving it by name (held when it loosens a deadline), the delivery log on the Audit page and the demo sender's signature |
 | `test_duplicate_alerts.py` | The same alert twice returning the existing incident, the repeat logged without overwriting facts, concurrent deliveries creating one incident, alerts without a reference still creating new ones |
 | `test_services_db.py` | Submitted drafts re-anchoring DORA clocks, sign-off provenance, closing incidents |
 | `test_closure.py` | Closing refused through the API, the dashboard and the service while deadlines are open; exceptions for compliance only, with a listed reason and a justification hashed into the trail; the "Closed with exceptions" register; reminders continuing after such a closure; no other code path that closes |
@@ -586,9 +635,12 @@ Screenshots in `docs/screenshots/` are regenerated with
   run Corvin as a role that does not own the tables. An incident's export
   cannot prove it includes all of that incident's events, and other
   incidents' hash format 1 events are checked by linkage only.
-- Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens; the
-  webhook rate limiter is in-process. Both are adequate for a single-instance
-  MVP and called out in code where they'd need replacing.
+- Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens, which
+  is adequate for a single-instance MVP and called out in code.
+- The webhook's per-source limit counts in the database without a lock, so
+  a burst arriving at once on several workers can overshoot it slightly.
+  Calls that fail the signature check are logged but not limited: put a
+  reverse proxy limit in front of the endpoint if it faces the internet.
 
 ## License
 

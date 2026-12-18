@@ -173,7 +173,8 @@ def test_a_second_person_applies_the_held_time(app_client):
 
     trail = app_client.get(f"/api/incidents/{incident_id}/audit", headers=bearer(app_client, "admin"))
     events = trail.json()["events"]
-    [changed] = [e for e in events if e["event_type"] == "incident.timestamps_changed"]
+    # The last change of time; the first is the analyst confirming the sender's claim.
+    changed = [e for e in events if e["event_type"] == "incident.timestamps_changed"][-1]
     assert "Ada Admin" in changed["summary"] and "Alice Analyst" in changed["summary"]
     assert [e for e in events if e["event_type"] == "deadlines.calculated"][-1]["payload"]["version"] == 2
 

@@ -11,33 +11,56 @@ rather than causing a failure.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 from .facts import IncidentFacts
 
+# The payload format this endpoint reads. A sender states it, so a later
+# format can be told apart instead of being misread.
+SCHEMA_VERSION = 1
+
 
 class WebhookIncidentIn(BaseModel):
-    title: str
+    schema_version: Literal[1] = Field(description="The payload format; 1 is the only one so far")
+    title: str = Field(min_length=1, max_length=300)
     description: str = ""
-    source_system: str = Field(
-        description="Free-text name of the sending system, e.g. 'wazuh', 'sentinel', 'phishing-scanner'"
+    source_system: str | None = Field(
+        default=None,
+        description=(
+            "Optional. The source is the one whose secret signed the call; if this is given it must "
+            "name that source, or the call is refused"
+        ),
     )
     source_reference: str | None = Field(
-        default=None, description="The sending system's own event/alert ID, for correlation"
+        default=None, max_length=200, description="The sending system's own event/alert ID, for correlation"
     )
-    detected_at: datetime | None = None
+    detected_at: datetime | None = Field(
+        default=None, description="The sender's detection time, kept as its claim; not after receipt"
+    )
     awareness_at: datetime | None = Field(
         default=None,
-        description="When the organization became aware, if known/different from detection",
+        description=(
+            "The sender's claim of when the organization became aware. Kept as a claim: the awareness "
+            "time starts at receipt until a named person confirms or moves it"
+        ),
     )
     facts: IncidentFacts = IncidentFacts()
 
     @field_validator("source_system")
     @classmethod
-    def _strip_system(cls, value: str) -> str:
-        return value.strip()
+    def _strip_system(cls, value: str | None) -> str | None:
+        return (value or "").strip() or None
+
+    @field_validator("detected_at", "awareness_at")
+    @classmethod
+    def _utc(cls, value: datetime | None) -> datetime | None:
+        # A time without an offset is read as UTC, as everywhere in Corvin.
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
 
     @field_validator("source_reference")
     @classmethod

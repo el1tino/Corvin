@@ -281,6 +281,27 @@ pre.draft { white-space: pre-wrap; background: #f8fafc; padding: 14px; border-ra
 }
 .send-form input[type=file] { width: auto; max-width: 100%; }
 .check-facts .when { white-space: nowrap; }
+/* Webhook calls on the audit page (brief item H2). */
+.deliveries-card { margin-top: 18px; }
+.deliveries-card .card-pad { padding: 18px 20px 6px; }
+.deliveries-card .card-pad h2 { margin-top: 0; }
+.badge-delivery-accepted { background: var(--ok-soft); color: var(--ok); }
+.badge-delivery-duplicate { background: #f1f5f9; color: var(--muted); }
+.badge-delivery-unauthorized, .badge-delivery-invalid { background: var(--danger-soft); color: var(--danger); }
+.badge-delivery-too_large, .badge-delivery-rate_limited { background: var(--warn-soft); color: var(--warn); }
+.quarantine pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; font-size: 0.75rem; }
+/* Confirming the awareness time (brief item H2). */
+.awareness-form { margin: 8px 0 16px; }
+.awareness-form summary { cursor: pointer; font-weight: 600; }
+.awareness-form form { margin-top: 8px; }
+.awareness-form .awareness-buttons { margin-top: 12px; }
+.awareness-form input[type=datetime-local] { max-width: 260px; }
+.awareness-form textarea { max-width: 520px; }
+@media (max-width: 600px) {
+  /* Label above value on a phone, so neither column is squeezed. */
+  .kv { grid-template-columns: 1fr; gap: 0; }
+  .kv dd { margin-bottom: 8px; }
+}
 .check-waiting, .check-rejected { border-left: 4px solid var(--warn); padding-left: 12px; }
 .check-alone { border-left: 4px dashed var(--warn); padding-left: 12px; }
 .badge-check-waiting { background: var(--warn-soft); color: var(--warn); }

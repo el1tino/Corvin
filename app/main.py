@@ -24,6 +24,7 @@ from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
 from .api.routes_user_pages import router as user_pages_router
 from .api.routes_users import router as users_router
+from .api.routes_webhook import deliveries_router as webhook_deliveries_router
 from .api.routes_webhook import router as webhook_router
 from .audit.checkpoint import SigningKeyError, load_signing_key
 from .auth.deps import LoginRequired, PasswordChangeRequired
@@ -76,7 +77,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if weak and settings.is_production:
         raise RuntimeError(
             f"Refusing to start in production with weak secrets: {'; '.join(weak)}. "
-            "Generate real ones, e.g. `python -c 'import secrets; print(secrets.token_urlsafe(48))'`."
+            "Generate real ones; .env.example shows how for each."
         )
     if weak:
         logger.warning("Weak secrets in use (%s). Fine for a demo, not for real use.", "; ".join(weak))
@@ -186,6 +187,7 @@ async def _add_security_headers(request: Request, call_next):
 
 app.include_router(auth_router)
 app.include_router(webhook_router)
+app.include_router(webhook_deliveries_router)
 app.include_router(incidents_router)
 app.include_router(drafts_router)
 app.include_router(approvals_router)

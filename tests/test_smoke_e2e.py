@@ -22,8 +22,16 @@ def test_full_demo_walkthrough(app_client):
     assert resp.status_code == 200, resp.text
     assert app_client.get("/api/config", headers=compliance).json()["entity_name"] == "Acme Fintech BV"
 
-    # 1. The phishing scanner fires the webhook.
-    incident_id = post_webhook(app_client)["id"]
+    # 1. The phishing scanner fires the signed webhook; compliance confirms
+    #    the awareness time the scanner claimed (it starts at receipt).
+    alert = post_webhook(app_client, confirm_awareness=False)
+    incident_id = alert["id"]
+    resp = app_client.post(
+        f"/api/incidents/{incident_id}/awareness",
+        json={"awareness_at": alert["claimed_awareness_at"]},
+        headers=compliance,
+    )
+    assert resp.json()["awareness_confirmed_by"] == "Cara Compliance (compliance)"
 
     # 2. It appears on the dashboard list.
     assert any(i["id"] == incident_id for i in app_client.get("/api/incidents", headers=compliance).json())

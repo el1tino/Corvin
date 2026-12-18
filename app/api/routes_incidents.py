@@ -10,6 +10,7 @@ from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import Incident, IncidentSource, IncidentStatus, User
 from ..schemas.incident import (
+    AwarenessIn,
     ClassificationConfirmIn,
     IncidentCloseIn,
     IncidentCreateManual,
@@ -109,6 +110,33 @@ def update_incident_facts(
             actor=user,
             reason=payload.reason,
         )
+    except approval_service.ApprovalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/awareness")
+def confirm_awareness(
+    payload: AwarenessIn,
+    response: Response,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
+) -> dict:
+    """Confirm the awareness time as it stands, or give the right one (brief
+    item H2). The person is recorded by name. A time that would move a
+    deadline later on a confirmed incident is held for a second person: 202,
+    with the check in `approvals`."""
+    try:
+        held = incident_service.confirm_awareness(
+            db, incident, awareness_at=payload.awareness_at, actor=user, reason=payload.reason
+        )
+    except incident_service.AwarenessClosedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except incident_service.AwarenessError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except approval_service.ApprovalReasonError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     if held is not None:

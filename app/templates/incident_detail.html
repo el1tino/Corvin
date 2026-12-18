@@ -24,7 +24,16 @@
   </div>
   <dl class="kv">
     <dt>Detected</dt><dd>{{ incident.detected_at|localtime(tz) }}</dd>
-    <dt>Awareness</dt><dd>{{ incident.awareness_at|localtime(tz) }}</dd>
+    <dt>Awareness</dt>
+    <dd>{{ incident.awareness_at|localtime(tz) }}
+      {% if incident.awareness_confirmed_by %}<span class="muted">(confirmed by {{ incident.awareness_confirmed_by.display_label() }}, {{ incident.awareness_confirmed_at|localtime(tz) }})</span>
+      {% elif incident.awareness_at %}<span class="badge badge-pending_confirmation">not confirmed</span>{% endif %}</dd>
+    {% if incident.received_at %}
+    <dt>Alert received</dt>
+    <dd>{{ incident.received_at|localtime(tz) }} <span class="muted">from {{ incident.source_system }}</span></dd>
+    <dt>The sender's claims</dt>
+    <dd>detected {{ incident.claimed_detected_at|localtime(tz) }}, aware {{ incident.claimed_awareness_at|localtime(tz) }}</dd>
+    {% endif %}
     <dt>First classification confirmed</dt>
     <dd>{{ incident.classification_confirmed_at|localtime(tz) }}</dd>
     {% if major_at %}
@@ -42,6 +51,36 @@
     <dd>{{ incident.closure_justification }}</dd>
     {% endif %}
   </dl>
+  {% if incident.status.value != 'closed' and incident.awareness_at and can('edit_facts') %}
+  {% set unconfirmed = not incident.awareness_confirmed_by %}
+  {% set claim = incident.claimed_awareness_at %}
+  <details class="awareness-form{{ ' flash flash-warn' if unconfirmed }}"{{ ' open' if unconfirmed }}>
+    <summary>{{ 'The awareness time has not been confirmed by a person' if unconfirmed else 'Confirm or change the awareness time' }}</summary>
+    {% if unconfirmed and incident.awareness_at == incident.received_at %}
+    <p>It is the time the alert arrived. The sending system's claim is kept, but only a person confirms when the
+      organisation became aware: the deadlines run from it.</p>
+    {% elif unconfirmed %}
+    <p>The sending system set it, before Corvin kept senders' times as claims. Confirm it or give the right
+      one: the deadlines run from it.</p>
+    {% endif %}
+    <form method="post" action="/incidents/{{ incident.id }}/awareness">
+      <label for="awareness-at">Awareness at (UTC)</label>
+      <input type="datetime-local" id="awareness-at" name="awareness_at"
+             value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') }}">
+      {% if incident.classification_confirmed_at %}
+      <label for="awareness-reason">Reason, if the new time moves a deadline later</label>
+      <textarea id="awareness-reason" name="change_reason" rows="2" maxlength="5000"></textarea>
+      {% endif %}
+      <div class="btn-row awareness-buttons">
+        <button class="btn mt-0" type="submit">Confirm this time as {{ user.full_name }}</button>
+        {% if claim and claim != incident.awareness_at %}
+        <button class="btn secondary mt-0" type="submit" name="use" value="claim">Use the sender's time,
+          {{ claim|localtime(tz) }}</button>
+        {% endif %}
+      </div>
+    </form>
+  </details>
+  {% endif %}
   {% if incident.closure_exception and open_obligations %}
   <p class="flash flash-warn" role="note">Closed with an exception while statutory deadlines were open. They still
     apply and reminders keep running until each submission is recorded.</p>

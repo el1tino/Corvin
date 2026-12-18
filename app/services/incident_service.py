@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -52,9 +52,14 @@ def create_incident(
     awareness_at: datetime | None = None,
     created_by: User | None = None,
     source_key: str | None = None,
+    received_at: datetime | None = None,
+    claimed_detected_at: datetime | None = None,
+    claimed_awareness_at: datetime | None = None,
 ) -> Incident:
     if created_by is not None:
         permissions.require(created_by, Action.CREATE_INCIDENT)
+    # A person who enters an awareness time has confirmed it, by name.
+    confirmed = created_by is not None and awareness_at is not None
     incident = Incident(
         title=title,
         description=description,
@@ -66,6 +71,11 @@ def create_incident(
         facts=facts or {},
         detected_at=detected_at,
         awareness_at=awareness_at,
+        received_at=received_at,
+        claimed_detected_at=claimed_detected_at,
+        claimed_awareness_at=claimed_awareness_at,
+        awareness_confirmed_by_id=created_by.id if confirmed else None,
+        awareness_confirmed_at=datetime.now(UTC) if confirmed else None,
         created_by_id=created_by.id if created_by else None,
     )
     db.add(incident)
@@ -80,6 +90,16 @@ def create_incident(
             "source": source.value,
             "source_system": source_system,
             "source_reference": source_reference,
+            **(
+                {
+                    "received_at": _utc_iso(received_at),
+                    "claimed_detected_at": _utc_iso(claimed_detected_at),
+                    "claimed_awareness_at": _utc_iso(claimed_awareness_at),
+                    "awareness_at": _utc_iso(awareness_at),
+                }
+                if received_at
+                else {}
+            ),
         },
         incident_id=incident.id,
         actor_id=created_by.id if created_by else None,
@@ -207,11 +227,17 @@ def receive_webhook_incident(
     source_reference: str | None,
     raw_payload: dict | None,
     facts: dict[str, Any],
+    received_at: datetime,
     description: str = "",
-    detected_at: datetime | None = None,
-    awareness_at: datetime | None = None,
+    claimed_detected_at: datetime | None = None,
+    claimed_awareness_at: datetime | None = None,
 ) -> tuple[Incident, bool]:
     """An alert from a webhook: (incident, created).
+
+    The sender only claims its times (brief item H2). Both claims are kept;
+    the awareness time starts at receipt until a named person confirms or
+    moves it (confirm_awareness), and the detection time is the claimed one,
+    never later than receipt.
 
     The same source_system and source_reference returns the incident that
     alert already created, logs the repeat and changes nothing on it. Two
@@ -239,8 +265,11 @@ def receive_webhook_incident(
                 source_key=key,
                 raw_payload=raw_payload,
                 facts=facts,
-                detected_at=detected_at,
-                awareness_at=awareness_at,
+                detected_at=min(claimed_detected_at, received_at) if claimed_detected_at else None,
+                awareness_at=received_at,
+                received_at=received_at,
+                claimed_detected_at=claimed_detected_at,
+                claimed_awareness_at=claimed_awareness_at,
             )
         except IntegrityError:
             db.rollback()  # lost a race; look again
@@ -283,14 +312,7 @@ def update_facts(
         for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
         if new_value is not None and getattr(incident, name) != new_value
     }
-    moves = []
-    if changed_times and (run := latest_confirmed_run(incident)) is not None:
-        moves = clock_service.deadline_changes(incident, run, times=changed_times)
-    looser = [m for m in moves if m.looser]
-    if looser:
-        reason = approval_service.required_reason(
-            {"times": f"This would move a deadline later: {looser[0].text}"}, reason, held=True
-        )
+    moves, reason = _time_moves(incident, changed_times, reason)
 
     before = dict(incident.facts)
     incident.facts = facts
@@ -310,32 +332,125 @@ def update_facts(
     _recheck(
         db, incident, trigger="an edit to the facts", actor_id=actor.id, actor_label=actor.display_label()
     )
-    check = None
-    if looser:
-        before_times = {name: _utc_iso(getattr(incident, name)) for name in changed_times}
-        after_times = {name: _utc_iso(value) for name, value in changed_times.items()}
-        check = approval_service.request_change(
-            db,
-            incident,
-            kind=approval_service.KIND_TIMESTAMPS,
-            subject_id=incident.id,
-            summary="; ".join(
-                f"{_TIME_NAMES[name].capitalize()} {_shown(before_times[name])} to {_shown(iso)}"
-                for name, iso in after_times.items()
-            ),
-            before=before_times,
-            after=after_times,
-            effects=[m.text for m in moves],
-            frameworks=list(dict.fromkeys(m.framework for m in looser)),
-            actor=actor,
-            reason=reason,
-            now=datetime.now(UTC),
-        )
-    elif changed_times:
-        _set_times(db, incident, changed_times, actor=actor)
+    check = _hold_or_set_times(db, incident, changed_times, moves, actor=actor, reason=reason)
     db.commit()
     db.refresh(incident)
     return check
+
+
+class AwarenessError(ValueError):
+    """An awareness time that cannot be confirmed (the message says why)."""
+
+
+class AwarenessClosedError(AwarenessError):
+    """The incident is closed; its times no longer change."""
+
+
+def confirm_awareness(
+    db: Session,
+    incident: Incident,
+    *,
+    awareness_at: datetime | None = None,
+    actor: User,
+    reason: str | None = None,
+) -> Approval | None:
+    """A named person confirms the awareness time, or moves it (brief item H2).
+
+    Without a new time the current one is confirmed as it stands. A new
+    time is set as by an edit to the facts, by the same rule: on a confirmed
+    incident, one that would move a deadline still to meet later waits for
+    a second person's check (brief item C6) and is returned, and needs a
+    reason. Whoever sets the time is recorded as having confirmed it.
+    """
+    permissions.require(actor, Action.EDIT_FACTS)
+    if incident.status is IncidentStatus.CLOSED:
+        raise AwarenessClosedError("The incident is closed")
+    target = awareness_at or incident.awareness_at
+    if target is None:
+        raise AwarenessError("Give the time the organisation became aware of the incident")
+    if target > datetime.now(UTC) + CLOCK_SKEW:
+        raise AwarenessError("The awareness time is in the future")
+    if target != incident.awareness_at:
+        changed = {"awareness_at": target}
+        moves, reason = _time_moves(incident, changed, reason)
+        check = _hold_or_set_times(db, incident, changed, moves, actor=actor, reason=reason)
+    else:
+        check = None
+        incident.awareness_confirmed_by_id = actor.id
+        incident.awareness_confirmed_at = datetime.now(UTC)
+        append_event(
+            db,
+            event_type="incident.awareness_confirmed",
+            summary=f"{actor.display_label()} confirmed the awareness time {_shown(_utc_iso(target))}",
+            payload={
+                "awareness_at": _utc_iso(target),
+                "received_at": _utc_iso(incident.received_at),
+                "claimed_awareness_at": _utc_iso(incident.claimed_awareness_at),
+            },
+            incident_id=incident.id,
+            actor_id=actor.id,
+            actor_label=actor.display_label(),
+        )
+    db.commit()
+    db.refresh(incident)
+    return check
+
+
+# How far ahead of Corvin's clock a time may be and still count as now.
+CLOCK_SKEW = timedelta(minutes=5)
+
+
+def _time_moves(
+    incident: Incident, changed_times: dict[str, datetime], reason: str | None
+) -> tuple[list, str | None]:
+    """The deadline moves a change of time makes on a confirmed incident,
+    and the reason, required (ApprovalReasonError) when one moves later."""
+    moves = []
+    if changed_times and (run := latest_confirmed_run(incident)) is not None:
+        moves = clock_service.deadline_changes(incident, run, times=changed_times)
+    looser = [m for m in moves if m.looser]
+    if looser:
+        reason = approval_service.required_reason(
+            {"times": f"This would move a deadline later: {looser[0].text}"}, reason, held=True
+        )
+    return moves, reason
+
+
+def _hold_or_set_times(
+    db: Session,
+    incident: Incident,
+    changed_times: dict[str, datetime],
+    moves: list,
+    *,
+    actor: User,
+    reason: str | None,
+) -> Approval | None:
+    """Set the new times, or hold them for a second person when one would
+    move a deadline later; the held check is returned."""
+    looser = [m for m in moves if m.looser]
+    if not looser:
+        if changed_times:
+            _set_times(db, incident, changed_times, actor=actor)
+        return None
+    before_times = {name: _utc_iso(getattr(incident, name)) for name in changed_times}
+    after_times = {name: _utc_iso(value) for name, value in changed_times.items()}
+    return approval_service.request_change(
+        db,
+        incident,
+        kind=approval_service.KIND_TIMESTAMPS,
+        subject_id=incident.id,
+        summary="; ".join(
+            f"{_TIME_NAMES[name].capitalize()} {_shown(before_times[name])} to {_shown(iso)}"
+            for name, iso in after_times.items()
+        ),
+        before=before_times,
+        after=after_times,
+        effects=[m.text for m in moves],
+        frameworks=list(dict.fromkeys(m.framework for m in looser)),
+        actor=actor,
+        reason=reason,
+        now=datetime.now(UTC),
+    )
 
 
 def _set_times(
@@ -356,6 +471,12 @@ def _set_times(
             setattr(incident, name, new_value)
     if not timestamp_changes:
         return
+    if "awareness_at" in timestamp_changes:
+        # Whoever sets the awareness time has confirmed it (brief item H2);
+        # undoing a held change back to no time leaves nothing confirmed.
+        confirmed = incident.awareness_at is not None
+        incident.awareness_confirmed_by_id = actor.id if confirmed else None
+        incident.awareness_confirmed_at = datetime.now(UTC) if confirmed else None
     described = "; ".join(
         f"{name.replace('_at', '').replace('detected', 'detection')} time "
         f"{change['from'] or 'unset'} -> {change['to'] or 'unset'}"

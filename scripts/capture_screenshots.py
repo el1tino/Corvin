@@ -13,12 +13,17 @@ Only needed when the UI changes; the images are committed.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import os
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -26,8 +31,28 @@ import requests
 from playwright.sync_api import sync_playwright
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
-WEBHOOK_TOKEN = "screenshot-webhook-token"
 PASSWORD = "CorvinDemo!2026"
+# One sending system per alert source in the demo, each with its own secret.
+SOURCES = ("phishing-scanner", "datadog", "cloudflare", "wazuh", "intune")
+SECRETS = {
+    name: "whsec_" + base64.b64encode(hashlib.sha256(f"screenshots {name}".encode()).digest()).decode()
+    for name in SOURCES
+}
+
+
+def _signed_post(base: str, body: dict) -> dict:
+    """POST an alert signed the Standard Webhooks way with its source's secret."""
+    raw = json.dumps({"schema_version": 1, **body}).encode()
+    message_id, timestamp = f"msg_{uuid.uuid4().hex}", str(int(time.time()))
+    key = base64.b64decode(SECRETS[body["source_system"]].removeprefix("whsec_"))
+    digest = hmac.new(key, f"{message_id}.{timestamp}.".encode() + raw, hashlib.sha256).digest()
+    headers = {
+        "Content-Type": "application/json",
+        "webhook-id": message_id,
+        "webhook-timestamp": timestamp,
+        "webhook-signature": "v1," + base64.b64encode(digest).decode(),
+    }
+    return requests.post(f"{base}/webhook/incidents", data=raw, headers=headers, timeout=5).json()
 
 
 def _free_port() -> int:
@@ -55,10 +80,9 @@ def _seed_demo_incident(base: str) -> str:
     auth = {"Authorization": f"Bearer {token}"}
 
     now = datetime.now(UTC)
-    incident = requests.post(
-        f"{base}/webhook/incidents",
-        headers={"X-Webhook-Token": WEBHOOK_TOKEN},
-        json={
+    incident = _signed_post(
+        base,
+        {
             "title": "Phishing-borne exfiltration of customer CRM export",
             "description": (
                 "A finance team mailbox was compromised via a credential-phishing link. The attacker used "
@@ -97,19 +121,29 @@ def _seed_demo_incident(base: str) -> str:
                 "affects_other_persons_considerable_damage": False,
             },
         },
-        timeout=5,
-    ).json()
+    )
     incident_id = incident["id"]
+
+    def confirm_claim(alert: dict) -> None:
+        # A person confirms the time the sender claimed; it starts at receipt.
+        if alert.get("claimed_awareness_at"):
+            requests.post(
+                f"{base}/api/incidents/{alert['id']}/awareness",
+                headers=auth,
+                json={"awareness_at": alert["claimed_awareness_at"]},
+                timeout=5,
+            )
+
+    confirm_claim(incident)
 
     # One incident per dashboard state, so every tile and tab has something in it.
     def hook(title: str, system: str, ref: str, aware_hours_ago: float | None = None, facts=None) -> str:
         body = {"title": title, "source_system": system, "source_reference": ref, "facts": facts or {}}
         if aware_hours_ago is not None:
             body["awareness_at"] = (now - timedelta(hours=aware_hours_ago)).isoformat()
-        resp = requests.post(
-            f"{base}/webhook/incidents", headers={"X-Webhook-Token": WEBHOOK_TOKEN}, json=body, timeout=5
-        )
-        return resp.json()["id"]
+        alert = _signed_post(base, body)
+        confirm_claim(alert)
+        return alert["id"]
 
     def classify(i: str, confirm: bool = True) -> None:
         run = requests.post(f"{base}/api/incidents/{i}/classify", headers=auth, timeout=5).json()
@@ -168,7 +202,7 @@ def main() -> None:
         env = {
             **os.environ,
             "DATABASE_URL": f"sqlite:///{tmp}/screenshots.db",
-            "WEBHOOK_TOKEN": WEBHOOK_TOKEN,
+            "WEBHOOK_SOURCES": json.dumps({name: {"secrets": [secret]} for name, secret in SECRETS.items()}),
             "JWT_SECRET_KEY": "screenshot-only-jwt-secret-at-least-32-bytes",
             "DEFAULT_TIMEZONE": "Europe/Helsinki",
         }

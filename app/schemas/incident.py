@@ -25,6 +25,12 @@ class IncidentFactsUpdate(BaseModel):
     reason: str | None = Field(default=None, max_length=5000)
 
 
+class AwarenessIn(BaseModel):
+    # Omitted: confirm the awareness time as it stands (brief item H2).
+    awareness_at: datetime | None = None
+    reason: str | None = Field(default=None, max_length=5000)
+
+
 class ClassificationConfirmIn(BaseModel):
     classification_run_id: str
     # Needed when the decision settles a regime as not reportable while one

@@ -6,9 +6,14 @@ suite against the production database engine; the schema is created and
 dropped around every test.
 """
 
+import base64
 import hashlib
+import hmac
+import json
 import os
 import re
+import time
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,7 +32,25 @@ from app.models import (  # noqa: F401  (import registers every model on Base's 
 )
 
 PASSWORD = "password123"
-WEBHOOK_TOKEN = "test-webhook-token"
+
+
+def _secret(seed: str) -> str:
+    """A Standard Webhooks secret: whsec_ and 32 random-looking bytes, base64."""
+    return "whsec_" + base64.b64encode(hashlib.sha256(seed.encode()).digest()).decode()
+
+
+# Brief item H2: every sending system has its own signing secret (two while
+# one is being rotated), and the source is whichever secret verified.
+WEBHOOK_SECRET = _secret("phishing-scanner")
+ROTATED_SECRET = _secret("phishing-scanner, rotated")
+OTHER_SOURCE_SECRET = _secret("siem")
+WAZUH_SECRET = _secret("wazuh")
+SOURCE_SECRETS = {"phishing-scanner": WEBHOOK_SECRET, "siem": OTHER_SOURCE_SECRET, "wazuh": WAZUH_SECRET}
+WEBHOOK_SOURCES = {
+    "phishing-scanner": {"secrets": [WEBHOOK_SECRET, ROTATED_SECRET]},
+    "siem": {"secrets": [OTHER_SOURCE_SECRET]},
+    "wazuh": {"secrets": [WAZUH_SECRET]},
+}
 USERS = {
     "analyst": ("analyst@example.com", "Alice Analyst", Role.ANALYST),
     "compliance": ("compliance@example.com", "Cara Compliance", Role.COMPLIANCE),
@@ -89,7 +112,7 @@ def app_env(tmp_path, monkeypatch):
     """Point the app at a scratch database with known secrets and no LLM key."""
     monkeypatch.setenv("DATABASE_URL", DB_OVERRIDE or f"sqlite:///{tmp_path / 'app.db'}")
     monkeypatch.setenv("JWT_SECRET_KEY", "test-only-jwt-secret-long-enough-for-both-hs256-and-hs512-keys!!")
-    monkeypatch.setenv("WEBHOOK_TOKEN", WEBHOOK_TOKEN)
+    monkeypatch.setenv("WEBHOOK_SOURCES", json.dumps(WEBHOOK_SOURCES))
     monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     reset_runtime_caches()
@@ -107,7 +130,6 @@ def app_env(tmp_path, monkeypatch):
 @pytest.fixture()
 def app_client(app_env):
     """The FastAPI app on a fresh schema with one user per role seeded."""
-    from app.api import webhook_auth
     from app.auth.security import hash_password
     from app.auth.throttle import login_throttle
     from app.database import get_engine, get_session_factory
@@ -119,7 +141,6 @@ def app_client(app_env):
         session.add(User(email=email, full_name=name, role=role, hashed_password=hash_password(PASSWORD)))
     session.commit()
     session.close()
-    webhook_auth._request_log.clear()
     login_throttle.clear()
 
     with TestClient(app) as client:
@@ -149,6 +170,7 @@ DORA_V2_NOT_MET = {
 }
 
 DEMO_WEBHOOK_PAYLOAD = {
+    "schema_version": 1,
     "title": "Phishing-borne exfiltration of customer records",
     "description": "A mailbox was compromised via a phishing link; a CRM export was exfiltrated.",
     "source_system": "phishing-scanner",
@@ -183,12 +205,52 @@ DEMO_WEBHOOK_PAYLOAD = {
 }
 
 
-def post_webhook(client: TestClient, payload: dict | None = None) -> dict:
-    resp = client.post(
-        "/webhook/incidents", json=payload or DEMO_WEBHOOK_PAYLOAD, headers={"X-Webhook-Token": WEBHOOK_TOKEN}
-    )
+def sign(body: bytes, secret: str, msg_id: str | None = None, ts: int | None = None) -> dict[str, str]:
+    """Standard Webhooks headers for `body`: HMAC-SHA256 over id.timestamp.body
+    with the base64-decoded secret, as a sending system computes them."""
+    msg_id = msg_id or f"msg_{uuid.uuid4().hex}"
+    timestamp = str(int(time.time()) if ts is None else ts)
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    digest = hmac.new(key, f"{msg_id}.{timestamp}.".encode() + body, hashlib.sha256).digest()
+    return {
+        "webhook-id": msg_id,
+        "webhook-timestamp": timestamp,
+        "webhook-signature": "v1," + base64.b64encode(digest).decode(),
+    }
+
+
+def send_webhook(client: TestClient, payload: dict | None = None, *, secret: str | None = None, **signing):
+    """POST an alert signed with its source's secret; returns the response."""
+    payload = {"schema_version": 1, **(payload or DEMO_WEBHOOK_PAYLOAD)}
+    body = json.dumps(payload).encode()
+    secret = secret or SOURCE_SECRETS[payload.get("source_system") or "phishing-scanner"]
+    headers = {"Content-Type": "application/json", **sign(body, secret, **signing)}
+    return client.post("/webhook/incidents", content=body, headers=headers)
+
+
+def post_webhook(client: TestClient, payload: dict | None = None, *, confirm_awareness: bool = True) -> dict:
+    """A new incident from a signed alert. Awareness starts at receipt (brief
+    item H2); unless told not to, an analyst then confirms the time the
+    sender claimed, as a person would, so tests keep their fixed clocks."""
+    resp = send_webhook(client, payload)
     assert resp.status_code == 201, resp.text
-    return resp.json()
+    body = resp.json()
+    claimed = body.get("claimed_awareness_at")
+    if not confirm_awareness or not claimed:
+        return body
+    from sqlalchemy import select
+
+    from app.api.serializers import serialize_incident
+    from app.database import get_session_factory
+    from app.services import incident_service
+
+    with get_session_factory()() as db:
+        incident = db.get(Incident, body["id"])
+        analyst = db.execute(select(User).where(User.email == USERS["analyst"][0])).scalar_one()
+        incident_service.confirm_awareness(
+            db, incident, awareness_at=incident.claimed_awareness_at, actor=analyst
+        )
+        return {**serialize_incident(incident), "repeat_delivery": False}
 
 
 # Given on every confirmation in tests: a decision that settles a regime as

@@ -24,12 +24,12 @@ from conftest import (
     PASSWORD,
     SENT_FILE_SHA256,
     USERS,
-    WEBHOOK_TOKEN,
     approve_checks,
     bearer,
     classify_and_confirm,
     post_webhook,
     ready_to_send,
+    send_webhook,
 )
 from sqlalchemy import select, update
 
@@ -208,11 +208,7 @@ def _confirmed_webhook_incident(client, facts) -> str:
 
 
 def _repeat(client, facts):
-    resp = client.post(
-        "/webhook/incidents",
-        json={**DEMO_WEBHOOK_PAYLOAD, "facts": facts},
-        headers={"X-Webhook-Token": WEBHOOK_TOKEN},
-    )
+    resp = send_webhook(client, {**DEMO_WEBHOOK_PAYLOAD, "facts": facts})
     assert resp.status_code == 200 and resp.json()["repeat_delivery"], resp.text
     return resp.json()
 
@@ -422,9 +418,8 @@ def test_h1_submission_records_the_authoritys_time(app_client):
 # --- H2 (H): webhook senders are trusted too much ----------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="H2 (H): the sender sets the legal awareness time")
 def test_h2_sender_cannot_set_the_awareness_time(app_client):
-    body = post_webhook(app_client)  # claims awareness 2026-03-10 08:15 UTC
+    body = post_webhook(app_client, confirm_awareness=False)  # claims awareness 2026-03-10 08:15 UTC
     assert not (body["awareness_at"] or "").startswith("2026-03-10T08:15")
 
 

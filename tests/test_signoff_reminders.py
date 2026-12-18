@@ -109,10 +109,20 @@ def test_unclassified_incident_also_counts_as_not_confirmed(app_client, db):
     assert f"/incidents/{incident_id}" in channel.sent[0][1]
 
 
+def _without_awareness(client) -> str:
+    """Only a manual incident can lack an awareness time: an alert's starts
+    at its receipt (brief item H2)."""
+    resp = client.post(
+        "/api/incidents",
+        json={"title": "Entered by hand", "detected_at": DEMO_WEBHOOK_PAYLOAD["detected_at"], "facts": {}},
+        headers=bearer(client, "analyst"),
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
 def test_open_incident_without_awareness_time_is_reminded_once(app_client, db):
-    payload = {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-NOAWARE"}
-    payload.pop("awareness_at")
-    incident_id = post_webhook(app_client, payload)["id"]
+    incident_id = _without_awareness(app_client)
     channel = FakeChannel()
     send(db, [channel], MARK)
     send(db, [channel], MARK + timedelta(days=1))
@@ -120,7 +130,7 @@ def test_open_incident_without_awareness_time_is_reminded_once(app_client, db):
     assert "no deadline clocks" in channel.sent[0][1]
 
     app_client.post(f"/api/incidents/{incident_id}/close", headers=bearer(app_client, "compliance"))
-    closed_too = post_webhook(app_client, {**payload, "source_reference": "PS-NOAWARE-2"})["id"]
+    closed_too = _without_awareness(app_client)
     app_client.post(f"/api/incidents/{closed_too}/close", headers=bearer(app_client, "compliance"))
     later = FakeChannel()
     send(db, [later], MARK + timedelta(days=2))

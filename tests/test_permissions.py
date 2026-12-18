@@ -24,7 +24,7 @@ from app.services.permissions import POLICY, Action, PermissionDenied
 PUBLIC = {
     ("POST", "/auth/token"): "signing in",
     ("POST", "/auth/logout"): "signing out works without a valid session",
-    ("POST", "/webhook/incidents"): "authenticated by the webhook token, not a user",
+    ("POST", "/webhook/incidents"): "authenticated by its source's signature, not a user",
     ("GET", "/login"): "the sign-in page",
     ("POST", "/login"): "signing in",
     ("POST", "/logout"): "signing out works without a valid session",

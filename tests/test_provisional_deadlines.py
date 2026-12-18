@@ -144,8 +144,17 @@ def test_closed_incident_has_no_provisional_deadlines(app_client):
 
 
 def test_without_awareness_time_they_run_from_detection(app_client):
-    payload = {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-NOAWARE", "awareness_at": None}
-    incident_id = post_webhook(app_client, payload)["id"]
+    # Only a manual incident can lack one: an alert's starts at its receipt (brief item H2).
+    resp = app_client.post(
+        "/api/incidents",
+        json={
+            "title": "Entered by hand",
+            "detected_at": DETECTED.isoformat(),
+            "facts": DEMO_WEBHOOK_PAYLOAD["facts"],
+        },
+        headers=bearer(app_client, "analyst"),
+    )
+    incident_id = resp.json()["id"]
     body = _provisional(app_client, incident_id)
 
     dora = next(d for d in body["deadlines"] if d["framework"] == "dora")
