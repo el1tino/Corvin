@@ -83,7 +83,9 @@ def test_only_the_requested_page_of_closed_incidents_is_loaded(app_client, admin
     add_incidents(200, status=IncidentStatus.CLOSED, start=3)
     built = []
     real = dashboard_service.build_row
-    monkeypatch.setattr(dashboard_service, "build_row", lambda inc, now: built.append(inc) or real(inc, now))
+    monkeypatch.setattr(
+        dashboard_service, "build_row", lambda inc, now, *rest: built.append(inc) or real(inc, now, *rest)
+    )
 
     html = admin_page("/dashboard?view=closed")
     assert len(built) == 3 + 50  # every open incident, one page of closed ones

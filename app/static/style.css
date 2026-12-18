@@ -150,6 +150,7 @@ summary.spaced { margin-top: 12px; }
 .deadline-rel { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .deadline-rel.overdue { color: var(--danger); }
 .deadline-rel.soon { color: var(--warn); }
+.deadline-rel.provisional { font-style: italic; font-weight: 500; }
 
 .action {
   display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 0.82rem; font-weight: 600;
@@ -179,6 +180,8 @@ tr:hover td { background: #f8fafc; }
 .badge-pending_confirmation { background: var(--warn-soft); color: var(--warn); }
 .badge-confirmed { background: var(--ok-soft); color: var(--ok); }
 .badge-closed { background: #f1f5f9; color: var(--muted); }
+/* Provisional (brief item C8): a dashed outline and the word, not colour alone. */
+.badge-provisional { background: transparent; color: var(--warn); border: 1px dashed currentColor; }
 
 .deadline { font-variant-numeric: tabular-nums; }
 .deadline.overdue { color: var(--danger); font-weight: 700; }
@@ -244,6 +247,12 @@ pre.draft { white-space: pre-wrap; background: #f8fafc; padding: 14px; border-ra
 .kv dd { margin: 0; }
 .closing { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 4px; }
 .review { border-left: 4px solid var(--warn); background: var(--warn-soft); }
+.provisional-card { border-left: 4px dashed var(--warn); }
+.provisional-card tbody th { text-transform: none; letter-spacing: normal; font-size: inherit; color: inherit; font-weight: 600; }
+.deadline.passed { font-weight: 600; }
+.missing-facts { margin: 8px 0; padding-left: 20px; }
+.provisional-card tbody tr:last-child th { border-bottom: none; }
+.provisional-card .deadline-note { display: block; }
 .review .overdue { color: var(--danger); }
 .review-reasons { margin: 8px 0; padding-left: 20px; }
 .review-compare, .proposal { margin: 8px 0 12px; }
@@ -351,6 +360,17 @@ select { background: white; }
     font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
   }
   .cell-title { min-width: 0; order: 0; }
+
+  /* The same for the provisional deadlines (brief item C8). */
+  .stack-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .stack-table tbody { display: block; }
+  .stack-table tr { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .stack-table tbody tr:last-child { border-bottom: none; }
+  .stack-table th, .stack-table td { display: block; border: none; padding: 0 !important; }
+  .stack-table td[data-label]::before {
+    content: attr(data-label); display: block; color: var(--muted);
+    font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  }
 
   .audit-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .audit-table tbody { display: block; }

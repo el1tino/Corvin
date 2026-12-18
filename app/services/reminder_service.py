@@ -9,13 +9,17 @@ date. A reminder is recorded only after at least one channel delivered it,
 so a failed delivery is retried on the next run; a crash between sending
 and recording can repeat a reminder but never lose one.
 
-Before sign-off no clock runs, so two more kinds fill the gap without
-claiming a legal deadline. While an open incident's classification is not
-confirmed, one reminder goes out REMINDER_SIGNOFF_LEAD_MINUTES (default 4
-hours) before the 24-hour mark after awareness and one when it passes, both
-worded "classification not confirmed". They are skipped when the settings
-say neither DORA nor NIS2 applies, as nothing then runs from that mark. An
-open incident with no awareness time is reminded about once.
+Before sign-off no clock runs, so three more kinds escalate towards the
+earliest provisional 24-hour deadline (brief item C8: DORA's initial
+notification or NIS2's early warning, from clock_service.provisional_deadlines)
+without claiming a legal deadline. While an open incident's classification
+is not confirmed, one reminder goes out 12 hours before that deadline (12
+hours after awareness for DORA), one REMINDER_SIGNOFF_LEAD_MINUTES (default
+4 hours, so 20 hours after awareness) before it and one when it passes, all
+worded "classification not confirmed" and "provisional". Only the latest
+step reached is sent, so a late first run does not send all three. They are
+skipped when the settings say neither DORA nor NIS2 applies. An open
+incident with no awareness time is reminded about once.
 
 While a confirmed decision is under review after a material change to the
 facts (brief item C3), one alert goes out at once, naming the person who
@@ -43,8 +47,8 @@ from ..database import get_session_factory
 from ..models import CustomerConfig, DeadlineReminder, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
 from ..notifications import NotificationFailed, Notifier, build_notifiers
-from . import applicability_service, clock_service, incident_service, review_service
-from .clock_service import OpenDeadline
+from . import clock_service, dashboard_service, incident_service, profile_service, review_service
+from .clock_service import OpenDeadline, ProvisionalDeadline
 from .dashboard_service import relative_due
 
 logger = logging.getLogger("corvin.reminders")
@@ -53,6 +57,7 @@ logger = logging.getLogger("corvin.reminders")
 DUE_SOON = "due_soon"
 OVERDUE = "overdue"
 # Before sign-off: not legal deadlines, so they never say "due" or "overdue".
+SIGNOFF_HALFWAY = "signoff_halfway"
 SIGNOFF_DUE_SOON = "signoff_due_soon"
 SIGNOFF_PASSED = "signoff_passed"
 NO_AWARENESS = "no_awareness"
@@ -63,10 +68,10 @@ REVIEW_OVERDUE = "review_overdue"
 # Stored in DeadlineReminder.framework / .milestone for the reminders that
 # are about an incident rather than a framework's deadline.
 SIGNOFF = "signoff"
-SIGNOFF_MILESTONE = "24 hours since awareness"
+SIGNOFF_MILESTONE = "Earliest provisional deadline"
 INCIDENT = "incident"
 AWARENESS_MILESTONE = "Awareness time"
-SIGNOFF_MARK = timedelta(hours=24)
+SIGNOFF_HALFWAY_LEAD = timedelta(hours=12)
 REVIEW = "review"
 REVIEW_MILESTONE = "Classification review"
 
@@ -79,6 +84,7 @@ class DueReminder:
     milestone: str
     due_at: datetime
     open_deadline: OpenDeadline | None = None  # set for statutory deadline reminders only
+    provisional: ProvisionalDeadline | None = None  # set for sign-off reminders only
 
     @property
     def key(self) -> tuple[str, str, str, str, datetime]:
@@ -104,15 +110,22 @@ def _deadline_reminders(incident: Incident, now: datetime, lead: timedelta) -> l
     return due
 
 
-def _signoff_reminder(incident: Incident, now: datetime, lead: timedelta) -> DueReminder | None:
-    mark = incident.awareness_at + SIGNOFF_MARK
+def _signoff_reminder(
+    incident: Incident, now: datetime, lead: timedelta, profile: dict
+) -> DueReminder | None:
+    first = clock_service.first_report_due(clock_service.provisional_deadlines(incident, profile))
+    if first is None:
+        return None
+    mark = first.deadline.due_at
     if now >= mark:
         kind = SIGNOFF_PASSED
     elif mark - now <= lead:
         kind = SIGNOFF_DUE_SOON
+    elif mark - now <= SIGNOFF_HALFWAY_LEAD:
+        kind = SIGNOFF_HALFWAY
     else:
         return None
-    return DueReminder(incident, kind, SIGNOFF, SIGNOFF_MILESTONE, mark)
+    return DueReminder(incident, kind, SIGNOFF, SIGNOFF_MILESTONE, mark, provisional=first)
 
 
 def _review_reminders(incident: Incident, now: datetime) -> list[DueReminder]:
@@ -147,8 +160,8 @@ def find_due_reminders(
             select(DeadlineReminder).where(DeadlineReminder.incident_id.in_([i.id for i in incidents]))
         ).scalars()
     }
-    applicability = applicability_service.for_config(db.get(CustomerConfig, SINGLETON_ID))
-    signoff_matters = applicability.applies("dora") or applicability.applies("nis2")
+    # No classification is confirmed, so no profile is frozen yet: today's settings.
+    settings_profile = profile_service.from_config(db.get(CustomerConfig, SINGLETON_ID))
 
     due: list[DueReminder] = []
     for incident in incidents:
@@ -159,7 +172,7 @@ def find_due_reminders(
                 DueReminder(incident, NO_AWARENESS, INCIDENT, AWARENESS_MILESTONE, incident.created_at)
             ]
         elif incident.classification_confirmed_at is None:
-            reminder = _signoff_reminder(incident, now, signoff_lead) if signoff_matters else None
+            reminder = _signoff_reminder(incident, now, signoff_lead, settings_profile)
             candidates = [reminder] if reminder else []
         else:
             candidates = _deadline_reminders(incident, now, lead)
@@ -170,23 +183,24 @@ def find_due_reminders(
 
 
 def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: str) -> tuple[str, str]:
+    first = reminder.provisional
+    what = f"{first.framework.upper()} {first.deadline.label.lower()}"
     if reminder.kind == SIGNOFF_PASSED:
-        when = f"passed {relative_due(now, reminder.due_at).removeprefix('in ')} ago"
-        first = (
-            f"Classification not confirmed for incident {name}: 24 hours since awareness passed at {local}."
-        )
+        when = dashboard_service.provisional_due(reminder.due_at, now)
+        status = f"passed at {local}"
     else:
         when = relative_due(reminder.due_at, now)
-        first = (
-            f"Classification not confirmed for incident {name}: "
-            f"it will be 24 hours since awareness at {local} ({when})."
-        )
-    subject = f"Corvin: classification not confirmed, 24 hours since awareness {when}"
+        status = f"is at {local} ({when})"
+    opening = (
+        f"Classification not confirmed for incident {name}. "
+        f"Its earliest provisional deadline, {what}, {status}."
+    )
+    subject = f"Corvin: classification not confirmed, provisional deadline {when}"
     lines = [
-        first,
-        "This is not a confirmed legal deadline. No deadline clock runs until a person confirms the "
-        "classification. If the incident turns out to be reportable, DORA's initial notification and NIS2's "
-        "early warning are normally expected within 24 hours of awareness.",
+        opening,
+        "This is a provisional deadline, not a confirmed legal deadline: it is the earliest the deadline can "
+        "fall if the incident is reportable. No deadline clock runs until a person confirms the "
+        "classification.",
     ]
     return subject, "\n".join(lines)
 
@@ -231,7 +245,7 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
     if reminder.kind in (REVIEW_OPENED, REVIEW_OVERDUE):
         subject, text = _compose_review(reminder, now=now, name=name, tz_name=tz_name)
         return subject, f"{text}\n{link}"
-    if reminder.kind in (SIGNOFF_DUE_SOON, SIGNOFF_PASSED):
+    if reminder.kind in (SIGNOFF_HALFWAY, SIGNOFF_DUE_SOON, SIGNOFF_PASSED):
         subject, text = _compose_signoff(reminder, now=now, name=name, local=local_due)
         return subject, f"{text}\n{link}"
 

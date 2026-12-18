@@ -242,6 +242,47 @@
   {% endif %}
 </div>
 
+{% if provisional %}
+<section class="card provisional-card" aria-labelledby="provisional-heading">
+  <h3 id="provisional-heading">Provisional deadlines <span class="badge badge-provisional">not confirmed</span></h3>
+  <p>{{ provisional_note }}</p>
+  {% if not incident.awareness_at %}<p class="flash flash-warn" role="note">{{ no_awareness_note }}</p>{% endif %}
+  <div class="table-wrap">
+  <table class="stack-table">
+    <thead><tr><th scope="col">Milestone</th><th scope="col">Earliest due ({{ tz }})</th><th scope="col">Remaining</th>
+      <th scope="col">Unconfirmed result</th><th scope="col">Basis</th></tr></thead>
+    <tbody>
+      {% for p in provisional %}
+      {% set result = latest_run.results.get(p.framework, {}).get('result') if latest_run else None %}
+      <tr>
+        <th scope="row">{{ p.framework.upper() }} {{ p.deadline.label|lower }} <em class="muted">(provisional)</em></th>
+        <td class="deadline" data-label="Earliest due ({{ tz }})">{{ p.deadline.due_at|localtime(tz) }}
+          <span class="deadline-note">{{ p.deadline.due_at|localtime('UTC') }}</span></td>
+        <td class="deadline{{ ' passed' if p.deadline.due_at < now }}" data-label="Remaining">{{ provisional_due(p.deadline.due_at, now) }}</td>
+        <td data-label="Unconfirmed result">{% if result %}<span class="badge badge-{{ result }}">{{ result.replace('_',' ') }}</span>{% else %}<span class="muted">not classified</span>{% endif %}</td>
+        <td class="muted text-smaller" data-label="Basis">Runs from {{ anchor_labels.get(p.anchor_event, p.anchor_event) }}
+          at {{ p.anchor_at|localtime(tz) }}.<br>{{ p.deadline.basis[:1]|upper }}{{ p.deadline.basis[1:] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% for notice in provisional|map(attribute='notice')|select|unique %}
+  <p class="flash flash-warn" role="note">{{ notice }}</p>
+  {% endfor %}
+  {% if missing_facts %}
+  <h4>Facts that could change the outcome</h4>
+  <ul class="missing-facts">
+    {% for fw, labels in missing_facts.items() %}
+    <li><strong>{{ fw.upper() }}</strong>: {{ labels|join(', ') }}</li>
+    {% endfor %}
+  </ul>
+  {% elif not latest_run %}
+  <p class="muted">No classification run yet: run it to see which facts are still missing.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if confirmed_run and clocks %}
 <div class="card">
   <h3>Deadline clocks</h3>

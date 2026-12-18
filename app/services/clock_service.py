@@ -10,12 +10,16 @@ human recorded a draft as submitted (Draft.submitted_at). Until that
 happens they are projected off the previous stage's due date and flagged as
 provisional. DORA's final report runs from the latest intermediate report,
 since an updated intermediate report restarts it.
+
+Before anyone confirms a classification, provisional_deadlines() shows the
+earliest each first deadline can fall if the incident is reportable (brief
+item C8). They are labelled as provisional and never start a clock.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 
 from ..clocks import (
     Deadline,
@@ -26,7 +30,8 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
-from ..models import ClassificationRun, Incident
+from ..models import ClassificationRun, Incident, IncidentStatus
+from . import applicability_service
 from .working_day_service import weekend_rule
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
@@ -209,3 +214,86 @@ def nearest_deadline(incident: Incident, clocks: dict[str, FrameworkClock]) -> O
     """The soonest milestone not yet met, across all applicable frameworks."""
     outstanding = outstanding_deadlines(incident, clocks)
     return outstanding[0] if outstanding else None
+
+
+# --- before sign-off (brief item C8) -------------------------------------------
+
+DORA_PROVISIONAL_BASIS = (
+    "No later than 24 hours from awareness, or 4 hours after classification as major if that is sooner "
+    "(Delegated Regulation 2025/301, Article 5(1)(a)). If it is first classified as major after 24 hours, "
+    "4 hours after that classification (Article 5(2))."
+)
+NO_AWARENESS_NOTE = (
+    "The awareness time is not recorded, so these run from detection, the earliest awareness can be."
+)
+PROVISIONAL_NOTE = (
+    "No one has confirmed the classification yet, so no deadline clock runs. These are the earliest the "
+    "deadlines can fall if the incident is reportable: provisional, not a confirmed legal deadline. "
+    "Confirming the classification replaces them with the real clocks."
+)
+# The deadlines the sign-off reminders escalate towards: the 24-hour ones.
+FIRST_REPORTS = {("dora", "Initial notification"), ("nis2", "Early warning")}
+
+
+@dataclass(frozen=True)
+class ProvisionalDeadline:
+    """The earliest a deadline can fall while no classification is confirmed."""
+
+    framework: str
+    deadline: Deadline
+    anchor_event: str
+    anchor_at: datetime
+    method: str
+    notice: str | None = None
+
+
+def provisional_deadlines(incident: Incident, profile: dict) -> list[ProvisionalDeadline]:
+    """Provisional deadlines for an open incident with no confirmed
+    classification, soonest first, for every regime the profile says
+    applies. What an unconfirmed run found does not hide a regime: only a
+    confirmed decision can settle that one is not reportable.
+
+    Only the deadlines that run from the incident itself are shown; the
+    later ones run from a report being sent. DORA's initial notification
+    runs from classification as major, which has not happened, so its outer
+    limit for an incident classified in time is shown: 24 hours from
+    awareness. Without an awareness time they run from detection.
+    """
+    if incident.status is IncidentStatus.CLOSED or incident.classification_confirmed_at is not None:
+        return []
+    anchor_at = incident.awareness_at or incident.detected_at
+    if anchor_at is None:
+        return []
+    anchor_event = "awareness" if incident.awareness_at else "detection"
+    applies = applicability_service.assess(
+        profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
+    ).applies
+
+    found: list[ProvisionalDeadline] = []
+    if applies("dora"):
+        initial = Deadline("Initial notification", anchor_at + timedelta(hours=24), DORA_PROVISIONAL_BASIS)
+        found.append(ProvisionalDeadline("dora", initial, anchor_event, anchor_at, METHODS["dora"]))
+    if applies("nis2"):
+        clock = compute_nis2_clock(
+            anchor_at, detected_at=incident.detected_at, member_state=profile.get("member_state")
+        )
+        event = clock.anchor_event if incident.awareness_at else "detection"
+        found.extend(
+            ProvisionalDeadline("nis2", d, event, clock.anchor_at, clock.method, clock.notice)
+            for d in clock.deadlines
+            if not d.provisional  # the final report runs from the notification being sent
+        )
+    if applies("gdpr"):
+        found.extend(
+            ProvisionalDeadline("gdpr", d, anchor_event, anchor_at, METHODS["gdpr"])
+            for d in compute_gdpr_clock(anchor_at).deadlines
+        )
+    found = [replace(p, deadline=replace(p.deadline, provisional=True)) for p in found]
+    return sorted(found, key=lambda p: p.deadline.due_at)
+
+
+def first_report_due(provisional: list[ProvisionalDeadline]) -> ProvisionalDeadline | None:
+    """The soonest 24-hour first report (DORA initial notification, NIS2
+    early warning) among the provisional deadlines, which the sign-off
+    reminders count down to. None when neither DORA nor NIS2 applies."""
+    return next((p for p in provisional if (p.framework, p.deadline.label) in FIRST_REPORTS), None)

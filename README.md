@@ -103,10 +103,10 @@ the tool drafts and exports, and a person submits.
    deadline is within two hours, and again if it passes, Corvin posts to Slack
    (or any Slack-compatible webhook) and/or sends an email, once per deadline,
    and records each reminder in the audit trail. While a classification is not
-   confirmed no deadline reminder goes out; instead Corvin warns "classification
-   not confirmed" before the 24-hour mark after awareness (4 hours before, by
-   default) and when it passes, and flags an open incident with no awareness
-   time. A failed delivery is retried on the next pass. Messages leave out the
+   confirmed no deadline reminder goes out; instead Corvin escalates
+   "classification not confirmed" 12 hours and 4 hours (by default) before the
+   earliest provisional deadline, and when it passes, and flags an open
+   incident with no awareness time. A failed delivery is retried on the next pass. Messages leave out the
    incident title by default, since a chat or mail provider may sit outside the EU.
 10. **Accounts managed in the app.** Admins add people, change roles, reset
     passwords and deactivate accounts from a Users page, every change audited
@@ -143,6 +143,17 @@ the tool drafts and exports, and a person submits.
     says whether they re-confirmed or replaced it. A repeat alert never
     overwrites the facts: what it sent waits as a proposal to accept or to
     reject with a reason. An incident under review can't be closed.
+14. **A provisional deadline before anyone decides.** Until a person confirms
+    a classification, the incident page, the dashboard and the API show
+    provisional deadlines: the earliest each first report can fall if the
+    incident is reportable (DORA's initial notification 24 hours after
+    awareness, NIS2's by its country's rule, GDPR's 72 hours), in local time
+    and UTC, for every regime the settings say applies, whatever an
+    unconfirmed run found. They are marked "provisional", never "overdue",
+    and sort the dashboard without counting as statutory deadlines. The page
+    lists the facts still missing that could change an open outcome, and
+    reminders escalate 12 hours after awareness, again at 20 hours and when
+    the 24 hours pass (for DORA; from detection for Finnish NIS2).
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -410,7 +421,7 @@ health check.
 | `REMINDER_WEBHOOK_URL` | Slack-compatible incoming webhook for deadline reminders (a secret) | unset (off) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `REMINDER_EMAIL_TO`, `REMINDER_EMAIL_FROM` | Email reminders; on when `SMTP_HOST` and `REMINDER_EMAIL_TO` are set | unset (off) · `587` · STARTTLS on |
 | `REMINDER_LEAD_MINUTES`, `REMINDER_INTERVAL_SECONDS` | How early to remind; how often the app checks (`0`: no in-app loop, run `python -m scripts.send_reminders` from cron) | `120`, `300` |
-| `REMINDER_SIGNOFF_LEAD_MINUTES` | While a classification is not confirmed: how long before the 24-hour mark after awareness to send "classification not confirmed" (sent again when it passes) | `240` |
+| `REMINDER_SIGNOFF_LEAD_MINUTES` | While a classification is not confirmed: how long before the earliest provisional deadline (normally 24 hours after awareness) to send "classification not confirmed". It also goes out 12 hours before and when the deadline passes | `240` |
 | `REVIEW_WINDOW_MINUTES` | After a material change to a confirmed incident's facts: how long until the classification review is reported overdue | `240` |
 | `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
 | `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
@@ -432,6 +443,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | Tests | Cover |
 |---|---|
 | `test_nis2_jurisdiction.py` | Finland's NIS2 clocks from detection (Act 124/2025 s. 11(2)) with the Finnish report names, the Directive from awareness elsewhere with a note, the earlier anchor and a warning when no country is set, fallbacks without a detection time or before the Act took effect, the page and API |
+| `test_provisional_deadlines.py` | Provisional deadlines for a new or classified-but-unconfirmed incident on the page (local time and UTC, never "overdue"), the dashboard (sorted, not counted as overdue) and the API; the regimes from the settings, not an unconfirmed run; the missing facts per open regime; none once confirmed or closed; detection when awareness is missing; escalation at 12 and 20 hours and when the 24 hours pass, and from detection for Finnish NIS2 |
 | `test_review.py` | A material change after confirmation (a result or criterion changing, a further Member State, GDPR high risk) reopening the decision with a review clock while the confirmed decision keeps governing; changes that cross nothing leaving it; confirming a run closing the review as re-confirmed or replaced; repeat alerts proposing facts instead of overwriting them, accepted or rejected with a reason; the review alert naming the owner and the overdue alert, each once; closing refused while under review |
 | `test_rules_engine.py`, `test_rules_engine_conditions.py`, `test_fixtures.py` | Every operator and combinator, YAML loading and version precedence, and six realistic incidents: DORA-only, GDPR-only, NIS2-only, all three, none, needs-human-input |
 | `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |
@@ -452,7 +464,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_login_throttle.py` | Lockout after repeated failures on either sign-in form, even for the right password; the lock lifting on time; unknown emails and other letter case treated alike; per-IP spraying across accounts; bounded memory |
 | `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
 | `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
-| `test_reminders.py`, `test_signoff_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met deadlines or normally closed incidents, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" before and after the 24-hour mark, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
+| `test_reminders.py`, `test_signoff_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met deadlines or normally closed incidents, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" 12 hours before, inside the lead time and after the earliest provisional deadline, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
 | `test_users.py` | Users pages and API for admins only; creating, editing, resetting and deactivating accounts; duplicates (any letter case) and weak passwords refused with the form kept but the password never echoed; the last active admin protected; a refused change saving nothing; every change audited without passwords and the chain still verifying; the `create_admin` command |
 | `test_sessions.py` | Logout through the API or the dashboard ends every token of that user, copied cookies included; a dead session can still log out; changing your password keeps you signed in and signs out everything else; role changes, resets and deactivation end the target's sessions, and reactivating doesn't revive old tokens |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |

@@ -735,3 +735,16 @@ def latest_classification_run(incident: Incident) -> ClassificationRun | None:
 def latest_confirmed_run(incident: Incident) -> ClassificationRun | None:
     confirmed = [r for r in incident.classification_runs if r.is_confirmed]
     return confirmed[-1] if confirmed else None
+
+
+def missing_facts(run: ClassificationRun | None) -> dict[str, list[str]]:
+    """Per regime whose outcome is still open on this run, the facts that
+    could decide it (brief item C8). A regime already found reportable or
+    not reportable is left out: its outcome does not depend on them."""
+    if run is None:
+        return {}
+    return {
+        framework: result["missing_fields"]
+        for framework, result in run.results.items()
+        if result["result"] == "needs_human_input" and result.get("missing_fields")
+    }

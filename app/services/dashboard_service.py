@@ -14,9 +14,10 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import ClassificationRun, Incident, IncidentStatus
+from ..models import ClassificationRun, CustomerConfig, Incident, IncidentStatus
+from ..models.customer_config import SINGLETON_ID
 from . import clock_service, incident_service, profile_service
-from .clock_service import OpenDeadline
+from .clock_service import OpenDeadline, ProvisionalDeadline
 
 DUE_SOON = timedelta(hours=24)
 
@@ -53,6 +54,10 @@ class DashboardRow:
     next_action: NextAction
     is_overdue: bool
     is_due_soon: bool
+    # Before sign-off, the soonest provisional deadline (brief item C8). It
+    # sorts the row but never counts as overdue or due soon: those are for
+    # confirmed, statutory deadlines.
+    provisional: ProvisionalDeadline | None = None
 
     @property
     def is_open(self) -> bool:
@@ -85,7 +90,12 @@ def _framework_badges(run: ClassificationRun | None) -> dict[str, dict]:
     return {fw: r for fw, r in run.results.items() if r["result"] not in ("not_reportable", "not_applicable")}
 
 
-def next_action(incident: Incident, nearest: OpenDeadline | None, now: datetime) -> NextAction:
+def next_action(
+    incident: Incident,
+    nearest: OpenDeadline | None,
+    now: datetime,
+    provisional: ProvisionalDeadline | None = None,
+) -> NextAction:
     """The one thing a person should do next for this incident."""
     if incident.status is IncidentStatus.CLOSED:
         if incident.closure_exception and nearest is not None:
@@ -102,15 +112,17 @@ def next_action(incident: Incident, nearest: OpenDeadline | None, now: datetime)
             return NextAction("Review facts from a repeat alert", tone)
         return NextAction("Facts changed the classification: re-confirm it", tone)
 
+    # Before sign-off, urgent once the earliest provisional deadline passed.
+    signoff = "urgent" if provisional is not None and provisional.deadline.due_at < now else "action"
     latest = incident_service.latest_classification_run(incident)
     if latest is None:
-        return NextAction("Run classification", "action")
+        return NextAction("Run classification", signoff)
     if latest.facts_snapshot != incident.facts:
-        return NextAction("Facts changed: re-run classification", "action")
+        return NextAction("Facts changed: re-run classification", signoff)
     if profile_service.run_is_behind(incident, latest):
         return NextAction("Profile corrected: re-run classification", "action")
     if not latest.is_confirmed:
-        return NextAction("Confirm classification", "action")
+        return NextAction("Confirm classification", signoff)
 
     if not any(r["result"] == "reportable" for r in latest.results.values()):
         return NextAction("Nothing to notify; close when resolved", "info")
@@ -126,11 +138,15 @@ def next_action(incident: Incident, nearest: OpenDeadline | None, now: datetime)
     return NextAction(f"{verb} {milestone}", tone)
 
 
-def build_row(incident: Incident, now: datetime) -> DashboardRow:
+def build_row(incident: Incident, now: datetime, settings_profile: dict | None = None) -> DashboardRow:
+    """settings_profile: today's settings, which decide the regimes of an
+    incident nobody has confirmed yet. Left out, every regime counts."""
     confirmed = incident_service.latest_confirmed_run(incident)
     latest = incident_service.latest_classification_run(incident)
     clocks = clock_service.compute_incident_clocks(incident, confirmed)
     nearest = clock_service.nearest_deadline(incident, clocks)
+    provisional = clock_service.provisional_deadlines(incident, settings_profile or {})
+    soonest = provisional[0] if provisional else None
     # A deadline is live while the incident is open, and after a closure
     # with an exception, which leaves its deadlines standing.
     live = incident.status is not IncidentStatus.CLOSED or incident.closure_exception is not None
@@ -139,18 +155,21 @@ def build_row(incident: Incident, now: datetime) -> DashboardRow:
         incident=incident,
         frameworks=_framework_badges(confirmed or latest),
         nearest=nearest,
-        next_action=next_action(incident, nearest, now),
+        next_action=next_action(incident, nearest, now, soonest),
         is_overdue=overdue,
         is_due_soon=bool(live and nearest and not overdue and nearest.deadline.due_at - now <= DUE_SOON),
+        provisional=soonest,
     )
 
 
 def urgency_key(row: DashboardRow) -> tuple[int, float]:
     """Sort key: overdue first (most overdue on top), then the nearest
-    deadline, then incidents waiting on a person, then everything else.
-    Within the last two groups, newest first."""
+    deadline, statutory or provisional, then incidents waiting on a person,
+    then everything else. Within the last two groups, newest first."""
     if row.nearest is not None:
         return (0 if row.is_overdue else 1, row.nearest.deadline.due_at.timestamp())
+    if row.provisional is not None:
+        return (1, row.provisional.deadline.due_at.timestamp())
     created = -row.incident.created_at.timestamp()
     if row.next_action.tone == "action":
         return (2, created)
@@ -210,6 +229,14 @@ def relative_due(due_at: datetime, now: datetime) -> str:
     else:
         span = "under a minute"
     return f"overdue by {span}" if overdue else f"in {span}"
+
+
+def provisional_due(due_at: datetime, now: datetime) -> str:
+    """'in 3h 20m' or 'passed 2d 4h ago': a provisional deadline is never
+    called overdue, as it is not a confirmed legal deadline."""
+    if due_at < now:
+        return f"passed {relative_due(now, due_at).removeprefix('in ')} ago"
+    return relative_due(due_at, now)
 
 
 # --- search and paging --------------------------------------------------------
@@ -278,7 +305,8 @@ def load_dashboard(db: Session, *, view: str, query: str, page: int, now: dateti
     closed = Incident.status == IncidentStatus.CLOSED
 
     open_incidents = db.execute(_with_rows(select(Incident).where(~closed, match))).scalars().all()
-    open_rows = [build_row(incident, now) for incident in open_incidents]
+    settings_profile = profile_service.from_config(db.get(CustomerConfig, SINGLETON_ID))
+    open_rows = [build_row(incident, now, settings_profile) for incident in open_incidents]
     with_exception = closed & Incident.closure_exception.is_not(None)
     closed_total = db.scalar(select(func.count()).select_from(Incident).where(closed, match)) or 0
     exceptions_total = db.scalar(select(func.count()).select_from(Incident).where(with_exception, match)) or 0

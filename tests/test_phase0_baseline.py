@@ -358,7 +358,6 @@ def test_c7_unknown_country_uses_the_earliest_anchor(db_session, monkeypatch):
 # --- C8: an undecided incident shows a provisional clock ---------------------
 
 
-@pytest.mark.xfail(strict=True, reason="C8: no clock is shown until a human confirms")
 @pytest.mark.parametrize("state", ["new", "classified-not-confirmed"])
 def test_c8_undecided_incident_shows_a_provisional_deadline(app_client, state):
     incident_id = post_webhook(app_client)["id"]  # aware 2026-03-10 08:15 UTC

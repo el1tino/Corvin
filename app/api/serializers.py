@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy.orm import object_session
+
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
 from ..models import ClassificationRun, Draft, Incident
-from ..services import clock_service, draft_service, incident_service
+from ..services import clock_service, draft_service, incident_service, profile_service
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
@@ -48,6 +50,36 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
         "nearest_deadline": (
             {**serialize_deadline(nearest.deadline), "framework": nearest.framework} if nearest else None
         ),
+    }
+
+
+def serialize_provisional(incident: Incident, profile: dict) -> dict[str, Any] | None:
+    """Before sign-off, the provisional deadlines and the facts that could
+    still change an open outcome (brief item C8); None once a person has
+    confirmed a classification, or for a closed incident."""
+    provisional = clock_service.provisional_deadlines(incident, profile)
+    if not provisional:
+        return None
+    latest = incident_service.latest_classification_run(incident)
+    results = latest.results if latest else {}
+    note = clock_service.PROVISIONAL_NOTE
+    if incident.awareness_at is None:
+        note = f"{note} {clock_service.NO_AWARENESS_NOTE}"
+    return {
+        "note": note,
+        "deadlines": [
+            {
+                **serialize_deadline(p.deadline),
+                "framework": p.framework,
+                "anchor_event": p.anchor_event,
+                "anchor_at": p.anchor_at.isoformat(),
+                "method": p.method,
+                "notice": p.notice,
+                "unconfirmed_result": results.get(p.framework, {}).get("result"),
+            }
+            for p in provisional
+        ],
+        "missing_facts": incident_service.missing_facts(latest),
     }
 
 
@@ -136,4 +168,7 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "confirmed_classification": serialize_classification_run(confirmed_run) if confirmed_run else None,
         "drafts": [serialize_draft(d) for d in incident.drafts],
         "clocks": serialize_clocks(incident, clock_service.compute_incident_clocks(incident, confirmed_run)),
+        "provisional": serialize_provisional(
+            incident, profile_service.governing(object_session(incident), incident)
+        ),
     }

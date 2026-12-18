@@ -144,9 +144,11 @@
     <dl class="kv">
       <dt>Sent by</dt><dd>{{ r.channels|join(' and ') }}</dd>
       <dt>When</dt><dd>{{ r.lead_minutes }} minutes before a statutory deadline, and again if it passes</dd>
-      <dt>Before sign-off</dt><dd>While a classification is not confirmed: {{ r.signoff_lead_minutes }} minutes before
-        it is 24 hours since awareness, and again when that passes. Worded "classification not confirmed", not as a
-        legal deadline. An open incident with no awareness time is reminded about once.</dd>
+      <dt>Before sign-off</dt><dd>While a classification is not confirmed: 12 hours before the earliest provisional
+        deadline (DORA's initial notification or NIS2's early warning, normally 24 hours after awareness),
+        {{ r.signoff_lead_minutes }} minutes before it, and again when it passes. Worded "classification not
+        confirmed" and "provisional", not as a legal deadline. An open incident with no awareness time is reminded
+        about once.</dd>
       <dt>Incident title</dt><dd>{{ 'included' if r.include_title else 'left out (only the framework, deadline and a link)' }}</dd>
       <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}</dd>
     </dl>

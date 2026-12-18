@@ -59,6 +59,7 @@ def _localtime(dt: datetime | None, tz_name: str, fmt: str = "%Y-%m-%d %H:%M %Z"
 
 templates.env.filters["localtime"] = _localtime
 templates.env.globals["relative_due"] = dashboard_service.relative_due
+templates.env.globals["provisional_due"] = dashboard_service.provisional_due
 
 
 def dashboard_url(view: str = dashboard_service.DEFAULT_VIEW, q: str = "", page: int = 1) -> str:
@@ -433,6 +434,10 @@ def incident_detail(
         proposal_rows=_proposal_rows(incident),
         review_owner=review_service.owner(incident, confirmed_run),
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
+        provisional=clock_service.provisional_deadlines(incident, profile),
+        provisional_note=clock_service.PROVISIONAL_NOTE,
+        no_awareness_note=clock_service.NO_AWARENESS_NOTE,
+        missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
         major_at=major_at,
         awareness_to_major=(
@@ -451,6 +456,15 @@ def incident_detail(
         events=events,
         now=datetime.now(UTC),
     )
+
+
+def _labelled_missing_facts(run) -> dict[str, list[str]]:
+    """incident_service.missing_facts with the labels of the facts form."""
+    labels = {f.name: f.label for f in FACT_FIELDS}
+    return {
+        framework: [labels.get(name, name.replace("_", " ")) for name in names]
+        for framework, names in incident_service.missing_facts(run).items()
+    }
 
 
 def _proposal_rows(incident: Incident) -> list[tuple[str, str, str]]:

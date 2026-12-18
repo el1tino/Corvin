@@ -14,7 +14,7 @@
 <div class="page-head">
   <div>
     <h1>Incidents</h1>
-    <p class="muted">Most urgent first: overdue, then the nearest statutory deadline, then anything waiting on a person.</p>
+    <p class="muted">Most urgent first: overdue, then the nearest deadline (statutory, or provisional before sign-off), then anything waiting on a person.</p>
   </div>
   {% if has_any %}
   <form class="search" method="get" action="/dashboard" role="search">
@@ -97,6 +97,11 @@
               <span class="deadline-rel {{ 'overdue' if row.is_overdue else ('soon' if row.is_due_soon) }}">{{ relative_due(due, now) }}</span>
               <span class="muted">{{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}
                 &middot; {{ due|localtime(tz) }}</span>
+            {% elif row.provisional %}
+              {% set due = row.provisional.deadline.due_at %}
+              <span class="deadline-rel provisional">{{ provisional_due(due, now) }}</span>
+              <span class="muted">{{ row.provisional.framework.upper() }} {{ row.provisional.deadline.label.lower() }}
+                <em>(provisional)</em> &middot; {{ due|localtime(tz) }}</span>
             {% else %}
               <span class="muted">none</span>
             {% endif %}
