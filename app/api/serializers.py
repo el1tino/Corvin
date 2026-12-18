@@ -22,11 +22,18 @@ def serialize_deadline(d: Deadline) -> dict[str, Any]:
 
 def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.FrameworkClock]) -> dict[str, Any]:
     met = clock_service.met_milestones(incident)
+    unchecked = clock_service.unchecked_milestones(incident)
     frameworks: dict[str, Any] = {}
     for framework, clock in clocks.items():
         entry: dict[str, Any] = {
             "deadlines": [
-                {**serialize_deadline(d), "met": (framework, d.label) in met} for d in clock.deadlines
+                {
+                    **serialize_deadline(d),
+                    "met": (framework, d.label) in met,
+                    # Recorded as submitted, waiting for a second person's check.
+                    "unchecked": (framework, d.label) in unchecked,
+                }
+                for d in clock.deadlines
             ],
             "anchor_event": clock.anchor_event,
             "anchor_at": clock.anchor_at.isoformat() if clock.anchor_at else None,

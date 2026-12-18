@@ -394,3 +394,121 @@ def test_confirming_again_after_a_disagreement_asks_again(app_client):
     assert _confirm(app_client, incident_id, run["id"]).status_code == 422
     resp = _confirm(app_client, incident_id, run["id"], REASON)
     assert [c["status"] for c in resp.json()["approvals"]] == ["rejected", "pending"]
+
+
+# --- C6b: recorded submissions -------------------------------------------------
+# Recording a notification as submitted applies at once, so the clocks that
+# run from it start. The milestone it meets stays open (reminders, dashboard,
+# closing) until a second person checks that it reached the authority.
+
+
+def _submitted(client, ref="C6-SUB", role="compliance"):
+    """A major incident from an hour ago, so DORA's initial notification is
+    its nearest deadline, recorded as submitted by `role`."""
+    from datetime import UTC, datetime, timedelta
+
+    hour_ago = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    payload = {
+        **DEMO_WEBHOOK_PAYLOAD,
+        "source_reference": ref,
+        "facts": MAJOR,
+        "detected_at": hour_ago,
+        "awareness_at": hour_ago,
+    }
+    incident_id = post_webhook(client, payload)["id"]
+    classify_and_confirm(client, incident_id, bearer(client, "compliance"))
+    headers = bearer(client, role)
+    draft = client.post(
+        f"/api/incidents/{incident_id}/drafts",
+        json={"framework": "dora", "stage": "dora_initial"},
+        headers=headers,
+    ).json()
+    resp = client.post(f"/api/incidents/{incident_id}/drafts/{draft['id']}/submitted", headers=headers)
+    assert resp.status_code == 200, resp.text
+    (check,) = [c for c in _get(client, incident_id)["approvals"] if c["kind"] == "submission"]
+    return incident_id, draft, check
+
+
+def _dora(body):
+    return {d["label"]: d for d in body["clocks"]["frameworks"]["dora"]["deadlines"]}
+
+
+def test_a_recorded_submission_applies_at_once_but_stays_open(app_client):
+    incident_id, draft, check = _submitted(app_client)
+    body = _get(app_client, incident_id)
+    assert check["status"] == "pending" and check["frameworks"] == ["dora"]
+    assert check["requested_by"] == "Cara Compliance (compliance)"
+    assert "DORA initial notification" in check["summary"]
+    dora = _dora(body)
+    assert dora["Intermediate report"]["provisional"] is False  # anchored on the recorded submission
+    assert dora["Initial notification"]["met"] is False and dora["Initial notification"]["unchecked"] is True
+    close = app_client.post(f"/api/incidents/{incident_id}/close", headers=bearer(app_client, "compliance"))
+    assert close.status_code == 409
+
+
+def test_a_checked_submission_meets_the_milestone(app_client):
+    incident_id, _, check = _submitted(app_client, ref="C6-SUB-OK")
+    resp = _act(app_client, check["id"], "approve", "admin", "Receipt seen in the portal.")
+    assert resp.status_code == 200, resp.text
+    dora = _dora(_get(app_client, incident_id))
+    assert dora["Initial notification"]["met"] is True and dora["Initial notification"]["unchecked"] is False
+
+
+def test_the_person_who_confirmed_the_classification_cannot_check_a_submission(app_client):
+    incident_id, _, check = _submitted(app_client, ref="C6-SUB-CONF", role="admin")
+    resp = _act(app_client, check["id"], "approve", "compliance")  # confirmed the classification
+    assert resp.status_code == 403
+    assert "confirmed the classification" in resp.json()["detail"]
+    assert _act(app_client, check["id"], "approve", "analyst").status_code == 403  # may not record one
+    # Nobody else: the admin settles it alone.
+    text = "Only the two of us are on duty and Cara decided the classification."
+    assert _act(app_client, check["id"], "emergency", "admin", text).status_code == 200
+    dora = _dora(_get(app_client, incident_id))
+    assert dora["Initial notification"]["met"] is True
+
+
+def test_a_disputed_submission_no_longer_counts(app_client):
+    incident_id, draft, check = _submitted(app_client, ref="C6-SUB-NO")
+    note = "No receipt in the portal: the report never arrived."
+    assert _act(app_client, check["id"], "reject", "admin", note).status_code == 200
+    body = _get(app_client, incident_id)
+    assert body["status"] == "confirmed"  # the classification itself is not in question
+    assert body["review"] is None
+    dora = _dora(body)
+    assert dora["Initial notification"]["met"] is False and dora["Initial notification"]["unchecked"] is False
+    assert dora["Intermediate report"]["provisional"] is True  # no longer anchored on it
+
+    compliance = bearer(app_client, "compliance")
+    base = f"/api/incidents/{incident_id}/drafts"
+    correction = app_client.post(f"{base}/{draft['id']}/correction", headers=compliance).json()
+    assert app_client.post(f"{base}/{correction['id']}/submitted", headers=compliance).status_code == 200
+    statuses = [(c["kind"], c["status"]) for c in _get(app_client, incident_id)["approvals"]]
+    assert statuses == [("submission", "rejected"), ("submission", "pending")]
+
+
+def test_the_team_is_alerted_about_a_recorded_submission(app_client, db):
+    from datetime import UTC, datetime, timedelta
+
+    incident_id, _, _ = _submitted(app_client, ref="C6-SUB-ALERT")
+    channel = FakeChannel()
+    send(db, [channel], datetime.now(UTC) + timedelta(hours=5))  # past DORA's 4 hours
+    sent = dict(channel.sent)
+    subject = f"Corvin: a recorded submission on incident #{incident_id[:8]} waits for a second person"
+    assert subject in sent
+    assert "Cara Compliance" in sent[subject] and "DORA initial notification" in sent[subject]
+    assert DEMO_WEBHOOK_PAYLOAD["title"] not in sent[subject]
+    # The milestone's own reminder says the submission is recorded but not checked.
+    overdue = [text for s, text in channel.sent if s.startswith("Corvin: DORA initial notification")]
+    assert overdue and "not checked" in overdue[0]
+
+
+def test_the_dashboard_asks_for_the_check(app_client):
+    from conftest import PASSWORD, USERS
+
+    incident_id, _, _ = _submitted(app_client, ref="C6-SUB-DASH")
+    app_client.post("/login", data={"username": USERS["admin"][0], "password": PASSWORD})
+    assert "Check a recorded submission" in app_client.get("/dashboard").text
+    page = app_client.get(f"/incidents/{incident_id}").text
+    section = page[page.index('id="checks-heading"') :]
+    assert "Recorded submission" in section and "/approve" in section
+    assert "recorded, not checked" in page  # in the clock table

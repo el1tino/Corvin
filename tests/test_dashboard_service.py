@@ -10,7 +10,7 @@ from conftest import DORA_V2_NOT_MET
 from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, Role, User
 from app.models.customer_config import SINGLETON_ID
-from app.services import clock_service, dashboard_service, draft_service, incident_service
+from app.services import approval_service, clock_service, dashboard_service, draft_service, incident_service
 from app.services.dashboard_service import relative_due
 
 # Two Article 9 thresholds (clients > 10%, critical-function downtime > 2h)
@@ -56,6 +56,20 @@ def _incident(db, user, title="Outage", facts=None, aware_hours_ago=None):
         awareness_at=awareness,
         created_by=user,
     )
+
+
+def _second_person_agrees(db, incident):
+    """An admin who neither created the incident nor confirmed it checks
+    every open decision on it (brief item C6)."""
+    admin = db.query(User).filter_by(email="a@x.io").one_or_none()
+    if admin is None:
+        admin = User(email="a@x.io", full_name="Ada", hashed_password=hash_password("pw"), role=Role.ADMIN)
+        db.add(admin)
+        db.commit()
+    for check in list(incident.approvals):
+        if check.is_open:
+            approval_service.approve(db, check, actor=admin)
+    db.refresh(incident)
 
 
 def _confirm(db, incident, user, classified_hours_ago=None):
@@ -124,6 +138,9 @@ def test_next_action_follows_the_workflow_to_the_end(world):
     assert _row(incident, db).next_action.label == "Submit DORA initial notification"
 
     draft_service.mark_draft_submitted(db, draft, actor=user)
+    # Recorded, but the milestone stays open until a second person checks it (C6).
+    assert _row(incident, db).next_action.label == "Check a recorded submission"
+    _second_person_agrees(db, incident)
     row = _row(incident, db)
     assert row.nearest.deadline.label == "Intermediate report"
     assert row.next_action.label == "Draft DORA intermediate report"
@@ -171,7 +188,7 @@ def test_submitted_milestone_is_never_reported_as_due_again(world):
         db, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
     draft_service.mark_draft_submitted(db, draft, actor=user)
-    db.refresh(incident)
+    _second_person_agrees(db, incident)
 
     clocks = clock_service.compute_incident_clocks(incident, run)
     outstanding = clock_service.outstanding_deadlines(incident, clocks)

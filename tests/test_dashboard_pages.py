@@ -2,7 +2,7 @@
 
 import re
 
-from conftest import PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
+from conftest import PASSWORD, USERS, approve_checks, bearer, classify_and_confirm, post_webhook
 
 
 def login(client, role):
@@ -116,6 +116,7 @@ def test_api_nearest_deadline_skips_a_submitted_milestone(app_client):
         headers=compliance,
     ).json()
     app_client.post(f"/api/incidents/{incident_id}/drafts/{draft['id']}/submitted", headers=compliance)
+    approve_checks(app_client, incident_id)  # a second person checks the submission (C6)
 
     clocks = app_client.get(f"/api/incidents/{incident_id}", headers=compliance).json()["clocks"]
     initial = next(

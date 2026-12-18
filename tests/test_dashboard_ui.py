@@ -151,7 +151,16 @@ def test_full_walkthrough_through_the_html_forms(app_client):
 
     resp = app_client.post(f"{url}/drafts/{draft_id}/submitted", follow_redirects=False)
     assert "Recorded%20as%20submitted" in resp.headers["location"]
-    assert "Record as submitted" not in app_client.get(url).text
+    page = app_client.get(url).text
+    assert "Record as submitted" not in page
+    # A second person checks that it reached the authority (C6).
+    assert "recorded, not checked" in page
+    check_id = re.search(r"/approvals/([0-9a-f-]+)/emergency", page).group(1)
+    login(app_client, "admin")
+    resp = app_client.post(f"{url}/approvals/{check_id}/approve", data={"note": ""}, follow_redirects=False)
+    assert "Decision%20checked" in resp.headers["location"]
+    assert "recorded, not checked" not in app_client.get(url).text
+    login(app_client, "compliance")
 
     # Later DORA reports are still due, so a plain close is refused (C4) and
     # only a compliance user's exception closes it.

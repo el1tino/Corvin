@@ -165,7 +165,12 @@ the tool drafts and exports, and a person submits.
     reason). If the checker disagrees, they say why and the decision goes
     back under review. When nobody else is on duty, one person can settle the
     check alone with a reason: it is flagged and alerted, no longer blocks
-    closing, and waits for someone else's review afterwards.
+    closing, and waits for someone else's review afterwards. Recording a
+    notification as submitted works the same way: the clocks that run from
+    it start at once, but its milestone stays open (reminders, dashboard,
+    closing) until someone who neither recorded it nor confirmed the
+    classification checks that it reached the authority. If they disagree,
+    it stops counting and a correction can be recorded.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -462,7 +467,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 |---|---|
 | `test_nis2_jurisdiction.py` | Finland's NIS2 clocks from detection (Act 124/2025 s. 11(2)) with the Finnish report names, the Directive from awareness elsewhere with a note, the earlier anchor and a warning when no country is set, fallbacks without a detection time or before the Act took effect, the page and API |
 | `test_provisional_deadlines.py` | Provisional deadlines for a new or classified-but-unconfirmed incident on the page (local time and UTC, never "overdue"), the dashboard (sorted, not counted as overdue) and the API; the regimes from the settings, not an unconfirmed run; the missing facts per open regime; none once confirmed or closed; detection when awareness is missing; escalation at 12 and 20 hours and when the 24 hours pass, and from detection for Finnish NIS2 |
-| `test_second_person.py` | A borderline or dropped "not reportable" needing a reason; the decision applying at once while the regime keeps its provisional deadline; a clear decision needing nothing; the checker not being the decider or the incident's creator; agreeing, disagreeing (reopening the decision, and a closed incident), a newer decision replacing the check, and no second ask for the same run; the emergency path flagged until reviewed and not blocking closing; alerts without the reason or title; the page, its forms and the dashboard's next action |
+| `test_second_person.py` | A borderline or dropped "not reportable" needing a reason; the decision applying at once while the regime keeps its provisional deadline; a clear decision needing nothing; the checker not being the decider or the incident's creator; agreeing, disagreeing (reopening the decision, and a closed incident), a newer decision replacing the check, and no second ask for the same run; the emergency path flagged until reviewed and not blocking closing; alerts without the reason or title; the page, its forms and the dashboard's next action; a recorded submission starting the later clocks at once while its milestone stays open until checked, the classifier unable to check it, and a disputed one no longer counting |
 | `test_review.py` | A material change after confirmation (a result or criterion changing, a further Member State, GDPR high risk) reopening the decision with a review clock while the confirmed decision keeps governing; changes that cross nothing leaving it; confirming a run closing the review as re-confirmed or replaced; repeat alerts proposing facts instead of overwriting them, accepted or rejected with a reason; the review alert naming the owner and the overdue alert, each once; closing refused while under review |
 | `test_rules_engine.py`, `test_rules_engine_conditions.py`, `test_fixtures.py` | Every operator and combinator, YAML loading and version precedence, and six realistic incidents: DORA-only, GDPR-only, NIS2-only, all three, none, needs-human-input |
 | `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |

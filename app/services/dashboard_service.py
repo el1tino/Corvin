@@ -127,7 +127,7 @@ def next_action(
         return NextAction("Confirm classification", signoff)
     # A "not reportable" decision waiting for a second person (brief item
     # C6), unless a statutory deadline falls before its provisional one.
-    if approval_service.blocking(incident) and (
+    if approval_service.contested_regimes(incident) and (
         nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
     ):
         return NextAction("Check a decision", signoff)
@@ -140,9 +140,11 @@ def next_action(
         return NextAction("All notifications submitted", "done")
 
     milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
+    tone = "urgent" if nearest.deadline.due_at < now else "action"
+    if (nearest.framework, nearest.deadline.label) in clock_service.unchecked_milestones(incident):
+        return NextAction("Check a recorded submission", tone)
     has_draft = any(d.stage.value == nearest.stage for d in incident.drafts)
     verb = "Submit" if has_draft else "Draft"
-    tone = "urgent" if nearest.deadline.due_at < now else "action"
     return NextAction(f"{verb} {milestone}", tone)
 
 

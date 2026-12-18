@@ -474,6 +474,7 @@ def incident_detail(
         anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
         met=clock_service.met_milestones(incident),
+        unchecked=clock_service.unchecked_milestones(incident),
         available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
         events=events,
         now=datetime.now(UTC),
@@ -908,7 +909,8 @@ def incident_mark_draft_submitted(
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc))
     return _redirect(
-        f"/incidents/{incident_id}", msg="Recorded as submitted. Dependent clocks now run from this time"
+        f"/incidents/{incident_id}",
+        msg=("Recorded as submitted. Dependent clocks now run from this time; a second person must check it"),
     )
 
 

@@ -52,7 +52,14 @@ from ..database import get_session_factory
 from ..models import Approval, ApprovalStatus, CustomerConfig, DeadlineReminder, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
 from ..notifications import NotificationFailed, Notifier, build_notifiers
-from . import clock_service, dashboard_service, incident_service, profile_service, review_service
+from . import (
+    approval_service,
+    clock_service,
+    dashboard_service,
+    incident_service,
+    profile_service,
+    review_service,
+)
 from .clock_service import OpenDeadline, ProvisionalDeadline
 from .dashboard_service import relative_due
 
@@ -272,9 +279,19 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
         who = check.emergency_by.full_name if check.emergency_by else "Someone"
         subject = f"Corvin: incident {name}: a decision was settled by one person"
         lines = [
-            f"{who} settled the check on the decision that {regimes} is not reportable on incident {name} "
+            f"{who} settled the check on {approval_service.what(check)} on incident {name} "
             "alone, on the emergency path.",
             "Someone else must review it afterwards.",
+        ]
+    elif check.kind == approval_service.KIND_SUBMISSION:
+        who = check.requested_by.full_name if check.requested_by else "Someone"
+        milestone = check.payload.get("milestone", "a notification")
+        subject = f"Corvin: a recorded submission on incident {name} waits for a second person"
+        lines = [
+            f"{who} recorded {milestone} on incident {name} as submitted. A second person must check that "
+            "it reached the authority.",
+            "Until then the milestone stays open. The person who recorded it, whoever confirmed the "
+            "classification and the incident's creator cannot check it.",
         ]
     else:
         who = check.requested_by.full_name if check.requested_by else "Someone"
@@ -320,7 +337,14 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
         status = f"{when} (it was due {local_due})."
     else:
         status = f"due {when}, at {local_due}."
-    lines = [f"{what.capitalize()} for incident {name} is {status}"]
+    lines = [f"{what[:1].upper()}{what[1:]} for incident {name} is {status}"]
+    check = clock_service.unchecked_milestones(incident).get((d.framework, d.deadline.label))
+    if check is not None:
+        who = check.requested_by.full_name if check.requested_by else "someone"
+        lines.append(
+            f"It was recorded as submitted by {who}, but a second person has not checked that it reached "
+            "the authority yet, so it stays open."
+        )
     if d.deadline.provisional:
         lines.append("This deadline is provisional: it is projected from an earlier one not yet submitted.")
     if incident.closure_exception:

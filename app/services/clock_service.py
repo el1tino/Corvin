@@ -86,8 +86,15 @@ class OpenDeadline:
     deadline: Deadline
 
 
+def _stands(incident: Incident, draft) -> bool:
+    """Recorded as submitted, and no second person disputed it (brief item
+    C6). A submission still waiting for its check counts for the clocks
+    that run from it, so they start at once."""
+    return draft.submitted_at is not None and approval_service.submission_state(incident, draft) != "rejected"
+
+
 def _submissions(incident: Incident, stage: str) -> list[datetime]:
-    return [d.submitted_at for d in incident.drafts if d.stage.value == stage and d.submitted_at is not None]
+    return [d.submitted_at for d in incident.drafts if d.stage.value == stage and _stands(incident, d)]
 
 
 def _earliest_submission(incident: Incident, stage: str) -> datetime | None:
@@ -187,20 +194,48 @@ def compute_incident_clocks(
     return clocks
 
 
+def _milestone(draft) -> tuple[str, str]:
+    return (draft.framework, STAGE_DEADLINE_LABEL[draft.stage.value])
+
+
 def met_milestones(incident: Incident) -> set[tuple[str, str]]:
-    """(framework, label) of every milestone a submitted draft has met."""
+    """(framework, label) of every milestone a submitted draft has met: one
+    a second person checked, or settled alone on the emergency path, or
+    recorded before checks existed (brief item C6)."""
     return {
-        (draft.framework, STAGE_DEADLINE_LABEL[draft.stage.value])
+        _milestone(draft)
         for draft in incident.drafts
         if draft.submitted_at is not None
+        and approval_service.submission_state(incident, draft) in (None, "settled")
     }
+
+
+def unchecked_milestones(incident: Incident) -> dict[tuple[str, str], object]:
+    """Milestones with a submission recorded but not yet checked by a
+    second person, each with that submission's check. They stay open."""
+    met = met_milestones(incident)
+    found = {}
+    for draft in incident.drafts:
+        key = _milestone(draft)
+        if (
+            draft.submitted_at is not None
+            and key not in met
+            and approval_service.submission_state(incident, draft) == "unchecked"
+        ):
+            found[key] = next(
+                a
+                for a in reversed(incident.approvals)
+                if a.kind == approval_service.KIND_SUBMISSION and a.subject_id == draft.id
+            )
+    return found
 
 
 def outstanding_deadlines(incident: Incident, clocks: dict[str, FrameworkClock]) -> list[OpenDeadline]:
     """Milestones still to meet, soonest first.
 
     A milestone whose notification was recorded as submitted is met and
-    drops out, so it can no longer be reported as due or overdue.
+    drops out, so it can no longer be reported as due or overdue; until a
+    second person checks the submission, it stays (brief item C6).
     """
     met = met_milestones(incident)
     open_deadlines = [

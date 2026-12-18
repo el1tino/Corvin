@@ -261,15 +261,18 @@
   {% for item in checks %}
   {% set c = item.check %}
   {% set regimes = c.payload.get('frameworks', [])|map('upper')|join(' and ') %}
+  {% set submission = c.kind == 'submission' %}
   <article class="check check-{{ item.state }}">
-    <h4>{{ check_kind_labels.get(c.kind, c.kind) }}: {{ regimes }}
+    <h4>{{ check_kind_labels.get(c.kind, c.kind) }}: {{ c.payload.get('milestone') if submission else regimes }}
       <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h4>
     <p>{{ c.summary }}.</p>
     <dl class="check-facts">
-      <dt>Decided by</dt>
+      <dt>{{ 'Recorded by' if submission else 'Decided by' }}</dt>
       <dd>{{ c.requested_by.display_label() }}, <span class="when">{{ c.requested_at|localtime(tz) }}</span></dd>
+      {% if c.reason %}
       <dt>Reason</dt>
       <dd>{{ c.reason }}</dd>
+      {% endif %}
       {% if c.emergency_at %}
       <dt>Settled alone</dt>
       <dd>{{ c.emergency_by.display_label() }}, <span class="when">{{ c.emergency_at|localtime(tz) }}</span>: {{ c.emergency_reason }}</dd>
@@ -279,12 +282,19 @@
       <dd>{{ c.decided_by.display_label() }}, <span class="when">{{ c.decided_at|localtime(tz) }}</span>{% if c.decision_note %}: {{ c.decision_note }}{% endif %}</dd>
       {% endif %}
     </dl>
-    {% if item.state == 'waiting' %}
+    {% if item.state == 'waiting' and submission %}
+    <p class="flash flash-warn" role="note">Another person must check this: did it reach the authority? The
+      clocks that run from it have started; until it is checked, the milestone stays open and the incident
+      can't be closed.</p>
+    {% elif item.state == 'waiting' %}
     <p class="flash flash-warn" role="note">Another person must check this. The decision already applies; until
       it is checked, {{ regimes }} keeps its provisional deadlines and the incident can't be closed.</p>
     {% elif item.state == 'alone' %}
     <p class="flash flash-warn" role="note">Settled by one person on the emergency path. Another person must
       review it afterwards.</p>
+    {% elif item.state == 'rejected' and submission %}
+    <p class="muted">This submission no longer counts: the milestone is open again. If it needs sending again,
+      start a correction of the draft and record that.</p>
     {% elif item.state == 'rejected' %}
     <p class="muted">The classification is back under review. Run the classification engine again and confirm a
       decision; if it is still not reportable, give a new reason for a new check.</p>
@@ -297,7 +307,7 @@
           <label for="check-note-{{ c.id }}">Note (optional)</label>
           <input type="text" id="check-note-{{ c.id }}" name="note" maxlength="5000">
         </div>
-        <button class="btn" type="submit">{{ 'Reviewed: I agree' if c.emergency_at else 'I agree with this decision' }}</button>
+        <button class="btn" type="submit">{{ 'Reviewed: I agree' if c.emergency_at else ('It reached the authority' if submission else 'I agree with this decision') }}</button>
       </form>
       <details>
         <summary>I disagree</summary>
@@ -307,9 +317,9 @@
             <textarea id="check-reject-{{ c.id }}" name="note" rows="3" required minlength="{{ min_reason_length }}"
                       aria-describedby="check-reject-help-{{ c.id }}"></textarea>
             <p class="field-msg" id="check-reject-help-{{ c.id }}">At least {{ min_reason_length }} characters.
-              The classification goes back under review.</p>
+              {{ 'The milestone opens again.' if submission else 'The classification goes back under review.' }}</p>
           </div>
-          <button class="btn secondary" type="submit">Disagree and reopen the decision</button>
+          <button class="btn secondary" type="submit">{{ 'Disagree: it does not count' if submission else 'Disagree and reopen the decision' }}</button>
         </form>
       </details>
       {% elif not item.may_settle_alone %}
@@ -406,7 +416,8 @@
         <td class="deadline {{ 'overdue' if late }}">{{ d.due_at|localtime(tz) }}
           {% if d.adjustment %}<p class="deadline-note{{ ' deadline-moved' if d.original_due_at }}">{{ d.adjustment }}</p>{% endif %}</td>
         <td class="deadline {{ 'overdue' if late }}">
-          {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}{% endif %}
+          {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}
+          {% if (fw, d.label) in unchecked %}<br><span class="badge badge-check-waiting">recorded, not checked</span>{% endif %}{% endif %}
         </td>
         <td class="muted text-smaller">{{ d.basis }}</td>
       </tr>

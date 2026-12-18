@@ -24,7 +24,7 @@ from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders
 from ..drafting.llm_client import NonEuLlmBlocked, build_llm_client
 from ..models import ClassificationRun, CustomerConfig, Draft, DraftStage, DraftStatus, Incident, User
-from . import clock_service, deadline_service, permissions
+from . import approval_service, clock_service, deadline_service, permissions
 from .clock_service import FRAMEWORK_STAGES, STAGE_DEADLINE_LABEL
 from .permissions import Action
 
@@ -453,6 +453,14 @@ def mark_draft_submitted(
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
+    )
+    # It applies at once, so the clocks that run from it start; the
+    # milestone stays open until a second person checks it (brief item C6).
+    milestone = (
+        f"{draft.framework.upper()} {STAGE_DEADLINE_LABEL[draft.stage.value].lower()} v{draft.version}"
+    )
+    approval_service.request_submission_check(
+        db, incident, draft, milestone=milestone, actor=actor, now=datetime.now(UTC)
     )
     deadline_service.record(
         db, incident, trigger=f"{draft.stage.value} v{draft.version} recorded as submitted", actor=actor

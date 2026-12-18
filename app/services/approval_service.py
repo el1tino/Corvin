@@ -1,6 +1,8 @@
 """A second person's check on the decisions that can hide an obligation
 (brief item C6).
 
+Two kinds of decision are checked so far.
+
 A confirmed "not reportable" decision on an incident that meets part of a
 criterion (a rule fired but the regime's test as a whole was not met), or
 that drops a regime the confirmed decision found reportable, needs a written
@@ -20,6 +22,14 @@ someone else reviews it, but it no longer blocks closing the incident.
 A newer confirmation replaces the decision a check was about, so the check
 lapses. Every step is in the audit trail.
 
+A recorded submission (KIND_SUBMISSION) works the same way: it applies at
+once, so the clocks that run from it start, but the milestone it meets stays
+open (reminders, dashboard, closing) until a second person checks that the
+notification reached the authority. If they disagree, the submission stops
+counting and a correction can be recorded. For every kind but the "not
+reportable" decision, the person who confirmed the classification cannot
+check it either (the brief: not the creator or the classifier).
+
 This module never imports incident_service or clock_service.
 """
 
@@ -35,9 +45,13 @@ from . import permissions, review_service
 from .permissions import Action
 
 KIND_NOT_REPORTABLE = "not_reportable"
+KIND_SUBMISSION = "submission"
 # The permission the checker needs: the one the decision itself needs.
-KIND_ACTIONS: dict[str, Action] = {KIND_NOT_REPORTABLE: Action.CONFIRM_CLASSIFICATION}
-KIND_LABELS = {KIND_NOT_REPORTABLE: '"Not reportable" decision'}
+KIND_ACTIONS: dict[str, Action] = {
+    KIND_NOT_REPORTABLE: Action.CONFIRM_CLASSIFICATION,
+    KIND_SUBMISSION: Action.RECORD_SUBMISSION,
+}
+KIND_LABELS = {KIND_NOT_REPORTABLE: '"Not reportable" decision', KIND_SUBMISSION: "Recorded submission"}
 MIN_REASON_LENGTH = 20
 
 
@@ -68,6 +82,14 @@ def _governing_run(incident: Incident) -> ClassificationRun | None:
 
 def _names(frameworks: list[str]) -> str:
     return " and ".join(f.upper() for f in frameworks)
+
+
+def what(check: Approval) -> str:
+    """What the check is about, for sentences: 'the decision that DORA is
+    not reportable', 'the recorded submission of DORA initial notification v1'."""
+    if check.kind == KIND_SUBMISSION:
+        return f"the recorded submission of {check.payload.get('milestone', 'a notification')}"
+    return f"the decision that {_names(check.payload.get('frameworks', []))} is not reportable"
 
 
 def contested_frameworks(results: dict, previous: dict | None) -> dict[str, str]:
@@ -128,6 +150,46 @@ def blocking(incident: Incident) -> list[Approval]:
     return [a for a in incident.approvals if a.is_open and a.emergency_at is None]
 
 
+def _create(
+    db: Session,
+    incident: Incident,
+    *,
+    kind: str,
+    subject_id: str,
+    summary: str,
+    payload: dict,
+    actor: User,
+    reason: str,
+    now: datetime,
+    event_summary: str,
+) -> Approval:
+    check = Approval(
+        kind=kind,
+        status=ApprovalStatus.PENDING.value,
+        # Through the relationship, so incident.approvals includes it before
+        # the commit (the deadline history is recorded in the same step).
+        incident=incident,
+        subject_id=subject_id,
+        summary=summary,
+        payload=payload,
+        requested_by_id=actor.id,
+        requested_at=now,
+        reason=reason,
+    )
+    db.add(check)
+    db.flush()
+    append_event(
+        db,
+        event_type="approval.requested",
+        summary=event_summary,
+        payload={"approval_id": check.id, "kind": kind, "reason": reason, **payload},
+        incident_id=incident.id,
+        actor_id=actor.id,
+        actor_label=actor.display_label(),
+    )
+    return check
+
+
 def request_check(
     db: Session,
     incident: Incident,
@@ -139,39 +201,61 @@ def request_check(
     now: datetime,
 ) -> Approval:
     frameworks = list(contested)
-    check = Approval(
+    return _create(
+        db,
+        incident,
         kind=KIND_NOT_REPORTABLE,
-        status=ApprovalStatus.PENDING.value,
-        incident_id=incident.id,
         subject_id=run.id,
         summary="; ".join(contested.values()),
         payload={"frameworks": frameworks, "classification_run_id": run.id, "why": contested},
-        requested_by_id=actor.id,
-        requested_at=now,
+        actor=actor,
         reason=reason,
-    )
-    db.add(check)
-    db.flush()
-    append_event(
-        db,
-        event_type="approval.requested",
-        summary=(
+        now=now,
+        event_summary=(
             f"{actor.display_label()} asked a second person to check the decision that "
             f"{_names(frameworks)} is not reportable: {reason}"
         ),
-        payload={
-            "approval_id": check.id,
-            "kind": check.kind,
-            "frameworks": frameworks,
-            "classification_run_id": run.id,
-            "why": contested,
-            "reason": reason,
-        },
-        incident_id=incident.id,
-        actor_id=actor.id,
-        actor_label=actor.display_label(),
     )
-    return check
+
+
+def request_submission_check(
+    db: Session, incident: Incident, draft, *, milestone: str, actor: User, now: datetime
+) -> Approval:
+    """A second person must check that `draft`, recorded as submitted,
+    reached the authority. `milestone` names it: 'DORA initial notification v1'."""
+    submitted = draft.submitted_at.strftime("%Y-%m-%d %H:%M")
+    return _create(
+        db,
+        incident,
+        kind=KIND_SUBMISSION,
+        subject_id=draft.id,
+        summary=f"{milestone} recorded as submitted at {submitted} UTC",
+        payload={
+            "frameworks": [draft.framework],
+            "draft_id": draft.id,
+            "stage": draft.stage.value,
+            "milestone": milestone,
+            "submitted_at": draft.submitted_at.isoformat(),
+        },
+        actor=actor,
+        reason="",
+        now=now,
+        event_summary=(
+            f"{actor.display_label()} asked a second person to check that {milestone} reached the authority"
+        ),
+    )
+
+
+def submission_state(incident: Incident, draft) -> str | None:
+    """'unchecked', 'settled' or 'rejected' for a recorded submission by its
+    latest check; None when it has none (recorded before checks existed)."""
+    checks = [a for a in incident.approvals if a.kind == KIND_SUBMISSION and a.subject_id == draft.id]
+    if not checks:
+        return None
+    latest = checks[-1]
+    if latest.status == ApprovalStatus.REJECTED:
+        return "rejected"
+    return "settled" if latest.is_settled else "unchecked"
 
 
 def lapse_replaced(
@@ -205,8 +289,13 @@ def why_not(user: User, check: Approval) -> str | None:
         return permissions.denial_message(action)
     if user.id in (check.requested_by_id, check.emergency_by_id):
         return "You made or settled this decision, so another person must check it"
-    if check.incident is not None and check.incident.created_by_id == user.id:
+    incident = check.incident
+    if incident is not None and incident.created_by_id == user.id:
         return "You created the incident, so another person must check this decision"
+    if check.kind != KIND_NOT_REPORTABLE and incident is not None:
+        governing = _governing_run(incident)
+        if governing is not None and governing.confirmed_by_id == user.id:
+            return "You confirmed the classification, so another person must check this"
     return None
 
 
@@ -282,12 +371,11 @@ def approve(db: Session, check: Approval, *, actor: User, note: str = "") -> App
     check.decided_by_id = actor.id
     check.decided_at = now
     check.decision_note = note or None
-    what = f"the decision that {_names(check.payload.get('frameworks', []))} is not reportable"
     verb = "reviewed and agreed with" if was_emergency else "checked and agreed with"
     append_event(
         db,
         event_type="approval.approved",
-        summary=f"{actor.display_label()} {verb} {what}" + (f": {note}" if note else ""),
+        summary=f"{actor.display_label()} {verb} {what(check)}" + (f": {note}" if note else ""),
         payload={"approval_id": check.id, "note": note, "after_emergency": was_emergency},
         incident_id=check.incident_id,
         actor_id=actor.id,
@@ -299,9 +387,10 @@ def approve(db: Session, check: Approval, *, actor: User, note: str = "") -> App
 
 
 def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
-    """The second person disagrees: the decision is reopened as a review,
-    and the regime keeps its provisional deadlines until someone confirms a
-    decision again. A closed incident is reopened."""
+    """The second person disagrees. A "not reportable" decision is reopened
+    as a review, and the regime keeps its provisional deadlines until someone
+    confirms a decision again; a recorded submission stops counting. A
+    closed incident is reopened."""
     _open(check)
     _allowed(actor, check)
     note = (note or "").strip()
@@ -316,20 +405,17 @@ def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
     append_event(
         db,
         event_type="approval.rejected",
-        summary=(
-            f"{actor.display_label()} disagreed with the decision that {_names(frameworks)} "
-            f"is not reportable: {note}"
-        ),
+        summary=f"{actor.display_label()} disagreed with {what(check)}: {note}",
         payload={"approval_id": check.id, "note": note},
         incident_id=check.incident_id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
     incident = check.incident
+    if incident.status is IncidentStatus.CLOSED:
+        _reopen(db, incident, actor=actor)
     run = next((r for r in incident.classification_runs if r.id == check.subject_id), None)
-    if run is not None:
-        if incident.status is IncidentStatus.CLOSED:
-            _reopen(db, incident, actor=actor)
+    if check.kind == KIND_NOT_REPORTABLE and run is not None:
         reasons = [
             f"{f.upper()}: a second person disagreed that it is not reportable: {note}" for f in frameworks
         ]
@@ -356,6 +442,11 @@ def _reopen(db: Session, incident: Incident, *, actor: User) -> None:
         "closed_by_id": incident.closed_by_id,
         "closure_exception": incident.closure_exception,
     }
+    incident.status = (
+        IncidentStatus.CONFIRMED
+        if incident.classification_confirmed_at
+        else IncidentStatus.PENDING_CONFIRMATION
+    )
     incident.closed_at = None
     incident.closed_by_id = None
     incident.closure_exception = None
@@ -390,8 +481,8 @@ def settle_alone(db: Session, check: Approval, *, actor: User, reason: str) -> A
         db,
         event_type="approval.emergency",
         summary=(
-            f"{actor.display_label()} settled the check on {_names(check.payload.get('frameworks', []))} "
-            f"alone, on the emergency path: {reason}. Someone else must review it afterwards."
+            f"{actor.display_label()} settled the check on {what(check)} alone, on the emergency path: "
+            f"{reason}. Someone else must review it afterwards."
         ),
         payload={"approval_id": check.id, "reason": reason},
         incident_id=check.incident_id,
