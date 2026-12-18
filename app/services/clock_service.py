@@ -35,10 +35,12 @@ FrameworkClock = DoraClock | Nis2Clock | GdprClock
 ANCHOR_LABELS = {
     "classified_as_major": "classified as major",
     "awareness": "awareness",
+    "detection": "detection",
+    "earliest": "the earlier of detection and awareness",
 }
 METHODS = {
     "dora": "Delegated Regulation 2025/301 Article 5",
-    "nis2": "NIS2 Article 23(4)",
+    # NIS2's comes from the country's rule (app/clocks/nis2.py).
     "gdpr": "GDPR Articles 33(1) and 34(1)",
 }
 
@@ -148,11 +150,14 @@ def compute_incident_clocks(
         )
         anchors["dora"] = ("classified_as_major", major_at)
     if reportable("nis2"):
+        # The anchor depends on the country's law (brief item C7), so the
+        # clock sets its own anchor and method.
         clocks["nis2"] = compute_nis2_clock(
             awareness_at=incident.awareness_at,
             incident_notification_sent_at=_earliest_submission(incident, "nis2_notification"),
+            detected_at=incident.detected_at,
+            member_state=profile.get("member_state"),
         )
-        anchors["nis2"] = ("awareness", incident.awareness_at)
     if reportable("gdpr"):
         # From the facts the confirmed decision was made on, not today's
         # facts: an edit after confirmation changes nothing until it is
@@ -166,11 +171,12 @@ def compute_incident_clocks(
         anchors["gdpr"] = ("awareness", incident.awareness_at)
 
     for framework, clock in clocks.items():
-        clock.anchor_event, clock.anchor_at = anchors[framework]
+        if framework in anchors:
+            clock.anchor_event, clock.anchor_at = anchors[framework]
+            clock.method = METHODS[framework]
         version = (confirmed_run.ruleset_versions or {}).get(framework)
         clock.rule_version = f"{framework}_v{version}" if version is not None else None
         clock.profile_version = profile.get("version")
-        clock.method = METHODS[framework]
     return clocks
 
 

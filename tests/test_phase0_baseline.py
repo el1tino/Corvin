@@ -345,16 +345,12 @@ def test_c7_directive_default_runs_from_awareness(db_session, monkeypatch):
     assert due["Incident notification"] == hour(10 + 72)
 
 
-@pytest.mark.xfail(
-    strict=True, reason="C7: Finland runs from detection (Act 124/2025 s11); Corvin uses awareness"
-)
 def test_c7_finland_runs_from_detection(db_session, monkeypatch):
     due = _nis2_clock(db_session, monkeypatch, "FI")
     assert due["Early warning"] == hour(24)
     assert due["Incident notification"] == hour(72)
 
 
-@pytest.mark.xfail(strict=True, reason="C7: an unknown country should use the earliest plausible anchor")
 def test_c7_unknown_country_uses_the_earliest_anchor(db_session, monkeypatch):
     assert _nis2_clock(db_session, monkeypatch, "")["Early warning"] == hour(24)
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..clocks import Deadline, DoraClock, GdprClock
+from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
 from ..models import ClassificationRun, Draft, Incident
 from ..services import clock_service, draft_service, incident_service
 
@@ -37,6 +37,10 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
             entry["classified_after_24h"] = clock.classified_after_24h
         if isinstance(clock, GdprClock):
             entry["data_subject_notification_required"] = clock.data_subject_notification_required
+        if isinstance(clock, Nis2Clock):
+            entry["jurisdiction"] = clock.jurisdiction
+            entry["authority"] = clock.authority
+            entry["notice"] = clock.notice
         frameworks[framework] = entry
     nearest = clock_service.nearest_deadline(incident, clocks)
     return {

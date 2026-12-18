@@ -30,7 +30,7 @@ disagree on what counts, who to tell, and when the clock started:
 | Framework | Reportable when... | Clocks | Runs from |
 |---|---|---|---|
 | **DORA** (Reg. 2022/2554) | Major under Delegated Reg. 2024/1772 Art. 8: critical services affected AND either malicious unauthorised access or two or more Art. 9 thresholds (clients/counterparts/transactions, reputation, duration/downtime, geography, data loss, economic impact) | Initial **4h** · Intermediate **72h** · Final **1 month** (Delegated Reg. 2025/301 Art. 5) | Classification as major (capped at 24h from awareness unless classified later), then *the previous report actually sent* |
-| **NIS2** (Dir. 2022/2555) | Severe operational/financial disruption, or considerable damage to others | Early warning **24h** · Notification **72h** · Final **1 month** (Art. 23(4)) | Awareness; the final report runs from the notification actually submitted |
+| **NIS2** (Dir. 2022/2555) | Severe operational/financial disruption, or considerable damage to others | Early warning **24h** · Notification **72h** · Final **1 month** (Art. 23(4)) | Awareness by the Directive; detection in Finland (Act 124/2025 s. 11(2)). The final report runs from the notification actually submitted |
 | **GDPR** (Art. 33 and 34) | Personal data breach not unlikely to risk individuals | Supervisory authority **72h** · Data subjects *without undue delay* if high risk | Awareness |
 
 One incident can be reportable under more than one regime at the same time:
@@ -63,7 +63,11 @@ the tool drafts and exports, and a person submits.
    A DORA deadline on a weekend or bank holiday in the entity's member state
    moves to noon of the next working day (2025/301 Art. 5(4)), except the
    initial and intermediate reports of the entities Art. 5(5) excludes; the
-   reason is shown next to the deadline. Changing the detection or awareness
+   reason is shown next to the deadline. NIS2 clocks follow the country's
+   law: Finland's Cybersecurity Act 124/2025 runs both from detection, other
+   countries follow the Directive (from awareness) and the page says their
+   national law is not encoded, and with no country set the clock runs from
+   the earlier of the two and says so. Changing the detection or awareness
    time is recorded with the old and new value.
 5. **Drafts.** Authority-specific notifications filled verbatim from the
    incident's own data; anything unknown is a visible `[PLACEHOLDER]`. Exported
@@ -427,6 +431,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 
 | Tests | Cover |
 |---|---|
+| `test_nis2_jurisdiction.py` | Finland's NIS2 clocks from detection (Act 124/2025 s. 11(2)) with the Finnish report names, the Directive from awareness elsewhere with a note, the earlier anchor and a warning when no country is set, fallbacks without a detection time or before the Act took effect, the page and API |
 | `test_review.py` | A material change after confirmation (a result or criterion changing, a further Member State, GDPR high risk) reopening the decision with a review clock while the confirmed decision keeps governing; changes that cross nothing leaving it; confirming a run closing the review as re-confirmed or replaced; repeat alerts proposing facts instead of overwriting them, accepted or rejected with a reason; the review alert naming the owner and the overdue alert, each once; closing refused while under review |
 | `test_rules_engine.py`, `test_rules_engine_conditions.py`, `test_fixtures.py` | Every operator and combinator, YAML loading and version precedence, and six realistic incidents: DORA-only, GDPR-only, NIS2-only, all three, none, needs-human-input |
 | `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |
@@ -481,9 +486,11 @@ Screenshots in `docs/screenshots/` are regenerated with
 - Deadline lengths (4h, 24h, 72h, one month) are in code
   ([`app/clocks/`](app/clocks)), not in the YAML rules, so changing one is a
   code change with tests.
-- National rules may differ from the EU texts. Finnish guidance, for example,
-  counts the NIS2 clocks from detection rather than awareness; that needs a
-  legal check before Corvin is used there. The weekend rule uses national bank
+- National rules may differ from the EU texts. Only Finland's NIS2 rule is
+  encoded (Cybersecurity Act 124/2025 runs both clocks from detection); any
+  other country follows the Directive text and the incident page says its
+  national law is not encoded. Finnish guidance on what counts as detection
+  has not been reviewed. The weekend rule uses national bank
   holidays from the `holidays` package and the capital's time zone, so
   regional holidays are not included.
 - Only Vertex AI's `eu` multi-region counts as an EU endpoint. Single EU

@@ -7,6 +7,7 @@
 ## Incident Reference
 - Internal incident ID: {{ incident.id }}
 - Incident title: {{ incident.title }}
+- Detection timestamp (UTC): {{ timestamps.detected_at | ph('detection timestamp') }}
 - Awareness timestamp (UTC): {{ timestamps.awareness_at | ph('awareness timestamp') }}
 
 ## Initial Assessment
@@ -21,7 +22,7 @@
 {{ facts.get('nis2_indicators_of_compromise') | ph('any indicators of compromise identified so far') }}
 
 ## Statutory Deadline
-- Incident notification due (UTC): {{ deadline_due_at | ph('incident notification due date (72h from awareness)') }}
+- Incident notification due (UTC): {{ deadline_due_at | ph('incident notification due date') }}
 - Basis: {{ deadline_basis | ph('deadline basis') }}
 
 ## Confirmation

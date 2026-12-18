@@ -254,6 +254,9 @@
     at {{ clock.anchor_at|localtime(tz) }} &middot; {{ clock.method }}
     {% if clock.rule_version %}&middot; rules {{ clock.rule_version }}{% endif %}
     {% if clock.profile_version %}&middot; profile v{{ clock.profile_version }}{% endif %}</p>
+  {% if clock.notice is defined and clock.notice %}
+  <p class="flash flash-warn" role="note">{{ clock.notice }}</p>
+  {% endif %}
   <div class="table-wrap">
   <table>
     <thead><tr><th>Milestone</th><th>Due ({{ tz }})</th><th>Remaining</th><th>Basis</th></tr></thead>

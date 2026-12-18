@@ -36,7 +36,7 @@ Baseline runs (same code as `main` plus these tests):
 | C4 (C) | **Fixed (Phase 1)** | `close_incident` refuses while confirmed deadlines are open; compliance can close with a listed exception and a justification, which puts the incident on the "Closed with exceptions" register and keeps its reminders (`tests/test_closure.py`). Closing an undecided incident is still allowed; revisit with C8. Phase 0 finding: `close_incident` has no checks, through both the API and the dashboard. Closed incidents also drop out of reminders. Those are the only two close paths: there is no bulk close and no job that closes. Closing with no open obligation works and must keep working. | `test_c4_*` |
 | C5 (E) | **Fixed (Phase 1)** | One policy in `app/services/permissions.py`, enforced by the services and declared by every route; `tests/test_permissions.py` walks every route for every role. CSRF tokens still wait on question 7. Phase 0 finding: Dashboard draft actions (generate, edit, accept or discard polish, correction, record as submitted, export) only check that someone is signed in. The API requires the compliance role for each. The other dashboard actions match the API. CSRF is **partly solved**: the session cookie is SameSite=Lax and `app/auth/origin.py` refuses cross-site posts by Origin or Referer. There are no tokens. | `test_c5_*` |
 | C6 (K) | **Confirmed** | There is no approval concept anywhere. One analyst can run and confirm a "not reportable" while a DORA condition is met. What the test should finally assert depends on owner question 2. | `test_c6_*` |
-| C7 | **Confirmed** | `clocks/nis2.py` runs from awareness for every country, with no jurisdiction in the rule. A Finnish incident detected 10 hours before awareness gets deadlines 10 hours too late, if the brief's reading of Act 124/2025 s11 holds. I have not read the Act myself yet; see "Legal checks still to do". | `test_c7_*` |
+| C7 | **Fixed (Phase 1)** | Read Act 124/2025 on Finlex (consolidated text, 18 December 2026). Section 11(2): "Ensi-ilmoitus on tehtävä 24 tunnin kuluessa merkittävän poikkeaman havaitsemisesta ja jatkoilmoitus 72 tunnin kuluessa merkittävän poikkeaman havaitsemisesta", so both run from detection, as the brief said. Section 13: final report within a month of the follow-up notification submitted. Section 47: in force 8 April 2025. `app/clocks/nis2.py` now holds a rule per jurisdiction (anchor, limits, national report names, authority, legal source, effective date): Finland and the Directive text. Another country follows the Directive with a note on screen; no country set uses the earlier of detection and awareness and says so (`tests/test_nis2_jurisdiction.py`). Not tracked: Finland 11(5), the 24-hour follow-up for trust service providers. Phase 0 finding: `clocks/nis2.py` runs from awareness for every country, with no jurisdiction in the rule. A Finnish incident detected 10 hours before awareness gets deadlines 10 hours too late, if the brief's reading of Act 124/2025 s11 holds. I have not read the Act myself yet; see "Legal checks still to do". | `test_c7_*` |
 | C8 | **Partly solved** | Nothing on the incident page or dashboard shows a provisional deadline before sign-off. Reminders worded "classification not confirmed" go out 4 hours before (`REMINDER_SIGNOFF_LEAD_MINUTES`) and at the 24-hour mark, and say they are not legal deadlines. Missing facts are listed per regime on the classification card. There is no 12-hour escalation. | `test_c8_*` |
 
 ## High
@@ -84,7 +84,7 @@ processor mode, structured DORA fields, the delay notice, and combined submissio
 | DORA final, 1 month from the latest intermediate | Already solved |
 | NIS2 early warning 24h and notification 72h from awareness | Already solved for the Directive text; the 24h notification for trust service providers is not addressed |
 | NIS2 final, 1 month from the notification submitted | Already solved; progress report for ongoing incidents not addressed |
-| Finland rows | Not addressed (C7) |
+| Finland rows | Fixed: NIS2 from detection (Act 124/2025 s. 11(2)), final report s. 13 (C7) |
 | GDPR authority 72h | Already solved; the register for unnotified breaches is not addressed |
 | GDPR individuals: no hours shown | Already solved (regression test added) |
 | GDPR processor to controller | Not addressed |
@@ -124,7 +124,9 @@ and no draft without a named confirmation.
 
 Ground rule 8 and the earlier instruction ("check the legal points against the official texts") apply.
 
-- Finland Act 124/2025 sections 11 to 14 (C7): not yet read.
+- Finland Act 124/2025 sections 11 to 14 (C7): read on Finlex on 18 December 2026; the brief's reading holds.
+- NIS2 Directive Article 41(1), "apply those measures from 18 October 2024" (the Directive row's effective
+  date in `app/clocks/nis2.py`): not re-read, because EUR-Lex refuses automated access.
 - ESA Q&A 2026_7779 (M11): not yet read; the question above stands either way.
 - The NIS2 Directive and GDPR rows of the clock table: the brief took them from the reviews.
 

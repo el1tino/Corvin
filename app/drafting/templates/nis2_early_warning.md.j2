@@ -8,6 +8,7 @@
 ## Incident Reference
 - Internal incident ID: {{ incident.id }}
 - Incident title: {{ incident.title }}
+- Detection timestamp (UTC): {{ timestamps.detected_at | ph('detection timestamp') }}
 - Awareness timestamp (UTC): {{ timestamps.awareness_at | ph('awareness timestamp') }}
 
 ## Basis for Classification as Significant
@@ -19,7 +20,7 @@
 {{ incident.description | ph('a preliminary indication of whether the incident is suspected of being caused by unlawful or malicious acts, and whether it could have a cross-border impact') }}
 
 ## Statutory Deadline
-- Early warning due (UTC): {{ deadline_due_at | ph('early warning due date (24h from awareness)') }}
+- Early warning due (UTC): {{ deadline_due_at | ph('early warning due date') }}
 - Basis: {{ deadline_basis | ph('deadline basis') }}
 
 ## Confirmation

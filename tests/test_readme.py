@@ -21,7 +21,7 @@ def test_limitations_are_stated():
         "progress reports for ongoing",
         "Deadline lengths",
         "Finnish guidance",
-        "counts the NIS2 clocks from detection",
+        "Only Finland's NIS2 rule is",
     ):
         assert phrase in limitations, phrase
 

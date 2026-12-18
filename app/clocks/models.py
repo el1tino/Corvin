@@ -52,7 +52,12 @@ class DoraClock(FrameworkClock):
 
 @dataclass
 class Nis2Clock(FrameworkClock):
-    pass
+    # Whose law sets the clock (brief item C7): "FI", or "directive".
+    jurisdiction: str = "directive"
+    authority: str | None = None
+    # Shown on screen when the clock had to fall back: the country is not
+    # set, its national law is not encoded, or a time it needs is missing.
+    notice: str | None = None
 
 
 @dataclass
