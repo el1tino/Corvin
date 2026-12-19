@@ -54,7 +54,7 @@ Baseline runs (same code as `main` plus these tests):
 
 | ID | Status | Notes |
 |---|---|---|
-| M1 | Partly solved | Sorted-key JSON with `default=str`, not RFC 8785. A `hash_version` is stored per event; there is no algorithm name. The stdlib verifier is a second implementation, but in the same language. |
+| M1 | Fixed (Phase 3) | New events use hash format 3: SHA-256 over RFC 8785 canonical JSON, with the format named in what is hashed and the algorithm stored per event (`hash_alg`). Checkpoints are format 2 and name `sig_alg` and `hash_alg`; exports are `corvin-audit-export/3`. `tests/fixtures/audit_vectors.json` holds vectors that `scripts/check_audit_vectors.mjs` (JavaScript, run in CI) recomputes; the RFC's own vectors are checked too. Format 1 and 2 events and format 1 checkpoints are untouched and still verify (migration 0018 only adds a column). |
 | M2 | Partly solved | The key lives in an environment variable on the app host, not in the database. Checkpoints carry a `key_id`. There is no rotation procedure (the verifier takes one public key per file). Checkpoints come every 15 minutes or by hand, not after key events. The checkpoint webhook accepts `http://` and any destination. |
 | M3 | Not addressed | No RFC 3161 timestamping. |
 | M4 | Not addressed | One database URL; the app's role owns the tables and so could disable the triggers. |

@@ -325,8 +325,17 @@ Everything else is a thin layer around them.
     the previous hash, the sequence number and that body hash. So an
     incident's export can carry the whole chain, as hashes only, and still
     reveal nothing about other incidents; `scripts/verify_audit_export.py`
-    (standard library only) checks it on its own. Events written before this
-    format (hash format 1) keep their hashes and still verify.
+    (standard library only) checks it on its own. Both hashes are SHA-256
+    over RFC 8785 canonical JSON (hash format 3), and every event records
+    its format and algorithm (`hash_alg`), so another implementation can
+    recompute them: `scripts/check_audit_vectors.mjs` does it in JavaScript
+    against the test vectors in `tests/fixtures/`, and CI runs it. Values
+    RFC 8785 cannot represent exactly (a non-finite number, an integer above
+    2^53 - 1) are refused: facts at intake, naming the field, and any other
+    payload before anything is written. Events written in the
+    older formats (hash format 1, and format 2's sorted-key JSON) keep their
+    hashes and still verify, and no event may use an older format than the
+    one before it.
   - *Signed checkpoints.* With `AUDIT_SIGNING_KEY` set, a checkpoint signs the
     current end of the chain with Ed25519. Kept outside the database, it
     shows when the newest events were deleted or history was rewritten,
@@ -586,7 +595,8 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_dora_v2.py` | DORA ruleset version 2 against 2024/1772 Art. 6, 8(1) and 9: critical services required, the malicious access route, two or more thresholds, strict limits, unknowns that could tip the count sent to a human, version 1 left untouched |
 | `test_applicability.py` | Entity type and regimes: NIS2 not applicable for DORA financial entities, the audited override, GDPR unaffected, the warning and all three evaluated when nothing is set, validation, the migration |
 | `test_clocks.py`, `test_weekend_rule.py` | 24h cap, late classification, final reports from the latest submission, calendar-month arithmetic, DST-spanning windows, backdated awareness, naive-timestamp rejection; weekend and bank holiday moves to noon, local time deciding the day, the Art. 5(5) exclusions by stage, the reason shown on the incident page and in the API |
-| `test_audit_trail.py`, `test_audit_service_db.py`, `test_audit_v2.py`, `test_postgres_immutability.py`, `test_timestamp_audit.py` | Chain verification; edit/delete/reorder detection; hash format 2 covering the actor name and sequence number; format 1 events still verifying; deleting the newest events detected; concurrent appends getting consecutive numbers; raw SQL `UPDATE`, `DELETE` and `TRUNCATE` raising on Postgres; changes to detection and awareness times recorded with old and new values |
+| `test_audit_trail.py`, `test_audit_service_db.py`, `test_audit_v2.py`, `test_postgres_immutability.py`, `test_timestamp_audit.py` | Chain verification; edit/delete/reorder detection; hash format 2 covering the actor name and sequence number; format 1 and 2 events still verifying; deleting the newest events detected; concurrent appends getting consecutive numbers; raw SQL `UPDATE`, `DELETE` and `TRUNCATE` raising on Postgres; changes to detection and awareness times recorded with old and new values |
+| `test_audit_format_v3.py` | RFC 8785 output byte for byte against the RFC's own vectors and number samples; payloads it cannot represent refused before a sequence number is taken; format 3 events recomputed independently; format 2 then 3 verifying and a step back to an older format or an unknown algorithm caught; exports and signed checkpoints (format 2, and format 1 still verifying) checked by the standalone script; the JavaScript check agreeing with Python on the vectors and on 20,000 random numbers |
 | `test_audit_export.py` | One incident's export verified by the standalone script without other incidents' content; edits, broken links, deleted events and rewritten history caught; signed checkpoints from the API, the Audit page and the command, forged signatures and wrong keys refused |
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |

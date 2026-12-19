@@ -24,3 +24,5 @@ class AuditEventRecord:
     hash_version: int = 1
     salt: str | None = None
     body_hash: str | None = None
+    # Named from format 3 on; None for formats 1 and 2, which are SHA-256 by definition.
+    hash_alg: str | None = None

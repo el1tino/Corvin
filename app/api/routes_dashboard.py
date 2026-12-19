@@ -159,6 +159,19 @@ def _facts_from_form(form) -> dict:
     return facts
 
 
+class FactsFormError(ValueError):
+    """A fact on a form failed validation; the message names it."""
+
+
+def _validated_facts(form) -> dict:
+    try:
+        return IncidentFacts(**_facts_from_form(form)).to_engine_dict()
+    except ValidationError as exc:
+        err = exc.errors()[0]
+        field = ".".join(str(part) for part in err["loc"]) or "facts"
+        raise FactsFormError(f"Nothing saved. {field}: {err['msg'].removeprefix('Value error, ')}") from None
+
+
 def _incident_or_redirect(db: Session, incident_id: str) -> Incident | RedirectResponse:
     incident = db.get(Incident, incident_id)
     return incident if incident is not None else _redirect("/dashboard", err="Incident not found")
@@ -422,12 +435,16 @@ async def incident_new_submit(
     user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
 ):
     form = await request.form()
+    try:
+        facts = _validated_facts(form)
+    except FactsFormError as exc:
+        return _redirect("/incidents/new", err=str(exc))
     incident = incident_service.create_incident(
         db,
         title=form.get("title", "").strip() or "Untitled incident",
         description=form.get("description", ""),
         source=IncidentSource.MANUAL,
-        facts=IncidentFacts(**_facts_from_form(form)).to_engine_dict(),
+        facts=facts,
         detected_at=_parse_form_datetime(form.get("detected_at")),
         awareness_at=_parse_form_datetime(form.get("awareness_at")),
         created_by=user,
@@ -645,10 +662,14 @@ async def incident_facts_submit(
         return incident
     form = await request.form()
     try:
+        facts = _validated_facts(form)
+    except FactsFormError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    try:
         held = incident_service.update_facts(
             db,
             incident,
-            facts=IncidentFacts(**_facts_from_form(form)).to_engine_dict(),
+            facts=facts,
             detected_at=_parse_form_datetime(form.get("detected_at")),
             awareness_at=_parse_form_datetime(form.get("awareness_at")),
             actor=user,

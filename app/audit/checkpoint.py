@@ -10,6 +10,11 @@ with every hash recomputed (the hash at a checkpoint changes).
 Anyone with the public key can check a checkpoint; only the key holder can
 make one. Pure functions; the service layer decides when to issue them.
 scripts/verify_audit_export.py checks them with the same message layout.
+
+Format 2 (every new checkpoint, brief item M1) names its algorithms,
+`sig_alg` "ed25519" and `hash_alg` (that of the chain), and signs the RFC
+8785 form of its signed fields. Format 1 checkpoints, signed over sorted-key
+JSON without the algorithm names, still verify.
 """
 
 from __future__ import annotations
@@ -24,11 +29,15 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 
-from .hashing import canonical_json, canonical_timestamp
+from .hashing import HASH_ALG, HASH_ALGS, canonical_json, canonical_timestamp
+from .jcs import canonicalize
 
-CHECKPOINT_FORMAT = "corvin-audit-checkpoint/1"
-# The fields the signature covers, as canonical JSON (sorted keys, no spaces).
-SIGNED_FIELDS = ("format", "seq", "hash", "events", "issued_at", "key_id")
+CHECKPOINT_FORMAT = "corvin-audit-checkpoint/2"
+CHECKPOINT_FORMAT_V1 = "corvin-audit-checkpoint/1"
+SIG_ALG = "ed25519"
+# The fields each format's signature covers.
+SIGNED_FIELDS = ("format", "seq", "hash", "events", "issued_at", "key_id", "sig_alg", "hash_alg")
+SIGNED_FIELDS_V1 = ("format", "seq", "hash", "events", "issued_at", "key_id")
 
 
 class SigningKeyError(ValueError):
@@ -65,7 +74,15 @@ def key_id(public_key: str) -> str:
 
 
 def signed_message(checkpoint: dict[str, Any]) -> bytes:
-    return canonical_json({field: checkpoint[field] for field in SIGNED_FIELDS}).encode("utf-8")
+    """The bytes the signature covers: RFC 8785 for format 2, sorted-key JSON
+    for format 1. KeyError or ValueError for anything else."""
+    if checkpoint["format"] == CHECKPOINT_FORMAT_V1:
+        return canonical_json({field: checkpoint[field] for field in SIGNED_FIELDS_V1}).encode("utf-8")
+    if checkpoint["format"] != CHECKPOINT_FORMAT:
+        raise ValueError(f"unknown checkpoint format {checkpoint['format']!r}")
+    if checkpoint["sig_alg"] != SIG_ALG or checkpoint["hash_alg"] not in HASH_ALGS:
+        raise ValueError("unknown checkpoint algorithm")
+    return canonicalize({field: checkpoint[field] for field in SIGNED_FIELDS})
 
 
 def sign_checkpoint(
@@ -78,6 +95,8 @@ def sign_checkpoint(
         "events": events,
         "issued_at": canonical_timestamp(issued_at),
         "key_id": key_id(public_key_text(key)),
+        "sig_alg": SIG_ALG,
+        "hash_alg": HASH_ALG,
     }
     checkpoint["signature"] = base64.b64encode(key.sign(signed_message(checkpoint))).decode()
     return checkpoint

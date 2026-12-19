@@ -2,8 +2,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .hashing import GENESIS_HASH, compute_body_hash_v2, compute_event_hash, compute_link_hash_v2
+from .hashing import (
+    GENESIS_HASH,
+    HASH_ALGS,
+    compute_body_hash_v2,
+    compute_body_hash_v3,
+    compute_event_hash,
+    compute_link_hash_v2,
+    compute_link_hash_v3,
+)
 from .models import AuditEventRecord
+
+KNOWN_VERSIONS = (1, 2, 3)
 
 
 @dataclass
@@ -26,7 +36,12 @@ def _recompute(event: AuditEventRecord) -> tuple[str | None, str]:
             summary=event.summary,
             payload=event.payload,
         )
-    body_hash = compute_body_hash_v2(
+    body, link = (
+        (compute_body_hash_v2, compute_link_hash_v2)
+        if event.hash_version == 2
+        else (compute_body_hash_v3, compute_link_hash_v3)
+    )
+    body_hash = body(
         seq=event.seq,
         event_type=event.event_type,
         created_at=event.created_at,
@@ -37,7 +52,7 @@ def _recompute(event: AuditEventRecord) -> tuple[str | None, str]:
         payload=event.payload,
         salt=event.salt or "",
     )
-    return body_hash, compute_link_hash_v2(prev_hash=event.prev_hash, seq=event.seq, body_hash=body_hash)
+    return body_hash, link(prev_hash=event.prev_hash, seq=event.seq, body_hash=body_hash)
 
 
 def verify_chain(events: list[AuditEventRecord]) -> VerificationResult:
@@ -45,16 +60,17 @@ def verify_chain(events: list[AuditEventRecord]) -> VerificationResult:
 
     Any edit, deletion, reordering, or insertion in the middle of the chain
     changes a `prev_hash` or a `hash` and is caught here. Each event is
-    checked by the formula of its own `hash_version`; format 1 is accepted
-    only before the first format 2 event, so nobody can append old-format
-    events that leave the actor's name and the sequence number unprotected.
+    checked by the formula of its own `hash_version`. Versions never go
+    down: an older format is accepted only before the first event of a
+    newer one, so nobody can append events in a format that protects less
+    (format 1 leaves the actor's name and the sequence number out).
 
     Deleting the newest events leaves a valid shorter chain; the chain head
     (service.verify_full_trail) and signed checkpoints catch that.
     """
     expected_prev = GENESIS_HASH
     previous_seq: int | None = None
-    seen_format_2 = False
+    newest_version = 1
     for event in events:
 
         def broken(detail: str, event: AuditEventRecord = event) -> VerificationResult:
@@ -71,16 +87,27 @@ def verify_chain(events: list[AuditEventRecord]) -> VerificationResult:
                 f"Event seq={event.seq} records prev_hash={event.prev_hash!r} but the "
                 f"preceding event's hash was {expected_prev!r}; chain is broken or reordered."
             )
-        if event.hash_version not in (1, 2):
+        if event.hash_version not in KNOWN_VERSIONS:
             return broken(f"Event seq={event.seq} has unknown hash format {event.hash_version!r}.")
-        if event.hash_version == 1 and seen_format_2:
+        if event.hash_version < newest_version:
             return broken(
-                f"Event seq={event.seq} uses hash format 1 after a format 2 event; format 1 is only "
-                "valid for events written before the upgrade."
+                f"Event seq={event.seq} uses hash format {event.hash_version} after a format "
+                f"{newest_version} event; an older format is only valid for events written before the "
+                "upgrade."
             )
-        seen_format_2 = seen_format_2 or event.hash_version == 2
+        newest_version = event.hash_version
+        if event.hash_version >= 3 and event.hash_alg not in HASH_ALGS:
+            return broken(f"Event seq={event.seq} names an unknown hash algorithm {event.hash_alg!r}.")
+        if event.hash_version < 3 and event.hash_alg is not None:
+            return broken(
+                f"Event seq={event.seq} is format {event.hash_version}, which names no algorithm, but "
+                f"records {event.hash_alg!r}."
+            )
 
-        body_hash, recomputed = _recompute(event)
+        try:
+            body_hash, recomputed = _recompute(event)
+        except (TypeError, ValueError) as exc:
+            return broken(f"Event seq={event.seq} cannot be canonicalized: {exc}.")
         if body_hash is not None and body_hash != event.body_hash:
             return broken(
                 f"Event seq={event.seq} stored body hash={event.body_hash!r} does not match its "

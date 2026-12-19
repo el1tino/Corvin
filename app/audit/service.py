@@ -20,15 +20,17 @@ from ..models.audit_event import CHAIN_HEAD_ID, AuditChainHead, AuditEvent
 from .hashing import (
     CURRENT_HASH_VERSION,
     GENESIS_HASH,
+    HASH_ALG,
     canonical_timestamp,
-    compute_body_hash_v2,
-    compute_link_hash_v2,
+    compute_body_hash_v3,
+    compute_link_hash_v3,
 )
+from .jcs import canonicalize
 from .models import AuditEventRecord
 from .verify import VerificationResult, verify_chain
 
 # The JSON layout of both exports; scripts/verify_audit_export.py reads it.
-EXPORT_FORMAT = "corvin-audit-export/2"
+EXPORT_FORMAT = "corvin-audit-export/3"
 VERIFY_HINT = (
     "python scripts/verify_audit_export.py <this file> "
     "[--checkpoints <checkpoints.jsonl> --public-key <base64 key>]"
@@ -76,11 +78,14 @@ def append_event(
     actor_label: str = "system",
 ) -> AuditEvent:
     payload = payload or {}
+    # A payload RFC 8785 cannot carry (NaN, a datetime, a huge integer) is a
+    # bug in the caller: refuse it before a sequence number is taken.
+    canonicalize(payload)
     seq, prev_hash = _advance_head(db)
     created_at = datetime.now(UTC)
     salt = secrets.token_hex(16)
 
-    body_hash = compute_body_hash_v2(
+    body_hash = compute_body_hash_v3(
         seq=seq,
         event_type=event_type,
         created_at=created_at,
@@ -91,7 +96,7 @@ def append_event(
         payload=payload,
         salt=salt,
     )
-    event_hash = compute_link_hash_v2(prev_hash=prev_hash, seq=seq, body_hash=body_hash)
+    event_hash = compute_link_hash_v3(prev_hash=prev_hash, seq=seq, body_hash=body_hash)
 
     event = AuditEvent(
         seq=seq,
@@ -105,6 +110,7 @@ def append_event(
         hash=event_hash,
         created_at=created_at,
         hash_version=CURRENT_HASH_VERSION,
+        hash_alg=HASH_ALG,
         salt=salt,
         body_hash=body_hash,
     )
@@ -130,6 +136,7 @@ def _to_record(event: AuditEvent) -> AuditEventRecord:
         hash_version=event.hash_version,
         salt=event.salt,
         body_hash=event.body_hash,
+        hash_alg=event.hash_alg,
     )
 
 
@@ -194,6 +201,7 @@ def serialize_event(event: AuditEvent) -> dict[str, Any]:
         "id": event.id,
         "seq": event.seq,
         "hash_version": event.hash_version,
+        "hash_alg": event.hash_alg,
         "event_type": event.event_type,
         "created_at": canonical_timestamp(event.created_at),
         "incident_id": event.incident_id,
@@ -214,6 +222,7 @@ def chain_link(event: AuditEvent) -> dict[str, Any]:
     return {
         "seq": event.seq,
         "hash_version": event.hash_version,
+        "hash_alg": event.hash_alg,
         "prev_hash": event.prev_hash,
         "body_hash": event.body_hash,
         "hash": event.hash,

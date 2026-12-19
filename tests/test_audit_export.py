@@ -83,12 +83,13 @@ def test_incident_export_verifies_on_its_own_without_other_incidents(app_client,
     incident_id, other_title = two_incidents(app_client)
     export = incident_export(app_client, incident_id)
 
-    assert export["format"] == "corvin-audit-export/2" and export["scope"] == "incident"
+    assert export["format"] == "corvin-audit-export/3" and export["scope"] == "incident"
     assert len(export["chain"]) > len(export["events"]) >= 2
     assert {e["incident_id"] for e in export["events"]} == {incident_id}
     assert other_title not in json.dumps(export)
     assert all(
-        set(link) == {"seq", "hash_version", "prev_hash", "body_hash", "hash"} for link in export["chain"]
+        set(link) == {"seq", "hash_version", "hash_alg", "prev_hash", "body_hash", "hash"}
+        for link in export["chain"]
     )
 
     result = run_verifier(tmp_path, export)
@@ -217,7 +218,7 @@ def test_a_checkpoint_is_signed_logged_and_included_in_exports(app_client, signi
 
     two_incidents(app_client)
     checkpoint = take_checkpoint(app_client)
-    assert checkpoint["format"] == "corvin-audit-checkpoint/1"
+    assert checkpoint["format"] == "corvin-audit-checkpoint/2"
     assert checkpoint["seq"] == checkpoint["events"] >= 3 and len(checkpoint["hash"]) == 64
 
     session = db()
@@ -271,7 +272,7 @@ def test_a_stored_checkpoint_catches_deleting_the_newest_events(app_client, sign
 def test_a_stored_checkpoint_catches_a_rewritten_chain(app_client, signing, tmp_path):
     from sqlalchemy import select
 
-    from app.audit.hashing import compute_body_hash_v2, compute_link_hash_v2
+    from app.audit.hashing import compute_body_hash_v3, compute_link_hash_v3
     from app.audit.service import verify_full_trail
     from app.models import AuditChainHead, AuditEvent
 
@@ -287,7 +288,7 @@ def test_a_stored_checkpoint_catches_a_rewritten_chain(app_client, signing, tmp_
             if event.seq == 1:
                 event.summary = "Nothing happened here"
             event.prev_hash = prev
-            event.body_hash = compute_body_hash_v2(
+            event.body_hash = compute_body_hash_v3(
                 seq=event.seq,
                 event_type=event.event_type,
                 created_at=event.created_at,
@@ -298,7 +299,7 @@ def test_a_stored_checkpoint_catches_a_rewritten_chain(app_client, signing, tmp_
                 payload=event.payload,
                 salt=event.salt,
             )
-            event.hash = compute_link_hash_v2(prev_hash=prev, seq=event.seq, body_hash=event.body_hash)
+            event.hash = compute_link_hash_v3(prev_hash=prev, seq=event.seq, body_hash=event.body_hash)
             prev = event.hash
         session.flush()
         session.query(AuditChainHead).update({"hash": prev})
@@ -428,7 +429,7 @@ def test_exports_of_an_upgraded_trail_verify_with_the_script(app_client, tmp_pat
     two_incidents(app_client)
 
     full = full_export(app_client)
-    assert [e["hash_version"] for e in full["events"][:4]] == [1, 1, 1, 2]
+    assert [e["hash_version"] for e in full["events"][:4]] == [1, 1, 1, 3]
     result = run_verifier(tmp_path, full)
     assert result.returncode == 0 and "linkage only" not in result.stdout, result.stdout
 

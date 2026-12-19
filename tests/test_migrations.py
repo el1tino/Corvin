@@ -227,7 +227,7 @@ def test_format_1_audit_events_survive_the_v2_upgrade(app_env):
         assert verify_full_trail(db).ok
         new = append_event(db, event_type="incident.note", summary="new event")
         db.commit()
-        assert (new.seq, new.hash_version, new.prev_hash) == (3, 2, prev)
+        assert (new.seq, new.hash_version, new.prev_hash) == (3, 3, prev)
         result = verify_full_trail(db)
         assert result.ok and result.events_checked == 3
     finally:
@@ -637,4 +637,85 @@ def test_existing_reminders_stay_delivered_history_after_the_reliable_reminder_u
     command.downgrade(cfg, "0016_signed_webhooks")
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM deadline_reminders")).scalar_one() == 1
+    command.downgrade(cfg, "base")
+
+
+def test_format_2_audit_events_survive_the_format_3_upgrade(app_env):
+    """Migration 0018 on existing data (brief item M1): format 2 events are
+    not rewritten, keep no algorithm name and still verify; the next event is
+    format 3 with its algorithm named, chained onto them."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text
+
+    from app.audit.hashing import GENESIS_HASH, compute_body_hash_v2, compute_link_hash_v2
+    from app.audit.service import append_event, verify_full_trail
+    from app.database import get_engine, get_session_factory
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0017_reliable_reminders")
+
+    engine = get_engine()
+    prev = GENESIS_HASH
+    with engine.begin() as conn:
+        for seq in (1, 2):
+            created_at = datetime(2026, 12, 18, 9, seq, tzinfo=UTC)
+            # Non-ASCII and a float: where format 2 and RFC 8785 write differently.
+            payload = {"title": "Pöytäkirja €", "share": 56.0}
+            salt = f"{seq:032x}"
+            body_hash = compute_body_hash_v2(
+                seq=seq,
+                event_type="incident.updated",
+                created_at=created_at,
+                incident_id=None,
+                actor_id=None,
+                actor_label="system",
+                summary=f"old {seq}",
+                payload=payload,
+                salt=salt,
+            )
+            digest = compute_link_hash_v2(prev_hash=prev, seq=seq, body_hash=body_hash)
+            conn.execute(
+                text(
+                    "INSERT INTO audit_events (id, seq, created_at, event_type, actor_label, summary, payload,"
+                    " prev_hash, hash, hash_version, salt, body_hash) VALUES (:id, :seq, :at,"
+                    " 'incident.updated', 'system', :summary, :payload, :prev, :hash, 2, :salt, :body)"
+                ),
+                {
+                    "id": f"e{seq}",
+                    "seq": seq,
+                    "at": created_at.isoformat(" "),  # as text: sqlite3's datetime adapter is deprecated
+                    "summary": f"old {seq}",
+                    "payload": '{"title": "P\\u00f6yt\\u00e4kirja \\u20ac", "share": 56.0}',
+                    "prev": prev,
+                    "hash": digest,
+                    "salt": salt,
+                    "body": body_hash,
+                },
+            )
+            prev = digest
+        conn.execute(text("UPDATE audit_chain_head SET seq = 2, hash = :hash"), {"hash": prev})
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT hash_version, hash_alg, hash FROM audit_events ORDER BY seq")).all()
+    assert [(r.hash_version, r.hash_alg) for r in rows] == [(2, None), (2, None)] and rows[-1].hash == prev
+
+    db = get_session_factory()()
+    try:
+        assert verify_full_trail(db).ok
+        new = append_event(
+            db, event_type="incident.note", summary="after the upgrade", payload={"share": 56.0}
+        )
+        db.commit()
+        assert (new.seq, new.hash_version, new.hash_alg, new.prev_hash) == (3, 3, "sha-256", prev)
+        result = verify_full_trail(db)
+        assert result.ok and result.events_checked == 3
+    finally:
+        db.close()
+
+    command.downgrade(cfg, "0017_reliable_reminders")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
     command.downgrade(cfg, "base")

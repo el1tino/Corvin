@@ -40,10 +40,13 @@ class AuditEvent(Base, UUIDPk, Timestamped):
     hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True, index=True)
 
     # Hash format (app/audit/hashing.py). 1: written before format 2, with no
-    # salt or body hash. 2: every new event.
+    # salt or body hash. 2: sorted-key JSON. 3: RFC 8785, every new event.
     hash_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     salt: Mapped[str | None] = mapped_column(String(32), nullable=True)
     body_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The hash algorithm, named in every format 3 event (brief item M1). Events
+    # written in formats 1 and 2 keep NULL: those formats are SHA-256 by definition.
+    hash_alg: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class AuditChainHead(Base):

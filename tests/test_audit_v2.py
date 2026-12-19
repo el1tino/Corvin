@@ -31,35 +31,64 @@ def _utc_iso(dt: datetime) -> str:
     return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
 
 
-def test_new_events_use_format_2_with_a_salted_body_hash(db_session):
-    first = append_event(
-        db_session,
-        event_type="incident.created",
-        summary="Alice created the incident",
-        payload={"a": 1},
-        actor_label="Alice (analyst)",
-    )
-    second = append_event(db_session, event_type="incident.updated", summary="edited")
-    db_session.commit()
-
-    assert first.hash_version == 2 and first.seq == 1 and first.prev_hash == GENESIS_HASH
-    assert len(first.salt) == 32 and first.salt != second.salt
-    # Recomputed independently: this is the documented format.
+def test_format_2_events_keep_their_documented_formula():
+    """New events are format 3 (tests/test_audit_format_v3.py); format 2
+    events written before that still verify by the format 2 formula."""
+    created_at = datetime(2026, 12, 17, 9, 30, tzinfo=UTC)
+    salt = "ab" * 16
     body = {
         "version": 2,
         "seq": 1,
         "event_type": "incident.created",
-        "created_at": _utc_iso(first.created_at),
+        "created_at": _utc_iso(created_at),
         "incident_id": None,
         "actor_id": None,
         "actor_label": "Alice (analyst)",
         "summary": "Alice created the incident",
         "payload": {"a": 1},
-        "salt": first.salt,
+        "salt": salt,
     }
+    # Recomputed independently: this is the documented format.
     body_hash = _sha256(json.dumps(body, sort_keys=True, separators=(",", ":")))
-    assert first.body_hash == body_hash
-    assert first.hash == _sha256(f"corvin-audit-v2|{GENESIS_HASH}|1|{body_hash}")
+    stored = compute_body_hash_v2(
+        seq=1,
+        event_type="incident.created",
+        created_at=created_at,
+        incident_id=None,
+        actor_id=None,
+        actor_label="Alice (analyst)",
+        summary="Alice created the incident",
+        payload={"a": 1},
+        salt=salt,
+    )
+    assert stored == body_hash
+    link = compute_link_hash_v2(prev_hash=GENESIS_HASH, seq=1, body_hash=body_hash)
+    assert link == _sha256(f"corvin-audit-v2|{GENESIS_HASH}|1|{body_hash}")
+    record = AuditEventRecord(
+        id="1",
+        seq=1,
+        event_type="incident.created",
+        created_at=created_at,
+        incident_id=None,
+        actor_id=None,
+        actor_label="Alice (analyst)",
+        summary="Alice created the incident",
+        payload={"a": 1},
+        prev_hash=GENESIS_HASH,
+        hash=link,
+        hash_version=2,
+        salt=salt,
+        body_hash=body_hash,
+    )
+    assert verify_chain([record]).ok
+
+
+def test_new_events_have_a_salt_of_their_own(db_session):
+    first = append_event(db_session, event_type="incident.created", summary="one", payload={"a": 1})
+    second = append_event(db_session, event_type="incident.updated", summary="edited")
+    db_session.commit()
+    assert first.seq == 1 and first.prev_hash == GENESIS_HASH
+    assert len(first.salt) == 32 and first.salt != second.salt
     assert second.prev_hash == first.hash and second.seq == 2
     assert verify_full_trail(db_session).ok
 
@@ -115,7 +144,7 @@ def test_existing_format_1_events_still_verify_and_new_ones_chain_onto_them(db_s
     last_v1 = _insert_v1_events(db_session, 2)
     new = append_event(db_session, event_type="incident.updated", summary="after the upgrade")
     db_session.commit()
-    assert new.hash_version == 2 and new.seq == 3 and new.prev_hash == last_v1
+    assert new.hash_version == 3 and new.seq == 3 and new.prev_hash == last_v1
     assert verify_full_trail(db_session).ok
 
     # Format 1 events are still checked the format 1 way.
@@ -218,7 +247,7 @@ def test_an_unknown_hash_format_is_reported(db_session):
 
     from app.audit.service import _to_record
 
-    result = verify_chain([replace(_to_record(record), hash_version=3)])
+    result = verify_chain([replace(_to_record(record), hash_version=4)])
     assert not result.ok and "unknown hash format" in result.detail
 
 

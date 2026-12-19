@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.audit.jcs import canonicalize
 
 
 class IncidentFacts(BaseModel):
@@ -67,7 +69,18 @@ class IncidentFacts(BaseModel):
     breach_likely_risk_to_individuals: bool | None = None
     breach_likely_high_risk_to_individuals: bool | None = None
 
-    model_config = {"extra": "allow"}  # rule authors may add fields without a schema change
+    # Rule authors may add fields without a schema change. Infinity and NaN
+    # are refused, like anything else the audit trail's canonical JSON
+    # (RFC 8785, brief item M1) cannot record exactly.
+    model_config = {"extra": "allow", "allow_inf_nan": False}
+
+    @model_validator(mode="after")
+    def _fits_the_audit_trail(self) -> IncidentFacts:
+        try:
+            canonicalize(self.model_dump())
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"the audit trail cannot record these facts exactly: {exc}") from None
+        return self
 
     def to_engine_dict(self) -> dict:
         return self.model_dump(exclude_none=True)
