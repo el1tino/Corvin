@@ -25,6 +25,9 @@ class Deadline:
     # or did not. Shown next to the deadline.
     original_due_at: datetime | None = None
     adjustment: str | None = None
+    # When the time limit started running: the reminder halfway through it
+    # (REMINDER_STAGES "half") falls midway between this and due_at.
+    starts_at: datetime | None = None
 
 
 @dataclass

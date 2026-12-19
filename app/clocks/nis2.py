@@ -163,6 +163,7 @@ def compute_nis2_clock(
                 f"{final_name}: one month from the {notification_name} actually submitted "
                 f"({where}{final_source})"
             ),
+            starts_at=ensure_utc(incident_notification_sent_at),
         )
     else:
         final = Deadline(
@@ -173,6 +174,7 @@ def compute_nis2_clock(
                 f"(provisional, not yet submitted; {where}{final_source})"
             ),
             provisional=True,
+            starts_at=notification_due,
         )
 
     deadlines = [
@@ -180,6 +182,7 @@ def compute_nis2_clock(
             label="Early warning",
             due_at=add_hours(anchor_at, rule.early_warning_hours),
             basis=f"{early_name}: {rule.early_warning_hours} hours from {start} ({where}{early_source})",
+            starts_at=anchor_at,
         ),
         Deadline(
             label="Incident notification",
@@ -188,6 +191,7 @@ def compute_nis2_clock(
                 f"{notification_name}: {rule.notification_hours} hours from {start} "
                 f"({where}{notification_source})"
             ),
+            starts_at=anchor_at,
         ),
         final,
     ]

@@ -5,6 +5,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Request
@@ -32,9 +33,9 @@ from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
 from .config import get_settings
 from .database import get_db, get_session_factory
-from .notifications import build_notifiers
+from .notifications import TEAM
 from .security_headers import apply_security_headers
-from .services import reminder_service
+from .services import lease_service, reminder_service
 from .services.audit_log_service import CheckpointRefused
 from .services.checkpoint_job import (
     CheckpointConfigError,
@@ -48,6 +49,8 @@ from .services.permissions import PermissionDenied
 JSON_PREFIXES = ("/api/", "/auth/", "/webhook/")
 
 logger = logging.getLogger("corvin")
+
+CHECKPOINT_LEASE = timedelta(minutes=10)
 
 
 def _configure_logging() -> None:
@@ -88,9 +91,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         except SigningKeyError as exc:
             raise RuntimeError(f"Refusing to start: {exc}.") from exc
 
-    # Built here once so a bad reminder setting (e.g. a non-http webhook URL)
-    # stops startup instead of failing quietly on every run.
-    channels = [n.name for n in build_notifiers(settings)]
+    # Checked here once so a bad reminder setting (a non-http webhook URL,
+    # a contact's email with no SMTP server) stops startup instead of
+    # failing quietly on every run.
+    channels = [n.name for n in reminder_service.check_settings(settings)[TEAM]]
     reminders = None
     interval = settings.reminder_interval_seconds
     if channels and interval > 0:
@@ -132,9 +136,19 @@ async def _reminder_loop(interval_seconds: int) -> None:
 
 
 def _checkpoint_pass(job: CheckpointJob) -> None:
+    """One scheduled checkpoint, in one process at a time (brief item H3):
+    several web processes or instances never race to sign the same trail."""
     db = get_session_factory()()
     try:
-        checkpoint = job.run_once(db, get_settings())
+        if not lease_service.acquire(db, lease_service.AUDIT_CHECKPOINT, CHECKPOINT_LEASE):
+            return
+        completed = False
+        try:
+            checkpoint = job.run_once(db, get_settings())
+            completed = True
+        finally:
+            db.rollback()
+            lease_service.release(db, lease_service.AUDIT_CHECKPOINT, completed=completed)
     finally:
         db.close()
     if checkpoint is not None:

@@ -474,3 +474,18 @@ select { background: white; }
 .clock-source { margin: 0 0 8px; }
 .deadline-history li { margin-bottom: 8px; }
 .deadline-history ul { margin: 4px 0 0; }
+
+/* Reminders on the incident page (brief item H3) */
+.reminders-card .ack-form { margin: 8px 0 14px; }
+.reminders-card .ack-form p { margin: 0 0 10px; }
+.reminder-list { list-style: none; margin: 0; padding: 0; }
+.reminder-list li { padding: 10px 0; border-top: 1px solid var(--border); }
+.reminder-list li:first-child { border-top: 0; }
+.reminder-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.reminder-state { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.reminder-state .small { font-size: 0.8rem; }
+.badge-reminder-sent { background: var(--ok-soft); color: var(--ok); }
+.badge-reminder-retry, .badge-reminder-open { background: var(--warn-soft); color: var(--warn); }
+.badge-reminder-dead { background: var(--danger-soft); color: var(--danger); }
+.badge-reminder-cancelled { background: #f1f5f9; color: var(--muted); }
+.reminder-health .flash a { color: inherit; font-weight: 600; }

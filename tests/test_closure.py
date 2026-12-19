@@ -206,7 +206,7 @@ def test_reminders_keep_running_after_an_exception_closure(app_client, app_db):
     assert _close_api(app_client, resolved, "analyst").status_code == 200
 
     later = datetime.now(UTC) + timedelta(days=60)
-    due = reminder_service.find_due_reminders(app_db, later, timedelta(hours=2))
+    due = reminder_service.find_due_reminders(app_db, later)
     assert {r.incident.id for r in due} == {with_exception}
     assert {r.framework for r in due} == {"dora", "gdpr"}
     subject, text = reminder_service.compose(

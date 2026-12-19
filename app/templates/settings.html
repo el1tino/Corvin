@@ -178,14 +178,24 @@
   {% if r.channels %}
     <dl class="kv">
       <dt>Sent by</dt><dd>{{ r.channels|join(' and ') }}</dd>
-      <dt>When</dt><dd>{{ r.lead_minutes }} minutes before a statutory deadline, and again if it passes</dd>
+      <dt>When</dt><dd>For each statutory deadline: {{ r.stages }}. Only the latest of these reached is sent.</dd>
+      <dt>Retries</dt><dd>Each channel on its own, up to {{ r.max_attempts }} tries per channel, waiting 1, 2, 4...
+        minutes in between. A channel that still fails counts as failed for good: the other channels and the
+        contacts below are told and the dashboard shows it.</dd>
+      {% for contact in ('deputy', 'management') %}
+      <dt>{{ contact|capitalize }}</dt><dd>{% if contact in r.escalation %}{{ r.escalation[contact][1]|join(' and ') }}, after {{ r.escalation[contact][0] }} minute{{ '' if r.escalation[contact][0] == 1 else 's' }}{% else %}none set: escalation skips this step{% endif %}</dd>
+      {% endfor %}
+      <dt>Acknowledgement</dt><dd>Anyone signed in acknowledges a reminder on the incident page. Without that it
+        goes to the deputy contact, then management (REMINDER_DEPUTY_*, REMINDER_MANAGEMENT_*).</dd>
       <dt>Before sign-off</dt><dd>While a classification is not confirmed: 12 hours before the earliest provisional
         deadline (DORA's initial notification or NIS2's early warning, normally 24 hours after awareness),
         {{ r.signoff_lead_minutes }} minutes before it, and again when it passes. Worded "classification not
         confirmed" and "provisional", not as a legal deadline. An open incident with no awareness time is reminded
         about once.</dd>
       <dt>Incident title</dt><dd>{{ 'included' if r.include_title else 'left out (only the framework, deadline and a link)' }}</dd>
-      <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}</dd>
+      <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}; a worker can run as well (<code>python -m scripts.send_reminders --loop</code>)</dd>
+      <dt>Last run</dt><dd>{{ r.last_completed_at|localtime(tz) if r.last_completed_at else 'not yet' }}</dd>
+      <dt>Heartbeat</dt><dd>{{ 'called after every run' if r.heartbeat else 'not set: set REMINDER_HEARTBEAT_URL so an outside monitor notices when runs stop' }}</dd>
     </dl>
   {% else %}
     <p class="muted">Off. Set <code>REMINDER_WEBHOOK_URL</code> for Slack, or <code>SMTP_HOST</code> and

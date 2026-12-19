@@ -27,5 +27,22 @@ services:
       db:
         condition: service_healthy
 
+  # Sends the deadline reminders in its own process (brief item H3), so they
+  # keep going while the web app restarts. It shares the work with the web
+  # app's own loop: a lease in the database lets one run a pass at a time.
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "scripts.send_reminders", "--loop"]
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://corvin:corvin@db:5432/corvin
+    healthcheck:
+      disable: true  # no web server here; REMINDER_HEARTBEAT_URL watches it
+    depends_on:
+      web:
+        condition: service_healthy  # the web container has run the migrations
+
 volumes:
   corvin_pgdata:

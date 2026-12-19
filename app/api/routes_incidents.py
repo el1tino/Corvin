@@ -18,11 +18,11 @@ from ..schemas.incident import (
     ProfileCorrectionIn,
     ProposalRejectIn,
 )
-from ..services import approval_service, incident_service, profile_service
+from ..services import approval_service, incident_service, profile_service, reminder_service
 from ..services.dashboard_service import search_clause
 from ..services.permissions import Action
 from .deps import get_incident_or_404
-from .serializers import serialize_incident
+from .serializers import serialize_incident, serialize_reminder
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -142,6 +142,27 @@ def confirm_awareness(
     if held is not None:
         response.status_code = status.HTTP_202_ACCEPTED
     return serialize_incident(incident)
+
+
+@router.get("/{incident_id}/reminders")
+def list_reminders(
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.VIEW)),
+) -> dict:
+    """The incident's reminders, newest first, with each delivery's state."""
+    return {"reminders": [serialize_reminder(r) for r in reminder_service.reminders_for(db, incident)]}
+
+
+@router.post("/{incident_id}/reminders/acknowledge")
+def acknowledge_reminders(
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.ACKNOWLEDGE_REMINDERS)),
+) -> dict:
+    """Someone is on it: stop the escalation of the open reminders (brief
+    item H3). Answers how many were acknowledged; 0 when none were open."""
+    return {"acknowledged": reminder_service.acknowledge(db, incident, actor=user)}
 
 
 @router.post("/{incident_id}/classify")

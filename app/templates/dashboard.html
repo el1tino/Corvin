@@ -27,6 +27,25 @@
   {% endif %}
 </div>
 
+{% set rh = reminder_health %}
+{% if rh.configured and (rh.stale or rh.failed or rh.unacknowledged) %}
+<div class="reminder-health">
+  {% if rh.stale %}
+  <p class="flash flash-error" role="alert">{% if rh.last_completed_at %}Deadline reminders have not run since {{ rh.last_completed_at|localtime(tz) }}.{% else %}Deadline reminders have not run yet.{% endif %}
+    Until they do, nobody is told about deadlines: check the reminder worker and the app's log.</p>
+  {% endif %}
+  {% if rh.failed %}
+  <p class="flash flash-error" role="alert">{% for d in rh.failed %}A reminder on incident <a href="/incidents/{{ d.reminder.incident_id }}">#{{ d.reminder.incident_id[:8] }}</a> could not be delivered by {{ d.channel }}{% if d.audience != 'team' %} to the {{ d.audience }} contact{% endif %}. {% endfor %}
+    Check the channel settings; the incident page shows the error.</p>
+  {% endif %}
+  {% if rh.unacknowledged %}
+  <p class="flash flash-warn" role="note">Reminders waiting for acknowledgement:
+    {% for i in rh.unacknowledged %}<a href="/incidents/{{ i.id }}">{{ i.title }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}
+    Open the incident and acknowledge them, or they go to the deputy and management contacts.</p>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if held_settings %}
   <p class="flash flash-warn" role="note">A change to Settings waits for a second person.
     <a href="/settings#checks-heading">Review it in Settings</a>.</p>

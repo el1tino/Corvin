@@ -395,10 +395,10 @@ def test_deadline_reminders_of_the_governing_decision_keep_running(db_session):
     user, incident, _ = _confirmed(db_session, NOT_MAJOR)  # GDPR reportable: 72h from awareness
     incident_service.update_facts(db_session, incident, facts=MAJOR, actor=user)
 
-    due = reminder_service.find_due_reminders(db_session, AWARE + timedelta(hours=71), timedelta(hours=2))
+    due = reminder_service.find_due_reminders(db_session, AWARE + timedelta(hours=71))
 
     kinds = {(r.framework, r.kind) for r in due}
-    assert ("gdpr", reminder_service.DUE_SOON) in kinds
+    assert ("gdpr", "due_2h") in kinds
     assert ("review", reminder_service.REVIEW_OPENED) in kinds
 
 
@@ -408,7 +408,7 @@ def test_a_closed_review_sends_nothing_more(db_session):
     incident_service.confirm_classification(
         db_session, incident, incident_service.latest_classification_run(incident).id, user
     )
-    due = reminder_service.find_due_reminders(db_session, datetime.now(UTC) + timedelta(days=1), timedelta(0))
+    due = reminder_service.find_due_reminders(db_session, datetime.now(UTC) + timedelta(days=1))
     assert not [r for r in due if r.framework == "review"]
 
 

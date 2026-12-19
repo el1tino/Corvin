@@ -1,5 +1,6 @@
 """Deadline reminders: what is due, delivery, once-only, privacy, and the
-channels themselves."""
+channels themselves. tests/test_reliable_reminders.py covers retries,
+dead letters, acknowledgement, escalation, leases and the heartbeat (H3)."""
 
 import json
 import threading
@@ -79,7 +80,7 @@ def test_reminds_once_when_a_deadline_is_close(db, incident_id):
 
     events = reminder_events(db)
     assert len(events) == len(expected) and events[0].incident_id == incident_id
-    assert events[0].payload["kind"] == "due_soon" and events[0].payload["channels"] == ["fake"]
+    assert events[0].payload["kind"] == "due_2h" and events[0].payload["channels"] == ["fake"]
 
     # The next pass, a minute later, sends nothing new.
     assert send(db, [channel], now + timedelta(minutes=1)) == []
@@ -102,11 +103,11 @@ def test_a_passed_deadline_gets_its_own_overdue_reminder(db, incident_id):
     ]
 
 
-def test_nothing_is_sent_outside_the_lead_time(db, incident_id):
+def test_nothing_is_sent_before_the_first_stage(db, incident_id):
     first_due = outstanding(db, incident_id)[0].deadline.due_at
     channel = FakeChannel()
-    assert send(db, [channel], first_due - timedelta(hours=3), reminder_lead_minutes=120) == []
-    assert send(db, [channel], first_due - timedelta(hours=3), reminder_lead_minutes=240) != []
+    assert send(db, [channel], first_due - timedelta(hours=3), reminder_stages="2h,overdue") == []
+    assert send(db, [channel], first_due - timedelta(hours=3), reminder_stages="4h,overdue") != []
 
 
 def test_a_submitted_notification_is_never_reminded_about(app_client, db, incident_id):
@@ -156,19 +157,26 @@ def _payload():
 # --- delivery failures -------------------------------------------------------------
 
 
-def test_a_failed_delivery_is_retried_on_the_next_pass(db, incident_id):
+def test_a_failed_delivery_is_retried_after_a_backoff(db, incident_id):
     now = outstanding(db, incident_id)[0].deadline.due_at - timedelta(hours=1)
     assert send(db, [FakeChannel(fail=True)], now) == []
     assert reminder_events(db) == []
 
     working = FakeChannel()
-    assert send(db, [working], now) and working.sent
+    assert send(db, [working], now) == [] and not working.sent  # too soon to try again
+    assert send(db, [working], now + timedelta(minutes=1)) and working.sent
 
 
-def test_one_working_channel_is_enough_and_is_what_gets_recorded(db, incident_id):
+def test_each_channel_is_recorded_on_its_own(db, incident_id):
+    """A working channel no longer counts as sent for all (brief item H3):
+    the failed one waits for its retry."""
+    from app.models import NotificationDelivery
+
     now = outstanding(db, incident_id)[0].deadline.due_at - timedelta(hours=1)
     send(db, [FakeChannel("email", fail=True), FakeChannel("webhook")], now)
     assert {tuple(e.payload["channels"]) for e in reminder_events(db)} == {("webhook",)}
+    statuses = {d.channel: d.status for d in db.query(NotificationDelivery)}
+    assert statuses == {"email": "pending", "webhook": "sent"}
 
 
 def test_no_channels_means_nothing_happens(db, incident_id):
@@ -189,8 +197,9 @@ def test_the_title_stays_out_of_reminders_unless_allowed(db, incident_id):
     assert title not in text and f"#{incident_id[:8]}" in text
     assert f"Open it: https://corvin.example.eu/incidents/{incident_id}" in text
 
-    from app.models import DeadlineReminder
+    from app.models import DeadlineReminder, NotificationDelivery
 
+    db.query(NotificationDelivery).delete()
     db.query(DeadlineReminder).delete()
     db.commit()
     send(db, [public], now, reminder_include_title=True)
@@ -350,7 +359,7 @@ def test_a_bad_webhook_url_stops_startup(app_client, monkeypatch):
 def test_cli_explains_when_no_channel_is_configured(app_env, capsys):
     from scripts import send_reminders
 
-    assert send_reminders.main() == 1
+    assert send_reminders.main([]) == 1
     assert "No reminder channel configured" in capsys.readouterr().err
 
 
@@ -363,9 +372,10 @@ def test_settings_page_shows_whether_reminders_are_on(app_client, monkeypatch):
     assert "Off. Set <code>REMINDER_WEBHOOK_URL</code>" in app_client.get("/settings").text
 
     monkeypatch.setenv("REMINDER_WEBHOOK_URL", "https://hooks.example/x")
-    monkeypatch.setenv("REMINDER_LEAD_MINUTES", "90")
+    monkeypatch.setenv("REMINDER_STAGES", "half,90m,overdue")
     get_settings.cache_clear()
     html = app_client.get("/settings").text
-    assert "<dt>Sent by</dt><dd>webhook</dd>" in html and "90 minutes before" in html
+    assert "<dt>Sent by</dt><dd>webhook</dd>" in html
+    assert "halfway through the time limit, 90 minutes before and when it passes" in html
     assert "left out (only the framework, deadline and a link)" in html
     assert "hooks.example" not in html  # the webhook URL is a secret

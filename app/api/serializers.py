@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy.orm import object_session
 
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
-from ..models import Approval, ClassificationRun, Draft, Incident, WebhookDelivery
+from ..models import Approval, ClassificationRun, DeadlineReminder, Draft, Incident, WebhookDelivery
 from ..services import clock_service, draft_service, incident_service, profile_service
 
 
@@ -258,4 +258,39 @@ def serialize_delivery(delivery: WebhookDelivery) -> dict[str, Any]:
         "detail": delivery.detail,
         "incident_id": delivery.incident_id,
         "quarantined_body": delivery.quarantined_body,
+    }
+
+
+def _iso(value) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def serialize_reminder(reminder: DeadlineReminder) -> dict[str, Any]:
+    """A reminder and where each copy of it went (brief item H3)."""
+    return {
+        "id": reminder.id,
+        "raised_at": reminder.created_at.isoformat(),
+        "framework": reminder.framework,
+        "milestone": reminder.milestone,
+        "kind": reminder.kind,
+        "due_at": reminder.due_at.isoformat(),
+        "subject": reminder.subject,
+        "open": reminder.is_open,
+        "acknowledged_at": _iso(reminder.acknowledged_at),
+        "acknowledged_by": reminder.acknowledged_by.display_label() if reminder.acknowledged_by else None,
+        "resolved_at": _iso(reminder.resolved_at),
+        # Before delivery tracking (migration 0017): where it was delivered.
+        "legacy_channels": None if reminder.tracked else list(reminder.channels or []),
+        "deliveries": [
+            {
+                "audience": d.audience,
+                "channel": d.channel,
+                "status": d.status,
+                "attempts": d.attempts,
+                "next_attempt_at": _iso(d.next_attempt_at) if d.status == "pending" else None,
+                "sent_at": _iso(d.sent_at),
+                "last_error": d.last_error or None,
+            }
+            for d in reminder.deliveries
+        ],
     }

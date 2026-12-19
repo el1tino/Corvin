@@ -18,7 +18,7 @@ not run.
 | The database | All of Corvin's data | Encrypted (it holds personal data), off the database host |
 | The checkpoints (`AUDIT_CHECKPOINT_FILE`, or whatever receives `AUDIT_CHECKPOINT_WEBHOOK_URL`) | The only way to prove a live or restored trail has lost or changed nothing | Where the database's administrators cannot change it: write-once storage or another account |
 | The checkpoint public key(s) | Needed to check the checkpoints | With the checkpoints; it is not secret |
-| Secrets from `.env` (`JWT_SECRET_KEY`, the secrets in `WEBHOOK_SOURCES`, `AUDIT_SIGNING_KEY`, SMTP and reminder webhook secrets) | Needed to run Corvin again | A secrets manager, never with the database dumps |
+| Secrets from `.env` (`JWT_SECRET_KEY`, the secrets in `WEBHOOK_SOURCES`, `AUDIT_SIGNING_KEY`, SMTP, the reminder and contact webhook URLs and the heartbeat URL) | Needed to run Corvin again | A secrets manager, never with the database dumps |
 
 Never store `AUDIT_SIGNING_KEY` with the database or its dumps: anyone
 holding both could rewrite history and sign it again. Losing
@@ -63,9 +63,11 @@ docker compose exec -T db pg_restore -U corvin --exit-on-error -d corvin_restore
 Start a second Corvin instance with `DATABASE_URL` pointing at
 `corvin_restored`, and with every outward-facing setting turned off:
 leave `AUDIT_CHECKPOINT_FILE`, `AUDIT_CHECKPOINT_WEBHOOK_URL`,
-`REMINDER_WEBHOOK_URL` and `SMTP_HOST` unset. Otherwise the copy writes
-checkpoints into production's file and sends reminders for incidents that
-production already handles. Then check it as described below, and drop the
+`REMINDER_WEBHOOK_URL`, `SMTP_HOST`, the `REMINDER_DEPUTY_*` and
+`REMINDER_MANAGEMENT_*` contacts and `REMINDER_HEARTBEAT_URL` unset, and
+run no reminder worker against it. Otherwise the copy writes checkpoints
+into production's file, sends reminders for incidents that production
+already handles, and pings production's heartbeat. Then check it as described below, and drop the
 copy afterwards.
 
 ### Real restore (putting a backup back into service)

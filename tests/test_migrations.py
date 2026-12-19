@@ -582,3 +582,59 @@ def test_existing_incidents_keep_their_times_after_the_signed_webhook_upgrade(ap
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM incidents")).scalar_one() == 4
     command.downgrade(cfg, "base")
+
+
+def test_existing_reminders_stay_delivered_history_after_the_reliable_reminder_upgrade(app_env):
+    """Migration 0017 on existing data: a reminder sent before it keeps its
+    row and channels, has no message or deliveries, and never counts as open,
+    so it neither escalates nor asks to be acknowledged."""
+    import json
+
+    from sqlalchemy import text
+
+    from app.database import get_engine, get_session_factory
+    from app.services import reminder_service
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0016_signed_webhooks")
+
+    engine = get_engine()
+    at = "2026-03-10 09:00:00+00:00"
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, created_at, title, source, source_system, facts, status)"
+                " VALUES ('i1', :at, 'x', 'manual', '', '{}', 'new')"
+            ),
+            {"at": at},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO deadline_reminders (id, created_at, incident_id, framework, milestone, kind,"
+                " due_at, channels) VALUES ('r1', :at, 'i1', 'dora', 'Initial notification', 'due_soon',"
+                " :at, :channels)"
+            ),
+            {"at": at, "channels": json.dumps(["webhook"])},
+        )
+
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT kind, channels, subject, acknowledged_at, resolved_at FROM deadline_reminders")
+        ).one()
+        assert conn.execute(text("SELECT count(*) FROM notification_deliveries")).scalar_one() == 0
+    channels = (
+        row.channels if isinstance(row.channels, list) else json.loads(row.channels)
+    )  # Postgres parses JSON
+    assert row.kind == "due_soon" and channels == ["webhook"]
+    assert row.subject is None and row.acknowledged_at is None and row.resolved_at is None
+
+    db = get_session_factory()()
+    assert reminder_service._open_reminders(db) == []
+    db.close()
+
+    command.downgrade(cfg, "0016_signed_webhooks")
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM deadline_reminders")).scalar_one() == 1
+    command.downgrade(cfg, "base")

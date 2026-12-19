@@ -24,6 +24,7 @@ def compute_gdpr_clock(
             label="Supervisory authority notification",
             due_at=add_hours(awareness_at, 72),
             basis="72 hours from awareness (Article 33)",
+            starts_at=awareness_at,
         )
     ]
     return GdprClock(

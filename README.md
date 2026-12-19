@@ -102,15 +102,17 @@ the tool drafts and exports, and a person submits.
    timezone is rejected instead of breaking every page) and audited field by
    field. The admin's half of the data-residency control lives here too, with
    a plain-language result ("Blocked: no admin has confirmed non-EU drafting").
-9. **Reminders, so nobody has to be watching.** When a statutory
-   deadline is within two hours, and again if it passes, Corvin posts to Slack
-   (or any Slack-compatible webhook) and/or sends an email, once per deadline,
-   and records each reminder in the audit trail. While a classification is not
+9. **Reminders, so nobody has to be watching.** As a statutory deadline
+   approaches (halfway through its time limit, 2 hours and 30 minutes before,
+   by default) and if it passes, Corvin posts to Slack (or any
+   Slack-compatible webhook) and/or sends an email, once per stage, and
+   records each delivery in the audit trail. While a classification is not
    confirmed no deadline reminder goes out; instead Corvin escalates
    "classification not confirmed" 12 hours and 4 hours (by default) before the
    earliest provisional deadline, and when it passes, and flags an open
-   incident with no awareness time. A failed delivery is retried on the next pass. Messages leave out the
-   incident title by default, since a chat or mail provider may sit outside the EU.
+   incident with no awareness time. Messages leave out the incident title by
+   default, since a chat or mail provider may sit outside the EU. Item 19
+   covers what happens when a channel fails or nobody reacts.
 10. **Accounts managed in the app.** Admins add people, change roles, reset
     passwords and deactivate accounts from a Users page, every change audited
     (never the password itself). A password an admin sets is one-time: its
@@ -210,6 +212,15 @@ the tool drafts and exports, and a person submits.
     still waits for a second person. Every webhook call, refused or not, is
     logged with its source, time and body hash, and an invalid payload from
     a known source is kept for a person to look at, on the Audit page.
+19. **A reminder cannot fail silently.** Each channel is delivered and
+    retried on its own (after 1, 2, 4... minutes); one that keeps failing
+    tells the other channels and management, and the dashboard says so.
+    Anyone signed in acknowledges reminders on the incident page; nobody
+    did within 15 minutes, and they go to the deputy contact, then
+    management. A separate worker sends them while the web app restarts, a
+    lease in the database keeps two processes from sending the same one,
+    and each run calls a heartbeat URL so an outside monitor notices when
+    runs stop.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -358,7 +369,7 @@ Everything else is a thin layer around them.
 
 ```bash
 cp .env.example .env          # set JWT_SECRET_KEY / WEBHOOK_SOURCES for anything beyond a demo
-docker compose up --build     # Postgres + app; migrations and demo seed run on start
+docker compose up --build     # Postgres, the app and the reminder worker; migrations and demo seed run on start
 ```
 
 Open <http://localhost:8000> and log in with one of the seeded demo accounts:
@@ -535,7 +546,11 @@ health check.
 | `TRUSTED_ORIGINS` | Extra origins whose form posts are accepted, only needed if a proxy rewrites the Host header | unset |
 | `REMINDER_WEBHOOK_URL` | Slack-compatible incoming webhook for deadline reminders (a secret) | unset (off) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `REMINDER_EMAIL_TO`, `REMINDER_EMAIL_FROM` | Email reminders; on when `SMTP_HOST` and `REMINDER_EMAIL_TO` are set | unset (off) · `587` · STARTTLS on |
-| `REMINDER_LEAD_MINUTES`, `REMINDER_INTERVAL_SECONDS` | How early to remind; how often the app checks (`0`: no in-app loop, run `python -m scripts.send_reminders` from cron) | `120`, `300` |
+| `REMINDER_STAGES` | When a statutory deadline is reminded about: `half` (halfway through its time limit), a time before it (`2h`, `30m`) and `overdue`, which is required. Only the latest stage reached is sent. Replaces `REMINDER_LEAD_MINUTES`, which now stops startup | `half,2h,30m,overdue` |
+| `REMINDER_INTERVAL_SECONDS` | How often the app checks (`0`: no in-app loop; run the worker, `python -m scripts.send_reminders --loop`, or the script from cron). The worker uses it too | `60` |
+| `REMINDER_MAX_ATTEMPTS` | Tries per channel, 1, 2, 4... minutes apart (at most 30), before the channel counts as failed for good and the other channels and contacts are told | `6` |
+| `REMINDER_ESCALATE_AFTER_MINUTES`, `REMINDER_DEPUTY_EMAIL`, `REMINDER_DEPUTY_WEBHOOK_URL`, `REMINDER_MANAGEMENT_EMAIL`, `REMINDER_MANAGEMENT_WEBHOOK_URL` | Nobody acknowledged a reminder in this many minutes: it goes to the deputy, after twice as long to management. Email goes through `SMTP_HOST` (a contact's email without it stops startup); a contact with no channel is skipped | `15`, unset |
+| `REMINDER_HEARTBEAT_URL` | Called (GET) after every completed reminder run, e.g. a healthchecks.io or Uptime Kuma push URL, so that service alerts you when runs stop (a secret if it carries a token) | unset |
 | `REMINDER_SIGNOFF_LEAD_MINUTES` | While a classification is not confirmed: how long before the earliest provisional deadline (normally 24 hours after awareness) to send "classification not confirmed". It also goes out 12 hours before and when the deadline passes | `240` |
 | `REVIEW_WINDOW_MINUTES` | After a material change to a confirmed incident's facts: how long until the classification review is reported overdue | `240` |
 | `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
@@ -583,7 +598,8 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_login_throttle.py` | Lockout after repeated failures on either sign-in form, even for the right password; the lock lifting on time; unknown emails and other letter case treated alike; per-IP spraying across accounts; bounded memory |
 | `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
 | `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
-| `test_reminders.py`, `test_signoff_reminders.py` | Reminders inside the lead time and after a deadline passes, each sent once; none for met deadlines or normally closed incidents, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" 12 hours before, inside the lead time and after the earliest provisional deadline, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried, partial delivery recorded; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
+| `test_reliable_reminders.py` | A failed channel retried after a doubling backoff and never counted as sent; a dead letter after the last try telling the other channels and management; a channel removed from the settings; the intent surviving a run that stops before sending; two workers unable to send the same delivery; the default and configured stages, only the latest one sent; escalation to the deputy then management, stopped by an acknowledgement, skipping a missing contact, and not for reminders already dealt with; leases for the reminder and checkpoint jobs; the heartbeat and its failure; settings that stop startup; the worker loop; the incident page, API, dashboard and settings page |
+| `test_reminders.py`, `test_signoff_reminders.py` | Reminders as a deadline approaches and after it passes, each stage sent once; none for met deadlines or normally closed incidents, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" 12 hours before, inside the lead time and after the earliest provisional deadline, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried after a backoff, each channel recorded on its own; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
 | `test_users.py` | Users pages and API for admins only; creating, editing, resetting and deactivating accounts; duplicates (any letter case) and weak passwords refused with the form kept but the password never echoed; the last active admin protected; a refused change saving nothing; every change audited without passwords and the chain still verifying; the `create_admin` command |
 | `test_sessions.py` | Logout through the API or the dashboard ends every token of that user, copied cookies included; a dead session can still log out; changing your password keeps you signed in and signs out everything else; role changes, resets and deactivation end the target's sessions, and reactivating doesn't revive old tokens |
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |

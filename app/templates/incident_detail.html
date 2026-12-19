@@ -195,6 +195,49 @@
 </section>
 {% endif %}
 
+{% if reminders %}
+<section class="card reminders-card" aria-labelledby="reminders-heading">
+  <h3 id="reminders-heading">Reminders
+    {% if open_reminders %}<span class="badge badge-reminder-open">{{ open_reminders|length }} not acknowledged</span>{% endif %}</h3>
+  {% if open_reminders %}
+  <form method="post" action="/incidents/{{ incident.id }}/reminders/acknowledge" class="ack-form flash flash-warn">
+    <p>Nobody has acknowledged {{ 'this reminder' if open_reminders|length == 1 else 'these reminders' }} yet.
+      {% if escalation_steps %}Without an acknowledgement {% for contact, minutes, _ in escalation_steps %}{{ 'it goes to the ' if loop.first else ', then the ' }}{{ contact }} contact {{ minutes }} minute{{ '' if minutes == 1 else 's' }} after it was raised{% endfor %}.
+      {% else %}No deputy or management contact is set, so nobody else is told.{% endif %}</p>
+    <button class="btn" type="submit">Acknowledge the reminders as {{ user.display_label() }}</button>
+  </form>
+  {% endif %}
+  <ul class="reminder-list">
+    {% for r in reminders %}
+    <li>
+      <div class="reminder-head">
+        <strong>{{ r.subject.removeprefix('Corvin: ') if r.subject else (r.framework|upper ~ ' ' ~ r.milestone|lower) }}</strong>
+        <span class="muted">raised {{ r.created_at|localtime(tz) }}</span>
+      </div>
+      <div class="reminder-state">
+        {% if not r.tracked %}
+          <span class="muted">Sent by {{ (r.channels or [])|join(' and ') }} (before Corvin tracked each delivery)</span>
+        {% else %}
+          {% for d in r.deliveries %}
+            {% set who = '' if d.audience == 'team' else d.audience ~ ' ' %}
+            {% if d.status == 'sent' %}<span class="badge badge-reminder-sent">{{ who }}{{ d.channel }}: sent</span>
+            {% elif d.status == 'pending' and d.attempts %}<span class="badge badge-reminder-retry">{{ who }}{{ d.channel }}: will try again at {{ d.next_attempt_at|localtime(tz, '%H:%M') }}</span> <span class="muted small">try {{ d.attempts }} failed: {{ d.last_error }}</span>
+            {% elif d.status == 'pending' %}<span class="badge badge-reminder-retry">{{ who }}{{ d.channel }}: waiting to be sent</span>
+            {% elif d.status == 'sending' %}<span class="badge badge-reminder-retry">{{ who }}{{ d.channel }}: sending</span>
+            {% elif d.status == 'dead' %}<span class="badge badge-reminder-dead">{{ who }}{{ d.channel }}: failed for good</span> <span class="muted small">after {{ d.attempts }} tries: {{ d.last_error }}</span>
+            {% else %}<span class="badge badge-reminder-cancelled">{{ who }}{{ d.channel }}: cancelled</span>{% endif %}
+          {% endfor %}
+          {% if r.acknowledged_at %}<span class="reminder-ack">Acknowledged by {{ r.acknowledged_by.display_label() if r.acknowledged_by else 'someone' }}, {{ r.acknowledged_at|localtime(tz) }}</span>
+          {% elif r.resolved_at %}<span class="muted">Dealt with before anyone acknowledged it</span>
+          {% else %}<span class="badge badge-reminder-open">Not acknowledged</span>{% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 <div class="card">
   <h3>Facts &amp; timestamps</h3>
   {% if incident.facts %}

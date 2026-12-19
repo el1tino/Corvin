@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import binascii
 import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from functools import lru_cache
 from typing import Literal
 
@@ -34,6 +36,59 @@ MIN_JWT_SECRET_BYTES = 32
 # source_system shows, so it is short, lower case and has no spaces.
 WEBHOOK_SECRET_PREFIX = "whsec_"
 _SOURCE_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
+
+
+_STAGE_BEFORE = re.compile(r"^(\d{1,5})([mh])$")
+MAX_STAGE_BEFORE = timedelta(days=7)
+
+
+@dataclass(frozen=True)
+class ReminderStage:
+    """One point at which a statutory deadline is reminded about."""
+
+    token: str  # "half", "2h", "30m" or "overdue"
+    before: timedelta | None = None  # how long before the deadline; None for half and overdue
+
+    @property
+    def kind(self) -> str:
+        return "overdue" if self.token == "overdue" else f"due_{self.token}"
+
+    def fires_at(self, starts_at: datetime | None, due_at: datetime) -> datetime | None:
+        """When this stage is reached; None when it cannot be worked out
+        (halfway needs the time the limit runs from)."""
+        if self.token == "overdue":
+            return due_at
+        if self.token == "half":
+            return starts_at + (due_at - starts_at) / 2 if starts_at is not None else None
+        return due_at - self.before
+
+
+def parse_reminder_stages(text: str) -> tuple[ReminderStage, ...]:
+    """REMINDER_STAGES, e.g. "half,2h,30m,overdue"; ValueError if malformed."""
+    tokens = [t.strip().lower() for t in text.split(",") if t.strip()]
+    stages = []
+    for token in tokens:
+        if token in ("half", "overdue"):
+            stages.append(ReminderStage(token))
+            continue
+        match = _STAGE_BEFORE.match(token)
+        if not match or int(match.group(1)) == 0:
+            raise ValueError(
+                f"REMINDER_STAGES: {token!r} is not a stage; use half, overdue, or a time before the "
+                "deadline such as 2h or 30m"
+            )
+        amount = int(match.group(1))
+        before = timedelta(hours=amount) if match.group(2) == "h" else timedelta(minutes=amount)
+        if before > MAX_STAGE_BEFORE:
+            raise ValueError(f"REMINDER_STAGES: {token!r} is more than 7 days before the deadline")
+        stages.append(ReminderStage(token, before))
+    if len({s.token for s in stages}) != len(stages):
+        raise ValueError("REMINDER_STAGES names a stage twice")
+    if "overdue" not in {s.token for s in stages}:
+        raise ValueError(
+            "REMINDER_STAGES must include overdue: a deadline that passes is always reminded about"
+        )
+    return tuple(stages)
 
 
 def webhook_key(secret: str) -> bytes:
@@ -110,7 +165,15 @@ class Settings(BaseSettings):
     # Deadline reminders. Off until a channel is configured. Messages leave
     # out the incident title unless REMINDER_INCLUDE_TITLE is set, because a
     # chat or mail provider may sit outside the EU.
-    reminder_lead_minutes: int = 120
+    #
+    # When a statutory deadline is reminded about (brief item H3): "half"
+    # is halfway through the time limit, "2h" or "30m" that long before the
+    # deadline, "overdue" when it passes. Only the latest stage reached is
+    # sent, so a late run does not send them all.
+    reminder_stages: str = "half,2h,30m,overdue"
+    # Replaced by REMINDER_STAGES; set, it stops startup instead of being
+    # ignored without a word.
+    reminder_lead_minutes: int | None = None
     # Before sign-off: how long before the 24-hour mark after awareness to
     # say "classification not confirmed" (and again when the mark passes).
     reminder_signoff_lead_minutes: int = 240
@@ -118,11 +181,27 @@ class Settings(BaseSettings):
     # item C3): how long the team has to re-confirm or replace the decision
     # before the review is reported overdue.
     review_window_minutes: int = 240
-    reminder_interval_seconds: int = 300  # 0: no in-app loop (use the CLI from cron)
+    reminder_interval_seconds: int = Field(60, ge=0)  # 0: no loop (use the CLI from cron)
     reminder_include_title: bool = False
     reminder_webhook_url: str = ""  # Slack-compatible incoming webhook
     reminder_email_to: str = ""  # comma-separated
     reminder_email_from: str = "corvin@localhost"
+    # Each channel is tried this many times, waiting 1, 2, 4, 8... minutes
+    # (at most 30) between tries, before it counts as failed for good and
+    # the other channels and the management contact are told.
+    reminder_max_attempts: int = Field(6, ge=1, le=20)
+    # Nobody acknowledged a reminder on the incident page within this many
+    # minutes: it goes to the deputy contact, and after twice as long to
+    # management. A contact with no channel is skipped.
+    reminder_escalate_after_minutes: int = Field(15, ge=1, le=1440)
+    reminder_deputy_email: str = ""  # comma-separated; sent through SMTP_HOST
+    reminder_deputy_webhook_url: str = ""
+    reminder_management_email: str = ""
+    reminder_management_webhook_url: str = ""
+    # Called after every completed reminder run, e.g. a healthchecks.io or
+    # Uptime Kuma push URL, so that service raises the alarm by its own
+    # channel (SMS, phone) when the runs stop.
+    reminder_heartbeat_url: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -130,6 +209,22 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     # Used to put a full link in reminders, e.g. https://corvin.example.eu
     app_base_url: str = ""
+
+    @field_validator("reminder_stages")
+    @classmethod
+    def _valid_reminder_stages(cls, value: str) -> str:
+        parse_reminder_stages(value)
+        return value
+
+    @field_validator("reminder_lead_minutes")
+    @classmethod
+    def _lead_minutes_replaced(cls, value: int | None) -> int | None:
+        if value is not None:
+            raise ValueError(
+                "REMINDER_LEAD_MINUTES was replaced by REMINDER_STAGES, "
+                "e.g. REMINDER_STAGES=half,2h,30m,overdue"
+            )
+        return value
 
     @property
     def trusted_origin_list(self) -> list[str]:

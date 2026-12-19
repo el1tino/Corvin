@@ -197,7 +197,7 @@ def test_c3_material_fact_change_reopens_the_decision(db_session, monkeypatch):
     incident_service.update_facts(db_session, incident, facts=MAJOR, actor=user)
 
     assert incident.status is not IncidentStatus.CONFIRMED, "still shown as a settled decision"
-    due = reminder_service.find_due_reminders(db_session, hour(21), timedelta(hours=2), timedelta(hours=4))
+    due = reminder_service.find_due_reminders(db_session, hour(21))
     assert [r for r in due if r.incident.id == incident.id], "no reminder resumes"
 
 
@@ -436,7 +436,6 @@ class _Channel:
         self.sent.append(subject)
 
 
-@pytest.mark.xfail(strict=True, reason="H3 (K): one working channel counts as sent for all")
 def test_h3_failed_channel_is_retried(db_session, monkeypatch):
     user, incident = _world(db_session, MAJOR)
     _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))

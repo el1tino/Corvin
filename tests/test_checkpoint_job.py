@@ -255,8 +255,10 @@ def test_nothing_runs_when_no_place_is_configured(app_env, monkeypatch, keys, tm
 def test_a_failed_pass_is_logged_and_the_loop_keeps_going(app_env, caplog, error, logged):
     import asyncio
 
+    from app.database import Base, get_engine
     from app.main import _checkpoint_loop
 
+    Base.metadata.create_all(get_engine())  # the pass takes a lease row (H3)
     calls = []
 
     class Failing:

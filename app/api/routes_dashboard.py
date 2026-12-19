@@ -24,7 +24,7 @@ from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
 from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
-from ..config import get_settings
+from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
 from ..drafting.llm_client import llm_configured, residency_status
 from ..models import Approval, CustomerConfig, Draft, DraftStatus, Incident, IncidentSource, User
@@ -40,8 +40,10 @@ from ..services import (
     deadline_service,
     draft_service,
     incident_service,
+    lease_service,
     permissions,
     profile_service,
+    reminder_service,
     review_service,
 )
 from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
@@ -242,6 +244,7 @@ def dashboard(
         has_any=data.has_any,
         now=now,
         held_settings=(len(settings_checks(db)) if permissions.allowed(user, Action.CHANGE_SETTINGS) else 0),
+        reminder_health=reminder_service.health(db, get_settings(), now=now),
     )
 
 
@@ -322,10 +325,17 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         ),
         reminders={
             "channels": [n.name for n in build_notifiers(settings)],
-            "lead_minutes": settings.reminder_lead_minutes,
+            "stages": reminder_service.describe_stages(parse_reminder_stages(settings.reminder_stages)),
             "signoff_lead_minutes": settings.reminder_signoff_lead_minutes,
             "include_title": settings.reminder_include_title,
             "scheduled": settings.reminder_interval_seconds > 0,
+            "max_attempts": settings.reminder_max_attempts,
+            "escalation": {
+                contact: (minutes, channels)
+                for contact, minutes, channels in reminder_service.escalation_steps(settings)
+            },
+            "heartbeat": bool(settings.reminder_heartbeat_url),
+            "last_completed_at": lease_service.last_completed(db, lease_service.REMINDERS),
         },
         residency={
             "hosting_region": config.hosting_region,
@@ -511,6 +521,9 @@ def incident_detail(
         unchecked=clock_service.unchecked_milestones(incident),
         available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
         events=events,
+        reminders=(reminders := reminder_service.reminders_for(db, incident)),
+        open_reminders=[r for r in reminders if r.is_open],
+        escalation_steps=reminder_service.escalation_steps(get_settings()),
         now=datetime.now(UTC),
     )
 
@@ -689,6 +702,25 @@ def incident_awareness_submit(
             "person's check",
         )
     return _redirect(f"/incidents/{incident.id}", msg=f"Awareness time confirmed by {user.display_label()}")
+
+
+@router.post("/incidents/{incident_id}/reminders/acknowledge")
+def incident_reminders_acknowledge(
+    incident_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.ACKNOWLEDGE_REMINDERS)),
+):
+    """Someone is on it: the open reminders stop escalating (brief item H3)."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    count = reminder_service.acknowledge(db, incident, actor=user)
+    if not count:
+        return _redirect(f"/incidents/{incident.id}", msg="No reminder was waiting for acknowledgement")
+    noun = "reminder" if count == 1 else "reminders"
+    return _redirect(
+        f"/incidents/{incident.id}", msg=f"{count} {noun} acknowledged by {user.display_label()}"
+    )
 
 
 @router.post("/incidents/{incident_id}/classify")

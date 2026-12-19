@@ -31,6 +31,7 @@ class Action(enum.StrEnum):
     CONFIRM_CLASSIFICATION = "confirm_classification"
     DECIDE_CHECK = "decide_check"
     CLOSE_INCIDENT = "close_incident"
+    ACKNOWLEDGE_REMINDERS = "acknowledge_reminders"
     CLOSE_WITH_EXCEPTION = "close_with_exception"
     CORRECT_PROFILE = "correct_profile"
     GENERATE_DRAFT = "generate_draft"
@@ -68,6 +69,9 @@ POLICY: dict[Action, Rule] = {
     # made it and the incident's creator.
     Action.DECIDE_CHECK: Rule(ANYONE, "check a decision"),
     Action.CLOSE_INCIDENT: Rule(ANYONE, "close incidents"),
+    # The owner's choice for brief item H3: anyone signed in acknowledges a
+    # reminder on the incident page, which stops its escalation.
+    Action.ACKNOWLEDGE_REMINDERS: Rule(ANYONE, "acknowledge reminders"),
     # Closing while statutory deadlines are open (brief item C4). The route
     # declares CLOSE_INCIDENT; the service asks for this one as well.
     Action.CLOSE_WITH_EXCEPTION: Rule(COMPLIANCE, "close an incident with open deadlines"),
