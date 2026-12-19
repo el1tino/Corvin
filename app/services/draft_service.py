@@ -38,7 +38,7 @@ from ..models import (
 )
 from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
-from . import approval_service, clock_service, deadline_service, permissions
+from . import approval_service, clock_service, deadline_service, incident_lock, permissions
 from .clock_service import FRAMEWORK_STAGES, STAGE_DEADLINE_LABEL
 from .permissions import Action
 
@@ -51,6 +51,11 @@ MEDIA_TYPES = {
 class DraftNotAllowedError(Exception):
     """A draft action was requested before its precondition held: no
     confirmed classification, framework not reportable, unknown stage."""
+
+
+class AlreadySubmittedError(DraftNotAllowedError):
+    """The draft is recorded as submitted already: usually the same request
+    a second time. Nothing more is recorded."""
 
 
 class DraftLockedError(DraftNotAllowedError):
@@ -569,8 +574,10 @@ def mark_draft_submitted(
     than now, so an unverified one never moves a follow-up deadline later.
     """
     permissions.require(actor, Action.RECORD_SUBMISSION)
+    incident_lock.hold(db, draft.incident_id)
     if draft.submitted_at is not None:
-        raise DraftNotAllowedError("This draft is already recorded as submitted")
+        # A double click or a retry records nothing more (brief item M8).
+        raise AlreadySubmittedError("This draft is already recorded as submitted")
     incident = draft.incident
     _require_confirmed(_confirmed_run(incident))
     if draft.placeholders:

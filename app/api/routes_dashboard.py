@@ -1139,6 +1139,8 @@ async def incident_mark_draft_submitted(
             authority_reference=reference,
             receipt_sha256=receipt[0] if receipt else None,
         )
+    except draft_service.AlreadySubmittedError as exc:
+        return _redirect(f"/incidents/{incident_id}", msg=f"{exc}: nothing more was recorded")
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}")
     if not draft.submission_verified:

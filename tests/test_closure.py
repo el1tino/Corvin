@@ -224,6 +224,12 @@ def test_only_the_incident_service_closes_incidents():
         source = path.read_text()
         if found := sets_closed.findall(source):
             writers[path.relative_to(ROOT).as_posix()] = len(found)
+        if path.relative_to(ROOT).as_posix() == "app/services/incident_lock.py":
+            # The one UPDATE of incidents allowed: the row lock that keeps a
+            # double click from recording twice (brief item M8). It sets
+            # nothing but created_at to itself.
+            assert re.findall(r"\.values\(([^)]*)\)", source) == ["created_at=Incident.created_at"]
+            continue
         assert not re.search(r"update\(\s*Incident\b|UPDATE\s+incidents", source, re.I), path
     assert writers == {"app/services/incident_service.py": 1}
 

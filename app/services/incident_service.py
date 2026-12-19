@@ -29,7 +29,15 @@ from ..models import (
 )
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_all, load_all_rulesets
-from . import approval_service, clock_service, deadline_service, permissions, profile_service, review_service
+from . import (
+    approval_service,
+    clock_service,
+    deadline_service,
+    incident_lock,
+    permissions,
+    profile_service,
+    review_service,
+)
 from .approval_service import ApprovalPendingError
 from .clock_service import OpenDeadline
 from .permissions import Action
@@ -750,6 +758,7 @@ def confirm_classification(
     second person's check (brief item C6). It takes effect at once all the
     same, so no clock waits for the check."""
     permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
+    incident_lock.hold(db, incident.id)
     run = db.execute(
         select(ClassificationRun).where(
             ClassificationRun.id == run_id, ClassificationRun.incident_id == incident.id
@@ -765,9 +774,18 @@ def confirm_classification(
         raise StaleClassificationError(
             "Incident facts have changed since this classification run; re-run classification first"
         )
+    previous = latest_confirmed_run(incident)
+    if (
+        incident.status is IncidentStatus.CONFIRMED
+        and previous is not None
+        and previous.id == run.id
+        and incident.review_opened_at is None
+    ):
+        # Already the incident's decision: a double click or a retry
+        # records nothing more (brief item M8).
+        return run
 
     now = datetime.now(UTC)
-    previous = latest_confirmed_run(incident)
     contested = approval_service.confirm_needs_check(incident, run)
     if contested:
         reason = approval_service.required_reason(contested, reason)
@@ -881,8 +899,9 @@ def close_incident(
     not recorded.
     """
     permissions.require(actor, Action.CLOSE_INCIDENT)
+    incident_lock.hold(db, incident.id)
     if incident.status is IncidentStatus.CLOSED:
-        return incident
+        return incident  # a double click or a retry records nothing more (brief item M8)
     if incident.review_opened_at is not None:
         raise ReviewOpenError(
             "The classification is under review after a material change to the facts. "

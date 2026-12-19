@@ -221,6 +221,11 @@ the tool drafts and exports, and a person submits.
     lease in the database keeps two processes from sending the same one,
     and each run calls a heartbeat URL so an outside monitor notices when
     runs stop.
+20. **A double click records once.** Confirming a classification, recording
+    a submission or closing an incident a second time, from a double click,
+    a retried request or two people on the same page, records nothing more.
+    The second request waits for the first and then finds the work done;
+    a second submission of the same draft is refused with a notice.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -599,6 +604,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_cross_site.py` | Forged form posts and cookie-authenticated API writes from another site refused (by Origin, by Referer, `null`, lookalike hosts), login included; same-site posts, bearer calls and reads unaffected; trusted proxy origins |
 | `test_dashboard_search.py` | Search across title, description, source and ID with wildcards taken literally; closed incidents paged in SQL (only one page loaded); paging of open views, out-of-range pages, escaped search text; API `q`/`status`/`limit`/`offset` and `X-Total-Count` |
 | `test_reliable_reminders.py` | A failed channel retried after a doubling backoff and never counted as sent; a dead letter after the last try telling the other channels and management; a channel removed from the settings; the intent surviving a run that stops before sending; two workers unable to send the same delivery; the default and configured stages, only the latest one sent; escalation to the deputy then management, stopped by an acknowledgement, skipping a missing contact, and not for reminders already dealt with; leases for the reminder and checkpoint jobs; the heartbeat and its failure; settings that stop startup; the worker loop; the incident page, API, dashboard and settings page |
+| `test_idempotent_actions.py` | Confirming the same run, closing and recording the same submission a second time add nothing to the trail, through the API and a double click on the page (a notice, not an error); a second request that read the incident before the first committed records nothing more, and one that arrives part way through waits for the first |
 | `test_reminders.py`, `test_signoff_reminders.py` | Reminders as a deadline approaches and after it passes, each stage sent once; none for met deadlines or normally closed incidents, and no deadline reminder while a classification is unconfirmed; "classification not confirmed" 12 hours before, inside the lead time and after the earliest provisional deadline, worded as not a legal deadline; incidents with no awareness time; failed deliveries retried after a backoff, each channel recorded on its own; titles left out by default; the webhook channel against a real local HTTP server (and its socket closed on errors); SMTP with STARTTLS and login; the background loop end to end; a bad webhook URL stopping startup |
 | `test_users.py` | Users pages and API for admins only; creating, editing, resetting and deactivating accounts; duplicates (any letter case) and weak passwords refused with the form kept but the password never echoed; the last active admin protected; a refused change saving nothing; every change audited without passwords and the chain still verifying; the `create_admin` command |
 | `test_sessions.py` | Logout through the API or the dashboard ends every token of that user, copied cookies included; a dead session can still log out; changing your password keeps you signed in and signs out everything else; role changes, resets and deactivation end the target's sessions, and reactivating doesn't revive old tokens |
