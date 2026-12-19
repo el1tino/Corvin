@@ -139,6 +139,22 @@
     </div>
     {% endfor %}
   </fieldset>
+  <fieldset class="card" id="retention">
+    <legend>Retention periods</legend>
+    <p class="muted">How long each kind of record is kept. Records past their period are listed on the
+      <a href="/audit">Audit page</a> for a person to erase, with a second person's agreement; nothing is erased
+      automatically. Leave a period empty to list nothing of that kind.</p>
+    {% for name, label in retention_types.items() %}
+    <div class="field{{ ' field-error' if 'retention_days' in errors }}">
+      <label for="retention_{{ name }}">{{ label }}: days</label>
+      <input type="number" id="retention_{{ name }}" name="retention_{{ name }}" min="1" max="{{ max_retention_days }}"
+             inputmode="numeric" value="{{ values.retention_days.get(name) or '' }}">
+    </div>
+    {% endfor %}
+    {% if 'retention_days' in errors %}
+    <p class="field-msg error">{{ errors.retention_days }}</p>
+    {% endif %}
+  </fieldset>
   <fieldset class="card">
     <legend>Data residency</legend>
     <p class="muted">Draft polishing counts as EU only when the endpoint it really calls guarantees EU processing

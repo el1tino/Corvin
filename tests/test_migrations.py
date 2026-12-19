@@ -227,15 +227,16 @@ def test_format_1_audit_events_survive_the_v2_upgrade(app_env):
         assert verify_full_trail(db).ok
         new = append_event(db, event_type="incident.note", summary="new event")
         db.commit()
-        assert (new.seq, new.hash_version, new.prev_hash) == (3, 3, prev)
+        # Event 3 is the transition record that starts format 4 (brief item H5).
+        assert (new.seq, new.hash_version) == (4, 4)
         result = verify_full_trail(db)
-        assert result.ok and result.events_checked == 3
+        assert result.ok and result.events_checked == 4
     finally:
         db.close()
 
     command.downgrade(cfg, "0009_incident_source_key")
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
+        assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 4
     command.downgrade(cfg, "base")
 
 
@@ -709,15 +710,16 @@ def test_format_2_audit_events_survive_the_format_3_upgrade(app_env):
             db, event_type="incident.note", summary="after the upgrade", payload={"share": 56.0}
         )
         db.commit()
-        assert (new.seq, new.hash_version, new.hash_alg, new.prev_hash) == (3, 3, "sha-256", prev)
+        # Event 3 is the transition record that starts format 4 (brief item H5).
+        assert (new.seq, new.hash_version, new.hash_alg) == (4, 4, "sha-256")
         result = verify_full_trail(db)
-        assert result.ok and result.events_checked == 3
+        assert result.ok and result.events_checked == 4
     finally:
         db.close()
 
     command.downgrade(cfg, "0017_reliable_reminders")
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
+        assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 4
     command.downgrade(cfg, "base")
 
 
@@ -764,4 +766,97 @@ def test_records_written_before_commitments_are_committed_once_at_the_first_star
     with get_session_factory()() as db:
         result = verify_full_trail(db)
     assert not result.ok and "incident old-incident: facts" in result.detail
+    command.downgrade(cfg, "base")
+
+
+def test_audit_content_starts_with_a_transition_on_existing_data(app_env):
+    """Migration 0020 on existing data (brief item H5): it rewrites no event
+    and no key. The first event afterwards is the transition record naming
+    the last format 3 event; an incident key made before it gets a content
+    key with the incident's first format 4 event; the whole trail verifies."""
+    from datetime import UTC, datetime
+
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select, text
+
+    from app.audit.hashing import compute_body_hash_v3, compute_link_hash_v3
+    from app.audit.service import append_event, verify_full_trail
+    from app.database import get_engine, get_session_factory
+    from app.main import app
+    from app.models import AuditEvent, IncidentKey
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0019_record_commitments")
+    fields = dict(
+        seq=1,
+        event_type="config.updated",
+        created_at=datetime(2026, 12, 10, 9, 0, tzinfo=UTC),
+        incident_id=None,
+        actor_id=None,
+        actor_label="system",
+        summary="Settings changed before format 4",
+        payload={"entity_name": "Demo Pankki"},
+        salt="ab" * 16,
+    )
+    body = compute_body_hash_v3(**fields)
+    digest = compute_link_hash_v3(prev_hash="0" * 64, seq=1, body_hash=body)
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, title, description, source, source_system, facts, status,"
+                " created_at) VALUES ('old-incident', 'Logged before H5', '', 'MANUAL', '', '{}', 'NEW',"
+                " '2026-12-01 09:00:00+00:00')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO incident_keys (incident_id, hash_key, created_at)"
+                " VALUES ('old-incident', :key, '2026-12-01 09:00:00+00:00')"
+            ),
+            {"key": "cd" * 32},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO audit_events (id, seq, event_type, created_at, incident_id, actor_id, actor_label,"
+                " summary, payload, prev_hash, hash, hash_version, salt, body_hash, hash_alg)"
+                " VALUES ('old-event', 1, :event_type, :created_at, NULL, NULL, 'system', :summary,"
+                " :payload, :prev, :hash, 3, :salt, :body, 'sha-256')"
+            ),
+            {
+                "event_type": fields["event_type"],
+                "created_at": fields["created_at"].isoformat(" "),
+                "summary": fields["summary"],
+                "payload": '{"entity_name": "Demo Pankki"}',
+                "prev": "0" * 64,
+                "hash": digest,
+                "salt": fields["salt"],
+                "body": body,
+            },
+        )
+        conn.execute(text("UPDATE audit_chain_head SET seq = 1, hash = :hash"), {"hash": digest})
+    command.upgrade(cfg, "head")
+    with get_engine().connect() as conn:
+        assert conn.execute(text("SELECT hash_version, hash FROM audit_events")).all() == [(3, digest)]
+        assert conn.execute(text("SELECT content_key FROM incident_keys")).scalar_one() is None
+
+    with TestClient(app):  # commits the existing incident: the first new event
+        pass
+    with get_session_factory()() as db:
+        append_event(
+            db, event_type="incident.note", summary="A note on Logged before H5", incident_id="old-incident"
+        )
+        db.commit()
+        events = list(db.scalars(select(AuditEvent).order_by(AuditEvent.seq)))
+        assert [(e.hash_version, e.event_type) for e in events] == [
+            (3, "config.updated"),
+            (4, "audit.transition"),
+            (4, "records.committed"),
+            (4, "incident.note"),
+        ]
+        assert events[1].payload["previous_hash"] == digest
+        assert events[3].summary_text == "" and events[3].summary == "A note on Logged before H5"
+        keys = db.get(IncidentKey, "old-incident")
+        assert keys.hash_key == "cd" * 32 and len(keys.content_key) == 64
+        assert verify_full_trail(db).ok
     command.downgrade(cfg, "base")

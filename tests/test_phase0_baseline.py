@@ -31,14 +31,13 @@ from conftest import (
     ready_to_send,
     send_webhook,
 )
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 
 from app.audit.service import verify_full_trail
 from app.auth.security import hash_password
 from app.clocks import compute_gdpr_clock
 from app.config import Settings
 from app.models import (
-    AuditEvent,
     ClassificationRun,
     CustomerConfig,
     Draft,
@@ -478,10 +477,11 @@ PERSONAL_TITLE = "Mailbox of Jane Example compromised"
 
 
 def _event_text(db) -> list[str]:
-    return [f"{e.summary} {e.payload}" for e in db.execute(select(AuditEvent)).scalars()]
+    """The audit rows as stored: the permanent, append-only part of the trail."""
+    rows = db.execute(text("SELECT summary, payload, content_mac FROM audit_events"))
+    return [f"{summary} {payload} {mac}" for summary, payload, mac in rows]
 
 
-@pytest.mark.xfail(strict=True, reason="H5 (I): incident titles are written into audit summaries")
 def test_h5_incident_title_is_not_in_the_audit_trail(db_session):
     user = User(email="a@x.io", full_name="A", hashed_password=hash_password("pw"), role=Role.ANALYST)
     db_session.add(user)
@@ -492,7 +492,6 @@ def test_h5_incident_title_is_not_in_the_audit_trail(db_session):
     assert not [t for t in _event_text(db_session) if "Jane Example" in t]
 
 
-@pytest.mark.xfail(strict=True, reason="H5 (I): fact values are copied into audit payloads")
 def test_h5_fact_values_are_not_in_the_audit_trail(db_session):
     user, incident = _world(db_session, MAJOR)
     incident_service.update_facts(

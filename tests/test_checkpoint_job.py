@@ -112,7 +112,7 @@ def test_a_failed_delivery_is_reported_and_retried(db_session, keys, tmp_path):
 def test_a_broken_trail_is_never_signed(db_session, keys, tmp_path):
     settings = Settings(audit_signing_key=keys[0])
     note(db_session, "original")
-    db_session.execute(update(AuditEvent).values(summary="rewritten"))
+    db_session.execute(update(AuditEvent).values(summary_text="rewritten"))
     db_session.commit()
     stored = tmp_path / "checkpoints.jsonl"
 

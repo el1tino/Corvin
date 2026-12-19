@@ -24,6 +24,7 @@ from conftest import (
     WEBHOOK_SECRET,
     bearer,
     post_webhook,
+    readable,
     sign,
 )
 
@@ -305,7 +306,7 @@ def test_confirming_the_time_as_it_stands_names_the_person(app_client):
     trail = app_client.get(
         f"/api/incidents/{incident['id']}/audit", headers=bearer(app_client, "compliance")
     ).json()["events"]
-    [confirmed] = [e for e in trail if e["event_type"] == "incident.awareness_confirmed"]
+    [confirmed] = [e for e in readable(trail) if e["event_type"] == "incident.awareness_confirmed"]
     assert confirmed["payload"]["claimed_awareness_at"].startswith("2026-03-10T08:15")
 
 

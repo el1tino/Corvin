@@ -10,7 +10,7 @@ reference cannot be matched, so it always creates a new incident.
 import threading
 from datetime import UTC, datetime
 
-from conftest import DEMO_WEBHOOK_PAYLOAD, bearer, send_webhook
+from conftest import DEMO_WEBHOOK_PAYLOAD, bearer, readable, send_webhook
 from sqlalchemy import func, select
 
 from app.models import AuditEvent, Incident
@@ -43,7 +43,7 @@ def test_repeat_delivery_returns_the_existing_incident_unchanged(app_client):
     trail = app_client.get(
         f"/api/incidents/{body['id']}/audit", headers=bearer(app_client, "compliance")
     ).json()
-    [repeat] = [e for e in trail["events"] if e["event_type"] == "incident.repeat_delivery"]
+    [repeat] = [e for e in readable(trail["events"]) if e["event_type"] == "incident.repeat_delivery"]
     assert repeat["payload"]["source_reference"] == "PS-0001"
     assert sorted(repeat["payload"]["differing_facts"]) == ["affected_clients_pct", "downtime_minutes"]
     assert len(repeat["payload"]["payload_sha256"]) == 64

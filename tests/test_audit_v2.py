@@ -144,11 +144,18 @@ def test_existing_format_1_events_still_verify_and_new_ones_chain_onto_them(db_s
     last_v1 = _insert_v1_events(db_session, 2)
     new = append_event(db_session, event_type="incident.updated", summary="after the upgrade")
     db_session.commit()
-    assert new.hash_version == 3 and new.seq == 3 and new.prev_hash == last_v1
+    # Event 3 is the transition record that starts format 4 (brief item H5).
+    transition = list_all_events(db_session)[2]
+    assert (transition.event_type, transition.hash_version, transition.prev_hash) == (
+        "audit.transition",
+        4,
+        last_v1,
+    )
+    assert new.hash_version == 4 and new.seq == 4 and new.prev_hash == transition.hash
     assert verify_full_trail(db_session).ok
 
     # Format 1 events are still checked the format 1 way.
-    db_session.execute(update(AuditEvent).where(AuditEvent.seq == 1).values(summary="rewritten"))
+    db_session.execute(update(AuditEvent).where(AuditEvent.seq == 1).values(summary_text="rewritten"))
     db_session.commit()
     result = verify_full_trail(db_session)
     assert not result.ok and result.first_broken_seq == 1
@@ -247,7 +254,7 @@ def test_an_unknown_hash_format_is_reported(db_session):
 
     from app.audit.service import _to_record
 
-    result = verify_chain([replace(_to_record(record), hash_version=4)])
+    result = verify_chain([replace(_to_record(record), hash_version=5)])
     assert not result.ok and "unknown hash format" in result.detail
 
 

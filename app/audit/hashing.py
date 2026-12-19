@@ -5,7 +5,7 @@ deterministic digest of its own fields plus the previous event's hash, so
 altering or removing any past event breaks every hash after it. This module
 only computes and checks digests; `service.py` wires it to the database.
 
-Three formats exist, recorded per event in `hash_version` (and, from format
+Four formats exist, recorded per event in `hash_version` (and, from format
 3, the hash algorithm in `hash_alg`):
 
 - Format 1 (events written before format 2 existed): one SHA-256 over the
@@ -24,6 +24,17 @@ Three formats exist, recorded per event in `hash_version` (and, from format
       hash      = SHA-256(JCS({"format": "corvin-audit-link/3", "hash_alg": "sha-256",
                   prev_hash, seq, body_hash}))
   Hex digests are lowercase; created_at is UTC ISO 8601 with "+00:00".
+- Format 4 (every new event, brief item H5): format 3 with "corvin-audit/4"
+  and "corvin-audit-link/4", and one more field in the body, content_mac.
+  An event about an incident keeps its summary and payload out of the
+  event: it stores "" and {} and the keyed hash of its content,
+      content_mac = HMAC-SHA-256(incident hash key, JCS({"format": "corvin-audit-content/1",
+                    seq, incident_id, summary, payload}))
+  with the content itself encrypted in a separate store (`content.py`).
+  Other events (no incident, record commitments, erasures, transitions)
+  keep their summary and payload and have content_mac null. The first
+  format 4 event after older ones is an `audit.transition` record
+  (`service.py`).
 
 From format 2 on, the chain can be checked from (seq, prev_hash, body_hash,
 hash) alone, so one incident's export can carry the whole chain without the
@@ -45,13 +56,15 @@ from typing import Any
 from .jcs import canonicalize
 
 GENESIS_HASH = "0" * 64
-CURRENT_HASH_VERSION = 3
+CURRENT_HASH_VERSION = 4
 LINK_PREFIX = "corvin-audit-v2"
 # Format 3 names its algorithm in every record. One is supported so far.
 HASH_ALG = "sha-256"
 HASH_ALGS = {HASH_ALG}
 BODY_FORMAT_V3 = "corvin-audit/3"
 LINK_FORMAT_V3 = "corvin-audit-link/3"
+BODY_FORMAT_V4 = "corvin-audit/4"
+LINK_FORMAT_V4 = "corvin-audit-link/4"
 
 
 def canonical_json(data: dict[str, Any]) -> str:
@@ -171,13 +184,52 @@ def compute_body_hash_v3(
     return hashlib.sha256(canonicalize(body)).hexdigest()
 
 
-def compute_link_hash_v3(*, prev_hash: str, seq: int, body_hash: str) -> str:
+def compute_link_hash_v3(
+    *, prev_hash: str, seq: int, body_hash: str, link_format: str = LINK_FORMAT_V3
+) -> str:
     """Format 3: the chain link, checkable without the event's content."""
     link = {
-        "format": LINK_FORMAT_V3,
+        "format": link_format,
         "hash_alg": HASH_ALG,
         "prev_hash": prev_hash,
         "seq": seq,
         "body_hash": body_hash,
     }
     return hashlib.sha256(canonicalize(link)).hexdigest()
+
+
+def compute_body_hash_v4(
+    *,
+    seq: int,
+    event_type: str,
+    created_at: datetime,
+    incident_id: str | None,
+    actor_id: str | None,
+    actor_label: str,
+    summary: str,
+    payload: dict[str, Any],
+    content_mac: str | None,
+    salt: str,
+) -> str:
+    """Format 4: format 3's body plus the keyed hash of content kept out of
+    the event (None when the event keeps its content)."""
+    body = {
+        "format": BODY_FORMAT_V4,
+        "hash_alg": HASH_ALG,
+        "seq": seq,
+        "event_type": event_type,
+        "created_at": canonical_timestamp(created_at),
+        "incident_id": incident_id,
+        "actor_id": actor_id,
+        "actor_label": actor_label,
+        "summary": summary,
+        "payload": payload,
+        "content_mac": content_mac,
+        "salt": salt,
+    }
+    return hashlib.sha256(canonicalize(body)).hexdigest()
+
+
+def compute_link_hash_v4(*, prev_hash: str, seq: int, body_hash: str) -> str:
+    """Format 4: the chain link, as format 3 with its own format name."""
+    return compute_link_hash_v3(prev_hash=prev_hash, seq=seq, body_hash=body_hash, link_format=LINK_FORMAT_V4)

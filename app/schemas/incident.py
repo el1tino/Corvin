@@ -99,6 +99,21 @@ class ProfileCorrectionIn(BaseModel):
     reason: str
 
 
+class ErasureIn(BaseModel):
+    """Ask for an incident to be erased (brief item H5): one of
+    erasure_service.BASES and a note of why, which stays in the audit trail."""
+
+    basis: str = Field(max_length=40)
+    note: str = Field(default="", max_length=5000)
+
+
+class PayloadErasureIn(BaseModel):
+    """Ask for the quarantined webhook payloads past their retention period
+    to be erased; `note` says why and stays in the audit trail."""
+
+    note: str = Field(default="", max_length=5000)
+
+
 class ProposalRejectIn(BaseModel):
     """Reject the facts a repeat alert proposed; `reason` says why."""
 

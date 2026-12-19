@@ -41,9 +41,15 @@ flagged; a disagreement after that undoes it, which only brings deadlines
 back, so it needs no check of its own. A held change whose starting values
 changed meanwhile lapses instead of applying.
 
-This module never imports incident_service, clock_service, profile_service
-or config_service: they register how to read and set their values in
-HOLDERS.
+Erasures (ERASURE_KINDS, brief item H5) are held too: a compliance user
+asks, with a legal basis and a note, and nothing is erased until a
+different person with the same right agrees. There is no emergency path
+(owner answer 16), and a disagreement changes nothing, so it reopens
+nothing. erasure_service registers what each erasure does in ERASERS.
+
+This module never imports incident_service, clock_service, profile_service,
+config_service or erasure_service: they register how to read and set their
+values in HOLDERS, and erasures in ERASERS.
 """
 
 from __future__ import annotations
@@ -65,8 +71,12 @@ KIND_SUBMISSION = "submission"
 KIND_PROFILE = "profile_correction"
 KIND_TIMESTAMPS = "timestamps"
 KIND_SETTINGS = "settings_exclusion"
+KIND_ERASURE = "incident_erasure"
+KIND_PAYLOAD_ERASURE = "webhook_payload_erasure"
 # Changes that wait for the check before they apply.
 HELD_KINDS = (KIND_PROFILE, KIND_TIMESTAMPS, KIND_SETTINGS)
+# Erasures: carried out once a second person agrees; no emergency path.
+ERASURE_KINDS = (KIND_ERASURE, KIND_PAYLOAD_ERASURE)
 # The permission the checker needs: the one the decision itself needs.
 KIND_ACTIONS: dict[str, Action] = {
     KIND_NOT_REPORTABLE: Action.CONFIRM_CLASSIFICATION,
@@ -74,6 +84,8 @@ KIND_ACTIONS: dict[str, Action] = {
     KIND_PROFILE: Action.CORRECT_PROFILE,
     KIND_TIMESTAMPS: Action.EDIT_FACTS,
     KIND_SETTINGS: Action.CHANGE_SETTINGS,
+    KIND_ERASURE: Action.ERASE_PERSONAL_DATA,
+    KIND_PAYLOAD_ERASURE: Action.ERASE_PERSONAL_DATA,
 }
 KIND_LABELS = {
     KIND_NOT_REPORTABLE: '"Not reportable" decision',
@@ -81,6 +93,8 @@ KIND_LABELS = {
     KIND_PROFILE: "Profile correction",
     KIND_TIMESTAMPS: "Detection or awareness time",
     KIND_SETTINGS: "Regime exclusion in Settings",
+    KIND_ERASURE: "Erasure of this incident",
+    KIND_PAYLOAD_ERASURE: "Erasure of quarantined webhook payloads",
 }
 MIN_REASON_LENGTH = 20
 
@@ -99,10 +113,16 @@ class Holder:
 
 
 HOLDERS: dict[str, Holder] = {}
+# What each erasure does once agreed: erase(db, check, actor), without committing.
+ERASERS: dict[str, Callable[[Session, Approval, User], None]] = {}
 
 
 def register(kind: str, *, current: Callable, apply: Callable) -> None:
     HOLDERS[kind] = Holder(current, apply)
+
+
+def register_eraser(kind: str, erase: Callable[[Session, Approval, User], None]) -> None:
+    ERASERS[kind] = erase
 
 
 class ApprovalReasonError(Exception):
@@ -150,6 +170,12 @@ def what(check: Approval) -> str:
         return "the change to the detection or awareness time"
     if check.kind == KIND_SETTINGS:
         return f"the change to Settings that stops {_names(check.payload.get('frameworks', []))} applying"
+    if check.kind == KIND_ERASURE:
+        return "the erasure of this incident"
+    if check.kind == KIND_PAYLOAD_ERASURE:
+        return (
+            f"the erasure of quarantined webhook payloads received before {check.payload.get('before_date')}"
+        )
     return f"the decision that {_names(check.payload.get('frameworks', []))} is not reportable"
 
 
@@ -321,6 +347,45 @@ def request_change(
     return check
 
 
+def request_erasure(
+    db: Session,
+    incident: Incident | None,
+    *,
+    kind: str,
+    subject_id: str,
+    summary: str,
+    payload: dict,
+    actor: User,
+    reason: str,
+    now: datetime,
+    event_summary: str,
+) -> Approval:
+    """Hold an erasure until a second person agrees. A newer request for the
+    same thing replaces one still waiting."""
+    open_ = (
+        incident.approvals
+        if incident is not None
+        else db.execute(
+            select(Approval).where(Approval.kind == kind, Approval.status == ApprovalStatus.PENDING.value)
+        ).scalars()
+    )
+    for older in list(open_):
+        if older.kind == kind and older.subject_id == subject_id and older.is_open:
+            _lapse(db, older, actor=actor, now=now, why="a newer request replaced it")
+    return _create(
+        db,
+        incident,
+        kind=kind,
+        subject_id=subject_id,
+        summary=summary,
+        payload={"frameworks": [], **payload},
+        actor=actor,
+        reason=reason,
+        now=now,
+        event_summary=event_summary,
+    )
+
+
 def _apply(db: Session, check: Approval, values: dict, *, actor: User, how: str) -> None:
     HOLDERS[check.kind].apply(db, check, values, actor, how)
 
@@ -439,6 +504,13 @@ def why_not(user: User, check: Approval) -> str | None:
     action = KIND_ACTIONS[check.kind]
     if not permissions.allowed(user, action):
         return permissions.denial_message(action)
+    if check.kind in ERASURE_KINDS:
+        # Owner answer 16: a different person from the one who asked.
+        return (
+            "You asked for this erasure, so another person must check it"
+            if user.id == check.requested_by_id
+            else None
+        )
     if user.id in (check.requested_by_id, check.emergency_by_id):
         return "You made or settled this decision, so another person must check it"
     incident = check.incident
@@ -455,7 +527,8 @@ def may_settle_alone(user: User, check: Approval) -> bool:
     """Whether to offer this person the emergency path: someone who could
     take the decision but may not check it, such as the person who made it."""
     return (
-        check.is_open
+        check.kind not in ERASURE_KINDS
+        and check.is_open
         and check.emergency_at is None
         and permissions.allowed(user, KIND_ACTIONS[check.kind])
         and why_not(user, check) is not None
@@ -542,6 +615,8 @@ def approve(db: Session, check: Approval, *, actor: User, note: str = "") -> App
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    if check.kind in ERASURE_KINDS:
+        ERASERS[check.kind](db, check, actor)
     db.commit()
     db.refresh(check)
     return check
@@ -580,8 +655,9 @@ def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
         db.commit()
         db.refresh(check)
         return check
-    # A held change never applied changes nothing, so it reopens nothing.
-    changed_nothing = check.kind in HELD_KINDS and check.emergency_at is None
+    # A held change never applied changes nothing, so it reopens nothing;
+    # nor does an erasure, which is never carried out alone.
+    changed_nothing = (check.kind in HELD_KINDS and check.emergency_at is None) or check.kind in ERASURE_KINDS
     if incident.status is IncidentStatus.CLOSED and not changed_nothing:
         _reopen(db, incident, actor=actor)
     run = next((r for r in incident.classification_runs if r.id == check.subject_id), None)
@@ -665,6 +741,8 @@ def settle_alone(db: Session, check: Approval, *, actor: User, reason: str) -> A
     """The emergency path: one person settles the check with a reason. It
     stays flagged, waiting for someone else's review afterwards."""
     _open(check)
+    if check.kind in ERASURE_KINDS:
+        raise ApprovalNotAllowed("An erasure has no emergency path: another person must check it")
     if check.emergency_at is not None:
         raise ApprovalClosedError("This check was already settled on the emergency path")
     permissions.require(actor, KIND_ACTIONS[check.kind])

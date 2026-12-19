@@ -12,13 +12,14 @@ from ..models import Incident, IncidentSource, IncidentStatus, User
 from ..schemas.incident import (
     AwarenessIn,
     ClassificationConfirmIn,
+    ErasureIn,
     IncidentCloseIn,
     IncidentCreateManual,
     IncidentFactsUpdate,
     ProfileCorrectionIn,
     ProposalRejectIn,
 )
-from ..services import approval_service, incident_service, profile_service, reminder_service
+from ..services import approval_service, erasure_service, incident_service, profile_service, reminder_service
 from ..services.dashboard_service import search_clause
 from ..services.permissions import Action
 from .deps import get_incident_or_404
@@ -284,5 +285,26 @@ def correct_profile(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     if held is not None:
         response.status_code = status.HTTP_202_ACCEPTED
+    db.refresh(incident)
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/erasure", status_code=status.HTTP_202_ACCEPTED)
+def request_erasure(
+    body: ErasureIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.ERASE_PERSONAL_DATA)),
+) -> dict:
+    """Ask for a closed incident to be erased (brief item H5): `basis` is one
+    of retention_ended, erasure_request or entered_by_mistake, and `note`
+    says why. Nothing is erased until a different person agrees: 202, with
+    the check in `approvals`."""
+    try:
+        erasure_service.request_incident_erasure(db, incident, actor=user, basis=body.basis, note=body.note)
+    except erasure_service.ErasureInputError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except erasure_service.ErasureError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     db.refresh(incident)
     return serialize_incident(incident)

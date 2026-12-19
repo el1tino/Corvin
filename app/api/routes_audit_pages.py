@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -15,10 +15,16 @@ from ..auth.deps import page_permission
 from ..config import get_settings
 from ..database import get_db
 from ..models import CustomerConfig, User
-from ..services import audit_log_service, webhook_service
+from ..services import (
+    approval_service,
+    audit_log_service,
+    erasure_service,
+    retention_service,
+    webhook_service,
+)
 from ..services.permissions import Action
 from .deps import get_customer_config
-from .routes_dashboard import _redirect, _render, templates
+from .routes_dashboard import _check_items, _decide_check, _redirect, _render, templates
 
 router = APIRouter(tags=["dashboard"])
 
@@ -65,7 +71,54 @@ def audit_page(
         last_check=audit_log_service.last_verification(db),
         signing=audit_log_service.checkpoint_status(db, get_settings()),
         deliveries=webhook_service.deliveries(db, limit=RECENT_DELIVERIES),
+        # Listed for a person to erase; nothing goes by itself (brief item H5).
+        retention=retention_service.due(db, config),
+        payload_basis=erasure_service.BASES["retention_ended"],
+        payload_checks=_check_items(user, retention_service.payload_checks(db)),
     )
+
+
+_PAYLOAD_KINDS = frozenset({approval_service.KIND_PAYLOAD_ERASURE})
+
+
+@router.post("/audit/retention/webhook-payloads")
+def audit_payload_erasure_request(
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.ERASE_PERSONAL_DATA)),
+    config: CustomerConfig = Depends(get_customer_config),
+):
+    try:
+        check = erasure_service.request_payload_erasure(db, config, actor=user, note=note)
+    except (erasure_service.ErasureError, erasure_service.ErasureInputError) as exc:
+        return _redirect("/audit", err=str(exc))
+    return _redirect(
+        "/audit",
+        msg=(
+            f"Erasure of {check.payload['count']} payload(s) asked for. "
+            "Nothing is erased until a second person agrees"
+        ),
+    )
+
+
+@router.post("/audit/approvals/{approval_id}/approve")
+def audit_check_approve(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "approve", user, note, back="/audit", kinds=_PAYLOAD_KINDS)
+
+
+@router.post("/audit/approvals/{approval_id}/reject")
+def audit_check_reject(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "reject", user, note, back="/audit", kinds=_PAYLOAD_KINDS)
 
 
 @router.post("/audit/verify")

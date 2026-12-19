@@ -117,7 +117,9 @@ PAYLOAD = {
 }
 
 
-def test_m1_new_events_are_format_3_and_name_their_algorithm(db_session):
+def test_m1_new_events_name_their_format_and_algorithm(db_session):
+    """Format 4 since brief item H5: format 3's body plus content_mac, null
+    for an event about no incident."""
     event = append_event(
         db_session,
         event_type="incident.created",
@@ -126,11 +128,11 @@ def test_m1_new_events_are_format_3_and_name_their_algorithm(db_session):
         actor_label="Aino Analyst (analyst)",
     )
     db_session.commit()
-    assert (event.hash_version, event.hash_alg) == (3, "sha-256")
+    assert (event.hash_version, event.hash_alg) == (4, "sha-256")
 
     created_at = event.created_at if event.created_at.tzinfo else event.created_at.replace(tzinfo=UTC)
     body = {
-        "format": "corvin-audit/3",
+        "format": "corvin-audit/4",
         "hash_alg": "sha-256",
         "seq": 1,
         "event_type": "incident.created",
@@ -140,6 +142,7 @@ def test_m1_new_events_are_format_3_and_name_their_algorithm(db_session):
         "actor_label": "Aino Analyst (analyst)",
         "summary": "Aino Analyst created the incident",
         "payload": PAYLOAD,
+        "content_mac": None,
         "salt": event.salt,
     }
     canonical = jcs().canonicalize(body)
@@ -148,7 +151,7 @@ def test_m1_new_events_are_format_3_and_name_their_algorithm(db_session):
     assert canonical != json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
     assert event.body_hash == _sha256(canonical)
     link = {
-        "format": "corvin-audit-link/3",
+        "format": "corvin-audit-link/4",
         "hash_alg": "sha-256",
         "prev_hash": GENESIS_HASH,
         "seq": 1,
@@ -221,9 +224,9 @@ def test_m1_exports_carry_the_format_and_algorithm_of_every_event(db_session):
     append_event(db_session, event_type="incident.updated", summary="one", payload=PAYLOAD)
     db_session.commit()
     export = export_full_trail(db_session)
-    assert export["format"] == "corvin-audit-export/4"
+    assert export["format"] == "corvin-audit-export/5"
     event = export["events"][0]
-    assert (event["hash_version"], event["hash_alg"]) == (3, "sha-256")
+    assert (event["hash_version"], event["hash_alg"]) == (4, "sha-256")
 
 
 def test_m1_the_standalone_verifier_checks_format_3(db_session, tmp_path):

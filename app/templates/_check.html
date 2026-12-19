@@ -1,19 +1,24 @@
-{# One second-person check (brief item C6). Needs item, action_base, tz,
-   check_kind_labels, check_status_text and min_reason_length. #}
+{# One second-person check (brief items C6 and H5). Needs item, action_base, tz,
+   check_kind_labels, check_status_text, min_reason_length, held_kinds and erasure_kinds. #}
 {% set c = item.check %}
 {% set regimes = c.payload.get('frameworks', [])|map('upper')|join(' and ') %}
 {% set submission = c.kind == 'submission' %}
 {% set held = c.kind in held_kinds %}
+{% set erasure = c.kind in erasure_kinds %}
 <article class="check check-{{ item.state }}">
   <h4>{{ check_kind_labels.get(c.kind, c.kind) }}{% if submission %}: {{ c.payload.get('milestone') }}{% elif regimes %}: {{ regimes }}{% endif %}
     <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h4>
   <p>{{ c.summary }}.</p>
   <dl class="check-facts">
-    <dt>{{ 'Recorded by' if submission else ('Asked by' if held else 'Decided by') }}</dt>
+    <dt>{{ 'Recorded by' if submission else ('Asked by' if held or erasure else 'Decided by') }}</dt>
     <dd>{{ c.requested_by.display_label() }}, <span class="when">{{ c.requested_at|localtime(tz) }}</span></dd>
     {% if c.reason %}
     <dt>Reason</dt>
     <dd>{{ c.reason }}</dd>
+    {% endif %}
+    {% if erasure %}
+    <dt>Legal basis</dt>
+    <dd>{{ c.payload.get('legal_basis') }}</dd>
     {% endif %}
     {% if held and c.payload.get('effects') %}
     <dt>What it does</dt>
@@ -28,7 +33,16 @@
     <dd>{{ c.decided_by.display_label() }}, <span class="when">{{ c.decided_at|localtime(tz) }}</span>{% if c.decision_note %}: {{ c.decision_note }}{% endif %}</dd>
     {% endif %}
   </dl>
-  {% if item.state == 'waiting' and held %}
+  {% if item.state == 'waiting' and erasure %}
+  <p class="flash flash-warn" role="note">Waiting for a second person. Nothing is erased until it is checked.
+    Once agreed, {% if c.incident_id %}the incident's content and its keys are destroyed for good; the audit trail
+    keeps the erasure, its legal basis and who did what{% else %}the quarantined payloads received before
+    {{ c.payload.get('before_date') }} are deleted for good{% endif %}.</p>
+  {% elif item.state == 'approved' and erasure %}
+  <p class="muted">Erased after a second person agreed.</p>
+  {% elif item.state == 'rejected' and erasure %}
+  <p class="muted">Not erased: a second person disagreed.</p>
+  {% elif item.state == 'waiting' and held %}
   <p class="flash flash-warn" role="note">Waiting for a second person. Not applied yet: until it is checked,
     {% if c.incident_id %}the current values and their earlier deadlines stay and the incident can't be closed{% else %}the current settings stay{% endif %}.</p>
   {% elif item.state == 'waiting' and submission %}
@@ -61,7 +75,7 @@
         <label for="check-note-{{ c.id }}">Note (optional)</label>
         <input type="text" id="check-note-{{ c.id }}" name="note" maxlength="5000">
       </div>
-      <button class="btn" type="submit">{{ 'Reviewed: I agree' if c.emergency_at else ('I agree: apply it' if held else ('It reached the authority' if submission else 'I agree with this decision')) }}</button>
+      <button class="btn" type="submit">{{ 'I agree: erase it' if erasure else 'Reviewed: I agree' if c.emergency_at else ('I agree: apply it' if held else ('It reached the authority' if submission else 'I agree with this decision')) }}</button>
     </form>
     <details>
       <summary>I disagree</summary>
@@ -71,9 +85,9 @@
           <textarea id="check-reject-{{ c.id }}" name="note" rows="3" required minlength="{{ min_reason_length }}"
                     aria-describedby="check-reject-help-{{ c.id }}"></textarea>
           <p class="field-msg" id="check-reject-help-{{ c.id }}">At least {{ min_reason_length }} characters.
-            {% if held %}{{ 'The change is undone.' if c.emergency_at else 'The change is not applied.' }}{% else %}{{ 'The milestone opens again.' if submission else 'The classification goes back under review.' }}{% endif %}</p>
+            {% if erasure %}Nothing is erased.{% elif held %}{{ 'The change is undone.' if c.emergency_at else 'The change is not applied.' }}{% else %}{{ 'The milestone opens again.' if submission else 'The classification goes back under review.' }}{% endif %}</p>
         </div>
-        <button class="btn secondary" type="submit">{% if held %}{{ 'Disagree and undo it' if c.emergency_at else 'Disagree: do not apply it' }}{% else %}{{ 'Disagree: it does not count' if submission else 'Disagree and reopen the decision' }}{% endif %}</button>
+        <button class="btn secondary" type="submit">{% if erasure %}Disagree: do not erase it{% elif held %}{{ 'Disagree and undo it' if c.emergency_at else 'Disagree: do not apply it' }}{% else %}{{ 'Disagree: it does not count' if submission else 'Disagree and reopen the decision' }}{% endif %}</button>
       </form>
     </details>
     {% elif not item.may_settle_alone %}

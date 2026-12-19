@@ -226,6 +226,18 @@ the tool drafts and exports, and a person submits.
     a retried request or two people on the same page, records nothing more.
     The second request waits for the first and then finds the work done;
     a second submission of the same draft is refused with a notice.
+21. **Personal data can be erased, and records past their time are listed.**
+    An admin sets a retention period per kind of record in Settings (closed
+    incidents, quarantined webhook payloads); none is set until someone fills
+    it in. Records past their period are listed on the Audit page for a
+    person to erase: nothing is erased automatically. A compliance user asks
+    for a closed incident to be erased, naming one of three legal bases (the
+    retention period ended, GDPR Art. 5(1)(e); an erasure request was upheld,
+    Art. 17(1); personal data entered by mistake, Art. 5(1)(c)) and writing a
+    note, and a different person must agree; there is no emergency path.
+    Erasing clears the incident's text, facts, drafts and checks, destroys its
+    audit keys, and is itself an audit event with its basis. Staff names, the
+    deadlines and who did what stay, and the chain still verifies.
 
 <p align="center">
   <img src="docs/screenshots/classification.png" width="49%" alt="Classification reasoning per framework">
@@ -319,14 +331,14 @@ Everything else is a thin layer around them.
   SHA-256 of what was sent and received, never the content, and the same
   record goes into the draft's audit event
   ([`app/drafting/llm_client.py`](app/drafting/llm_client.py)).
-- **Tamper evidence in four layers.**
+- **Tamper evidence in five layers.**
   - *The chain.* Each event gets a random salt and a body hash over all its
     fields (who, what, when, sequence number, payload). Its chain hash covers
     the previous hash, the sequence number and that body hash. So an
     incident's export can carry the whole chain, as hashes only, and still
     reveal nothing about other incidents; `scripts/verify_audit_export.py`
     (standard library only) checks it on its own. Both hashes are SHA-256
-    over RFC 8785 canonical JSON (hash format 3), and every event records
+    over RFC 8785 canonical JSON (hash formats 3 and 4), and every event records
     its format and algorithm (`hash_alg`), so another implementation can
     recompute them: `scripts/check_audit_vectors.mjs` does it in JavaScript
     against the test vectors in `tests/fixtures/`, and CI runs it. Values
@@ -349,6 +361,20 @@ Everything else is a thin layer around them.
     record and the field that differ. Exports carry the records and the
     incident's key, so the standalone script checks them too. Records that
     existed before this are committed once at the first start.
+  - *Content that can be erased.* From hash format 4 on, an event about an
+    incident keeps no text in the chain. Its summary and payload are
+    encrypted with AES-256-GCM under the incident's own content key, in a
+    separate table, and the chain holds only a keyed hash of them
+    (`content_mac`, HMAC-SHA-256 under the incident's hash key).
+    Verification decrypts each event and checks it against that hash, so a
+    changed, swapped or deleted content row is named. Erasing an incident
+    destroys both keys and the encrypted rows: the chain still verifies, and
+    the content, and the per-field hashes of its records, can no longer be
+    read or guessed. The first format 4 event after older ones follows an
+    `audit.transition` event naming the last older event, signed when
+    `AUDIT_SIGNING_KEY` is set, which the verifiers require. Older events keep
+    their content in the chain, unchanged
+    ([`app/audit/content.py`](app/audit/content.py)).
   - *Signed checkpoints.* With `AUDIT_SIGNING_KEY` set, a checkpoint signs the
     current end of the chain with Ed25519. Kept outside the database, it
     shows when the newest events were deleted or history was rewritten,
@@ -611,6 +637,8 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_audit_trail.py`, `test_audit_service_db.py`, `test_audit_v2.py`, `test_postgres_immutability.py`, `test_timestamp_audit.py` | Chain verification; edit/delete/reorder detection; hash format 2 covering the actor name and sequence number; format 1 and 2 events still verifying; deleting the newest events detected; concurrent appends getting consecutive numbers; raw SQL `UPDATE`, `DELETE` and `TRUNCATE` raising on Postgres; changes to detection and awareness times recorded with old and new values |
 | `test_audit_format_v3.py` | RFC 8785 output byte for byte against the RFC's own vectors and number samples; payloads it cannot represent refused before a sequence number is taken; format 3 events recomputed independently; format 2 then 3 verifying and a step back to an older format or an unknown algorithm caught; exports and signed checkpoints (format 2, and format 1 still verifying) checked by the standalone script; the JavaScript check agreeing with Python on the vectors and on 20,000 random numbers |
 | `test_record_commitments.py` | Raw SQL edits to an incident's facts, raw alert, times or title, to a classification run's snapshot and results, and to a second-person check failing verification and naming the record and the field; records inserted or deleted outside Corvin named; unreadable values failing rather than crashing; ordinary work still verifying; the standalone script doing the same from both exports |
+| `test_audit_content.py` | Format 4 events keeping no text in the chain while the Audit page still finds them by it; a changed, deleted or forged content row and a missing key named; content moved to another event caught; the export (format 5) checked by the standalone script, which catches an edited content; the transition record, signed with a checkpoint key, and a format 4 event without one refused |
+| `test_erasure.py` | Asking to erase a closed incident with a legal basis and a note; the asker unable to check it or settle it alone; agreeing destroying the keys and content and leaving no personal text anywhere in the database, with the erasure, its basis and the staff names in the trail; the chain, the other incidents and the export still verifying; disagreeing erasing nothing; an erased incident refusing changes; retention periods set, validated and cleared through the API and Settings; records past their period listed but kept; quarantined webhook payloads erased after a second person's check; the incident and Audit page forms |
 | `test_audit_export.py` | One incident's export verified by the standalone script without other incidents' content; edits, broken links, deleted events and rewritten history caught; signed checkpoints from the API, the Audit page and the command, forged signatures and wrong keys refused |
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |
@@ -678,7 +706,11 @@ Screenshots in `docs/screenshots/` are regenerated with
   database and the signing key can rewrite events after the last checkpoint
   stored elsewhere, so store checkpoints often and keep the key apart from
   the database. The role that owns the audit table can drop its triggers:
-  run Corvin as a role that does not own the tables. An incident's export
+  run Corvin as a role that does not own the tables. The incidents' audit keys
+  live in the same database, so a backup holds them until it expires, and
+  erasing an incident does not reach backups taken before. Events written
+  before hash format 4 keep their text in the chain and cannot be erased
+  (they are demo data only). An incident's export
   cannot prove it includes all of that incident's events, and other
   incidents' hash format 1 events are checked by linkage only.
 - Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens, which

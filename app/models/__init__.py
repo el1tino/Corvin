@@ -1,5 +1,5 @@
 from .approval import Approval, ApprovalStatus
-from .audit_event import AuditChainHead, AuditEvent
+from .audit_event import AuditChainHead, AuditContent, AuditEvent
 from .classification import ClassificationRun
 from .customer_config import CustomerConfig
 from .draft import Draft, DraftStage, DraftStatus
@@ -14,6 +14,7 @@ __all__ = [
     "Approval",
     "ApprovalStatus",
     "AuditChainHead",
+    "AuditContent",
     "AuditEvent",
     "ClassificationRun",
     "CustomerConfig",

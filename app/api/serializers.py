@@ -194,6 +194,8 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "id": incident.id,
         "title": incident.title,
         "description": incident.description,
+        # Brief item H5: set once the incident was erased; nothing changes it after.
+        "erased_at": iso(incident.erased_at),
         "source": incident.source.value,
         "source_system": incident.source_system,
         "source_reference": incident.source_reference,

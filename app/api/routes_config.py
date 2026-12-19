@@ -44,6 +44,7 @@ def get_config(
         "dora_reference_optional": config.dora_reference_optional,
         "nis2_reference_optional": config.nis2_reference_optional,
         "gdpr_reference_optional": config.gdpr_reference_optional,
+        "retention_days": dict(config.retention_days or {}),
         "applicability": applicability_service.for_config(config).to_dict(),
         # Changes that stop a regime applying, waiting for a second person or
         # applied alone and waiting for review (brief item C6).

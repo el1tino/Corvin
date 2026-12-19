@@ -25,6 +25,7 @@ from conftest import (
     bearer,
     classify_and_confirm,
     post_webhook,
+    readable,
     send_webhook,
 )
 from sqlalchemy import select
@@ -319,7 +320,7 @@ def test_rejecting_a_proposal_needs_a_reason_and_leads_to_reconfirmation(app_cli
         headers=analyst,
     )
     trail = app_client.get(f"/api/incidents/{incident_id}/audit", headers=bearer(app_client, "compliance"))
-    events = trail.json()["events"]
+    events = readable(trail.json()["events"])
     rejected = next(e for e in events if e["event_type"] == "incident.fact_proposal_rejected")
     assert REASON in rejected["summary"]
     closed = next(e for e in events if e["event_type"] == "review.closed")

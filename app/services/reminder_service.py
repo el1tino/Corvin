@@ -393,6 +393,14 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
             "Until then the current values and their earlier deadlines stay. The person who asked, whoever "
             "confirmed the classification and the incident's creator cannot check it.",
         ]
+    elif check.kind in approval_service.ERASURE_KINDS:
+        who = check.requested_by.full_name if check.requested_by else "Someone"
+        subject = f"Corvin: erasing incident {name} waits for a second person"
+        lines = [
+            f"{who} asked for incident {name} to be erased. Nothing is erased until a second person "
+            "with the right to erase checks it.",
+            "The person who asked cannot check it, and there is no emergency path.",
+        ]
     elif check.kind == approval_service.KIND_SUBMISSION:
         who = check.requested_by.full_name if check.requested_by else "Someone"
         milestone = check.payload.get("milestone", "a notification")

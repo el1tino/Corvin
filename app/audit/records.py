@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import secrets
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
@@ -49,6 +48,7 @@ from ..models.classification import ClassificationRun
 from ..models.draft import Draft
 from ..models.incident import Incident
 from ..models.incident_key import IncidentKey
+from .content import erased_incidents, key_row
 from .hashing import canonical_timestamp
 from .jcs import canonicalize
 
@@ -106,11 +106,7 @@ def field_mac(key: bytes, record_type: str, record_id: str, field: str, value: A
 
 
 def incident_key(db: Session, incident_id: str, *, create: bool = False) -> bytes | None:
-    row = db.get(IncidentKey, incident_id)
-    if row is None and create:
-        row = IncidentKey(incident_id=incident_id, hash_key=secrets.token_bytes(32).hex())
-        db.add(row)
-        db.flush()
+    row = key_row(db, incident_id, create=create)
     return bytes.fromhex(row.hash_key) if row else None
 
 
@@ -186,8 +182,8 @@ def _commit_pending(session: Session) -> None:
             if state.transient or state.pending:
                 continue  # never written
             incident_id = incident_of(obj)
-            if incident_id is None:
-                continue
+            if incident_id is None or _erased(session, incident_id):
+                continue  # an erased incident is committed no more (brief item H5)
             if state.was_deleted or state.deleted:
                 gone[incident_id].append((_BY_MODEL[type(obj)].name, obj.id))
             else:
@@ -198,6 +194,11 @@ def _commit_pending(session: Session) -> None:
         session.flush()
     finally:
         session.info.pop(_BUSY, None)
+
+
+def _erased(session: Session, incident_id: str) -> bool:
+    incident = session.get(Incident, incident_id)
+    return incident is not None and incident.erased_at is not None
 
 
 def _forget_pending(session: Session, *_args) -> None:
@@ -283,14 +284,20 @@ def stored_keys(db: Session, incident_id: str | None = None) -> dict[str, bytes]
 
 
 def check_records(db: Session, events: list[Any]) -> list[str]:
+    """Compare every committed record with the database. The records of an
+    incident the trail records as erased are skipped: erasing it cleared
+    their text and destroyed the key of their commitments (brief item H5)."""
+    erased = erased_incidents(events)
     try:
-        rows = {ref: field_values(obj) for ref, obj in stored_records(db).items()}
+        stored = stored_records(db)
+        rows = {ref: field_values(obj) for ref, obj in stored.items() if incident_of(obj) not in erased}
     except (LookupError, ValueError, TypeError) as exc:
         # A value written outside Corvin that the app cannot even load (an
         # unknown status, a malformed date): that alone fails verification.
         db.rollback()
         return [f"the committed records could not be read, so one was changed outside Corvin: {exc}"]
-    return compare(latest_commitments(events), rows, stored_keys(db))
+    latest = {ref: c for ref, c in latest_commitments(events).items() if c[2] not in erased}
+    return compare(latest, rows, stored_keys(db))
 
 
 def export_records(db: Session, incident_id: str | None = None) -> dict[str, Any]:

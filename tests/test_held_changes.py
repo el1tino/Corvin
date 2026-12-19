@@ -20,7 +20,15 @@ from datetime import UTC, datetime
 from urllib.parse import unquote
 
 import pytest
-from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
+from conftest import (
+    DEMO_WEBHOOK_PAYLOAD,
+    PASSWORD,
+    USERS,
+    bearer,
+    classify_and_confirm,
+    post_webhook,
+    readable,
+)
 from test_reminders import FakeChannel, send
 
 REASON = "The alert time was the scanner's, the team only saw it in the evening."
@@ -172,7 +180,7 @@ def test_a_second_person_applies_the_held_time(app_client):
     assert _due(body, "gdpr", "Supervisory authority notification").startswith("2026-03-13T20:00")
 
     trail = app_client.get(f"/api/incidents/{incident_id}/audit", headers=bearer(app_client, "admin"))
-    events = trail.json()["events"]
+    events = readable(trail.json()["events"])
     # The last change of time; the first is the analyst confirming the sender's claim.
     changed = [e for e in events if e["event_type"] == "incident.timestamps_changed"][-1]
     assert "Ada Admin" in changed["summary"] and "Alice Analyst" in changed["summary"]
@@ -506,7 +514,7 @@ def test_a_change_edited_again_since_is_not_undone(app_client):
     assert resp.status_code == 200 and resp.json()["status"] == "rejected"
     assert _get(app_client, incident_id)["awareness_at"].startswith("2026-03-10T19:00")  # left alone
     events = app_client.get(f"/api/incidents/{incident_id}/audit", headers=bearer(app_client, "admin"))
-    [kept] = [e for e in events.json()["events"] if e["event_type"] == "approval.not_undone"]
+    [kept] = [e for e in readable(events.json()["events"]) if e["event_type"] == "approval.not_undone"]
     assert "changed again" in kept["summary"]
 
 

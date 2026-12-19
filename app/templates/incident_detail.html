@@ -3,6 +3,11 @@
 {% block content %}
 {% from "_fact_fields.html" import fact_inputs %}
 
+{% if incident.erased_at %}
+<p class="flash flash-warn erased-banner" role="note">This incident was erased on {{ incident.erased_at|localtime(tz) }}.
+  Its text, facts, drafts and audit content were destroyed with its keys and cannot be recovered. The audit trail
+  keeps the erasure, its legal basis, the deadlines and who did what.</p>
+{% endif %}
 <div class="card">
   <div class="head-row">
     <div>
@@ -123,6 +128,33 @@
     <p class="muted">A compliance or admin user can close it with a recorded exception.</p>
     {% endif %}
   </section>
+  {% endif %}
+  {% if incident.status.value == 'closed' and not incident.erased_at and can('erase_personal_data') and not erasure_waiting %}
+  <details class="erasure-form">
+    <summary>Erase this incident</summary>
+    <p>Erasing destroys the incident's text, facts, drafts and audit content, with the keys that read them. It
+      cannot be undone. The deadlines, the decisions' outcomes and who did what stay in the audit trail, which
+      records the erasure and its legal basis. Another person must agree before anything is erased.</p>
+    <form method="post" action="/incidents/{{ incident.id }}/erasure">
+      <div class="field">
+        <label for="erasure-basis">Legal basis</label>
+        <select id="erasure-basis" name="basis" required>
+          <option value="">Choose a legal basis</option>
+          {% for key, basis in erasure_bases.items() %}
+          <option value="{{ key }}">{{ basis.label }} ({{ basis.legal_basis }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="erasure-note">Why it is erased</label>
+        <textarea id="erasure-note" name="note" rows="3" required minlength="{{ min_reason_length }}"
+                  aria-describedby="erasure-note-help"></textarea>
+        <p class="field-msg" id="erasure-note-help">At least {{ min_reason_length }} characters. The note stays in
+          the audit trail after the erasure, so do not name the people involved.</p>
+      </div>
+      <button class="btn secondary" type="submit">Ask for this incident to be erased</button>
+    </form>
+  </details>
   {% endif %}
   <p class="muted mb-0">Three distinct timestamps on purpose: DORA's clocks run from the first confirmation that
     found it major (capped at 24h from awareness), NIS2's and GDPR's from awareness.</p>
@@ -252,6 +284,7 @@
   <p>No facts recorded yet. The engine will report every framework as "needs human input".</p>
   {% endif %}
 
+  {% if not incident.erased_at %}
   <details>
     <summary class="spaced">Edit facts &amp; timestamps</summary>
     <form method="post" action="/incidents/{{ incident.id }}/facts">
@@ -279,13 +312,16 @@
       <button class="btn secondary" type="submit">Save facts</button>
     </form>
   </details>
+  {% endif %}
 </div>
 
 <div class="card">
   <h3>Classification</h3>
+  {% if not incident.erased_at %}
   <form method="post" action="/incidents/{{ incident.id }}/classify" class="inline">
     <button class="btn" type="submit">Run classification engine</button>
   </form>
+  {% endif %}
 
   {% if latest_run %}
     {% if facts_changed_since_run %}

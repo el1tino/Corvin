@@ -19,6 +19,7 @@ from conftest import (
     bearer,
     classify_and_confirm,
     post_webhook,
+    readable,
     record_sent,
 )
 from sqlalchemy import select
@@ -243,7 +244,9 @@ def test_compliance_corrects_a_frozen_profile_and_the_deadlines_follow(app_clien
     assert after == "2026-03-14T13:00:00+00:00"  # no relief for a credit institution
     assert body["clocks"]["frameworks"]["dora"]["profile_version"] == 2
 
-    trail = app_client.get(f"/api/incidents/{incident_id}/audit", headers=compliance).json()["events"]
+    trail = readable(
+        app_client.get(f"/api/incidents/{incident_id}/audit", headers=compliance).json()["events"]
+    )
     [corrected] = [e for e in trail if e["event_type"] == "profile.corrected"]
     assert corrected["payload"]["from"]["entity_type"] == "investment_firm"
     assert corrected["payload"]["to"]["entity_type"] == "credit_institution"

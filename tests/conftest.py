@@ -205,6 +205,12 @@ DEMO_WEBHOOK_PAYLOAD = {
 }
 
 
+def readable(events: list[dict]) -> list[dict]:
+    """Audit events from GET .../audit or an export, with their summary and
+    payload: a format 4 event keeps them in `content` (brief item H5)."""
+    return [{**event, **(event.get("content") or {})} for event in events]
+
+
 def sign(body: bytes, secret: str, msg_id: str | None = None, ts: int | None = None) -> dict[str, str]:
     """Standard Webhooks headers for `body`: HMAC-SHA256 over id.timestamp.body
     with the base64-decoded secret, as a sending system computes them."""

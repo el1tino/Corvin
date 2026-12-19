@@ -60,3 +60,9 @@ class CustomerConfig(Base):
     dora_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     nis2_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     gdpr_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    # How long each kind of record is kept, in days (brief item H5, owner
+    # answer 15): {"incidents": 3650, "webhook_payloads": 90}. A missing or
+    # null entry is not set. Records past their period are listed on the
+    # Audit page for a person to erase; nothing is erased automatically.
+    retention_days: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")

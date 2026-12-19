@@ -1,19 +1,63 @@
 from __future__ import annotations
 
+import base64
+import binascii
 from dataclasses import dataclass
+from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .hashing import (
     GENESIS_HASH,
     HASH_ALGS,
     compute_body_hash_v2,
     compute_body_hash_v3,
+    compute_body_hash_v4,
     compute_event_hash,
     compute_link_hash_v2,
     compute_link_hash_v3,
+    compute_link_hash_v4,
 )
+from .jcs import canonicalize
 from .models import AuditEventRecord
 
-KNOWN_VERSIONS = (1, 2, 3)
+KNOWN_VERSIONS = (1, 2, 3, 4)
+# The record that starts format 4 after older events (brief item H5).
+TRANSITION_EVENT = "audit.transition"
+TRANSITION_FORMAT = "corvin-audit-transition/1"
+TRANSITION_SIGNED_FIELDS = ("format", "from_format", "to_format", "previous_seq", "previous_hash")
+
+
+def transition_message(transition: dict[str, Any]) -> bytes:
+    """The bytes a transition record's Ed25519 signature covers."""
+    return canonicalize({field: transition[field] for field in TRANSITION_SIGNED_FIELDS})
+
+
+def transition_problem(event: AuditEventRecord, previous_seq: int, previous_hash: str, previous_version: int):
+    """Why `event` is not a valid transition from the events before it, or None."""
+    if event.event_type != TRANSITION_EVENT:
+        return (
+            f"Event seq={event.seq} is the first format {event.hash_version} event after format "
+            f"{previous_version} events, but it is not a transition record."
+        )
+    t = event.payload or {}
+    expected = {
+        "format": TRANSITION_FORMAT,
+        "from_format": previous_version,
+        "to_format": event.hash_version,
+        "previous_seq": previous_seq,
+        "previous_hash": previous_hash,
+    }
+    if any(t.get(k) != v for k, v in expected.items()):
+        return f"The transition record seq={event.seq} does not describe the events before it."
+    if "signature" in t:
+        try:
+            key = Ed25519PublicKey.from_public_bytes(base64.b64decode(t["public_key"]))
+            key.verify(base64.b64decode(t["signature"]), transition_message(t))
+        except (InvalidSignature, KeyError, ValueError, binascii.Error):
+            return f"The transition record seq={event.seq} has an invalid signature."
+    return None
 
 
 @dataclass
@@ -36,6 +80,20 @@ def _recompute(event: AuditEventRecord) -> tuple[str | None, str]:
             summary=event.summary,
             payload=event.payload,
         )
+    if event.hash_version >= 4:
+        body_hash = compute_body_hash_v4(
+            seq=event.seq,
+            event_type=event.event_type,
+            created_at=event.created_at,
+            incident_id=event.incident_id,
+            actor_id=event.actor_id,
+            actor_label=event.actor_label,
+            summary=event.summary,
+            payload=event.payload,
+            content_mac=event.content_mac,
+            salt=event.salt or "",
+        )
+        return body_hash, compute_link_hash_v4(prev_hash=event.prev_hash, seq=event.seq, body_hash=body_hash)
     body, link = (
         (compute_body_hash_v2, compute_link_hash_v2)
         if event.hash_version == 2
@@ -64,6 +122,9 @@ def verify_chain(events: list[AuditEventRecord]) -> VerificationResult:
     down: an older format is accepted only before the first event of a
     newer one, so nobody can append events in a format that protects less
     (format 1 leaves the actor's name and the sequence number out).
+
+    The first format 4 event after older ones must be the transition record
+    that names the last of them (and, if signed, carries a valid signature).
 
     Deleting the newest events leaves a valid shorter chain; the chain head
     (service.verify_full_trail) and signed checkpoints catch that.
@@ -94,6 +155,14 @@ def verify_chain(events: list[AuditEventRecord]) -> VerificationResult:
                 f"Event seq={event.seq} uses hash format {event.hash_version} after a format "
                 f"{newest_version} event; an older format is only valid for events written before the "
                 "upgrade."
+            )
+        if event.hash_version >= 4 and newest_version < 4 and previous_seq is not None:
+            problem = transition_problem(event, previous_seq, expected_prev, newest_version)
+            if problem:
+                return broken(problem)
+        if event.hash_version < 4 and event.content_mac is not None:
+            return broken(
+                f"Event seq={event.seq} is format {event.hash_version}, which keeps no content out."
             )
         newest_version = event.hash_version
         if event.hash_version >= 3 and event.hash_alg not in HASH_ALGS:

@@ -132,7 +132,7 @@ def _idle_since(db: Session, seq: int) -> bool:
     """True when the only event after `seq` is the log entry of the
     checkpoint that covered `seq`."""
     newest = db.execute(
-        select(AuditEvent.seq, AuditEvent.event_type, AuditEvent.payload)
+        select(AuditEvent.seq, AuditEvent.event_type, AuditEvent.payload_data)
         .order_by(AuditEvent.seq.desc())
         .limit(1)
     ).first()
@@ -140,7 +140,7 @@ def _idle_since(db: Session, seq: int) -> bool:
         newest is not None
         and newest.seq == seq + 1
         and newest.event_type == "audit.checkpoint"
-        and (newest.payload or {}).get("seq") == seq
+        and (newest.payload_data or {}).get("seq") == seq
     )
 
 

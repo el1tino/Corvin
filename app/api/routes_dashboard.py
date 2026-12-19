@@ -31,7 +31,7 @@ from ..drafting.llm_client import llm_configured, residency_status
 from ..models import Approval, CustomerConfig, Draft, DraftStatus, Incident, IncidentSource, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
-from ..schemas.config import ENTITY_TYPES, REGIMES, CustomerConfigIn
+from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
 from ..schemas.facts import FACT_FIELDS, IncidentFacts
 from ..services import (
     applicability_service,
@@ -40,6 +40,7 @@ from ..services import (
     dashboard_service,
     deadline_service,
     draft_service,
+    erasure_service,
     incident_service,
     lease_service,
     permissions,
@@ -91,6 +92,7 @@ templates.env.globals["check_status_text"] = approval_service.STATUS_TEXT
 templates.env.globals["check_kind_labels"] = approval_service.KIND_LABELS
 templates.env.globals["min_reason_length"] = approval_service.MIN_REASON_LENGTH
 templates.env.globals["held_kinds"] = approval_service.HELD_KINDS
+templates.env.globals["erasure_kinds"] = approval_service.ERASURE_KINDS
 
 
 def _check_items(user: User, checks) -> list[dict[str, Any]]:
@@ -314,6 +316,7 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
     for field in REFERENCE_FLAGS:
         values[field] = bool(getattr(config, field))
+    values["retention_days"] = dict(config.retention_days or {})
     return values
 
 
@@ -333,6 +336,8 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         entity_types=ENTITY_TYPES,
         regime_labels=[(regime, _REGIME_LABELS[regime]) for regime in REGIMES],
         reference_flags=REFERENCE_FLAGS,
+        retention_types=RETENTION_TYPES,
+        max_retention_days=MAX_RETENTION_DAYS,
         # Judged on the form's values, like the residency result below.
         applicability=applicability_service.assess(
             values["entity_type"], values["regimes"], values["nis2_override_reason"]
@@ -399,6 +404,10 @@ async def settings_submit(
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
     for field in REFERENCE_FLAGS:
         values[field] = form.get(field) == "true"
+    # An empty box means no period (brief item H5).
+    values["retention_days"] = {
+        name: (form.get(f"retention_{name}") or "").strip() or None for name in RETENTION_TYPES
+    }
     values["reason"] = (form.get("reason") or "").strip()
     try:
         validated = CustomerConfigIn(**values)
@@ -541,6 +550,12 @@ def incident_detail(
         deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
         anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
+        erasure_bases=erasure_service.BASES,
+        # An erased incident can't be changed (brief item H5): offer nothing.
+        **({"can": lambda action: False} if incident.erased_at else {}),
+        erasure_waiting=any(
+            c.kind == approval_service.KIND_ERASURE and c.is_open for c in incident.approvals
+        ),
         met=clock_service.met_milestones(incident),
         unchecked=clock_service.unchecked_milestones(incident),
         available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
@@ -789,23 +804,31 @@ def incident_confirm_submit(
     return _redirect(f"/incidents/{incident.id}", msg=f"Classification confirmed by {user.display_label()}")
 
 
-def _check_or_redirect(db: Session, incident_id: str | None, approval_id: str) -> Approval | RedirectResponse:
-    """The check, if it belongs where the form was: an incident, or Settings
-    (incident_id None)."""
-    back = f"/incidents/{incident_id}" if incident_id else "/settings"
+def _check_or_redirect(
+    db: Session, incident_id: str | None, approval_id: str, back: str, kinds: frozenset[str] | None
+) -> Approval | RedirectResponse:
+    """The check, if it belongs where the form was: an incident, or a page
+    for checks on no incident (Settings, the Audit page's erasures), which
+    names the kinds it shows."""
     check = db.get(Approval, approval_id)
-    if check is None or check.incident_id != incident_id:
+    if check is None or check.incident_id != incident_id or (kinds is not None and check.kind not in kinds):
         return _redirect(back, err="Check not found")
     return check
 
 
 def _approved_text(check: Approval) -> str:
+    if check.kind == approval_service.KIND_ERASURE:
+        return "Checked: the incident was erased"
+    if check.kind == approval_service.KIND_PAYLOAD_ERASURE:
+        return f"Checked: {check.payload.get('count', 0)} quarantined payload(s) were erased"
     if check.kind in approval_service.HELD_KINDS:
         return "Reviewed: the change stays" if check.emergency_at else "Change checked and applied"
     return "Decision checked"
 
 
 def _rejected_text(check: Approval) -> str:
+    if check.kind in approval_service.ERASURE_KINDS:
+        return "You disagreed: nothing was erased"
     if check.kind in approval_service.HELD_KINDS:
         return "You disagreed: the change was " + ("undone" if check.emergency_at else "not applied")
     if check.kind == approval_service.KIND_SUBMISSION:
@@ -834,9 +857,24 @@ _STEPS = {
 }
 
 
-def _decide_check(db: Session, incident_id: str | None, approval_id: str, verb: str, user: User, text: str):
-    back = f"/incidents/{incident_id}" if incident_id else "/settings"
-    check = _check_or_redirect(db, incident_id, approval_id)
+# Settings shows the checks on no incident except the erasures, which are
+# on the Audit page.
+_SETTINGS_KINDS = frozenset(approval_service.HELD_KINDS)
+
+
+def _decide_check(
+    db: Session,
+    incident_id: str | None,
+    approval_id: str,
+    verb: str,
+    user: User,
+    text: str,
+    *,
+    back: str | None = None,
+    kinds: frozenset[str] | None = None,
+):
+    back = back or f"/incidents/{incident_id}"
+    check = _check_or_redirect(db, incident_id, approval_id, back, kinds)
     if isinstance(check, RedirectResponse):
         return check
     step, done = _STEPS[verb]
@@ -891,7 +929,9 @@ def settings_check_approve(
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.DECIDE_CHECK)),
 ):
-    return _decide_check(db, None, approval_id, "approve", user, note)
+    return _decide_check(
+        db, None, approval_id, "approve", user, note, back="/settings", kinds=_SETTINGS_KINDS
+    )
 
 
 @router.post("/settings/approvals/{approval_id}/reject")
@@ -901,7 +941,7 @@ def settings_check_reject(
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.DECIDE_CHECK)),
 ):
-    return _decide_check(db, None, approval_id, "reject", user, note)
+    return _decide_check(db, None, approval_id, "reject", user, note, back="/settings", kinds=_SETTINGS_KINDS)
 
 
 @router.post("/settings/approvals/{approval_id}/emergency")
@@ -911,7 +951,30 @@ def settings_check_settle_alone(
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.DECIDE_CHECK)),
 ):
-    return _decide_check(db, None, approval_id, "emergency", user, reason)
+    return _decide_check(
+        db, None, approval_id, "emergency", user, reason, back="/settings", kinds=_SETTINGS_KINDS
+    )
+
+
+@router.post("/incidents/{incident_id}/erasure")
+def incident_erasure_request(
+    incident_id: str,
+    basis: str = Form(""),
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.ERASE_PERSONAL_DATA)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        erasure_service.request_incident_erasure(db, incident, actor=user, basis=basis, note=note)
+    except (erasure_service.ErasureError, erasure_service.ErasureInputError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident.id}",
+        msg="Erasure asked for. Nothing is erased until a second person agrees",
+    )
 
 
 @router.post("/incidents/{incident_id}/proposal/accept")

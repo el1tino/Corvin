@@ -57,6 +57,61 @@
   {% endif %}
 </section>
 
+<section class="card retention-card" aria-labelledby="retention-heading">
+  <h2 id="retention-heading">Past their retention period</h2>
+  {% set periods = retention.values()|selectattr('days')|list %}
+  {% if not periods %}
+  <p class="muted">No retention periods are set, so nothing is listed. An admin sets one per record type in
+    <a href="/settings#retention">Settings</a>.</p>
+  {% else %}
+  <p class="muted">Listed for a person to erase. Corvin never erases anything by itself, and each erasure needs
+    a second person's agreement.</p>
+  {% set incidents = retention['incidents'] %}
+  <h3>Closed incidents{% if incidents.days %} <span class="muted">(kept {{ incidents.days }} days after closing)</span>{% endif %}</h3>
+  {% if not incidents.days %}
+  <p class="muted">No period set.</p>
+  {% elif not incidents.incidents %}
+  <p class="muted">None closed before {{ incidents.cutoff|localtime(tz, '%Y-%m-%d') }}.</p>
+  {% else %}
+  <ul class="retention-list">
+    {% for i in incidents.incidents %}
+    <li><a href="/incidents/{{ i.id }}">{{ i.title }}</a> <span class="muted">closed {{ i.closed_at|localtime(tz, '%Y-%m-%d') }}</span></li>
+    {% endfor %}
+  </ul>
+  <p class="muted">Open an incident to ask for its erasure.</p>
+  {% endif %}
+  {% set payloads = retention['webhook_payloads'] %}
+  <h3>Quarantined webhook payloads{% if payloads.days %} <span class="muted">(kept {{ payloads.days }} days)</span>{% endif %}</h3>
+  {% if not payloads.days %}
+  <p class="muted">No period set.</p>
+  {% elif not payloads.payloads %}
+  <p class="muted">None received before {{ payloads.cutoff|localtime(tz, '%Y-%m-%d') }}.</p>
+  {% else %}
+  <p>{{ payloads.payloads }} payload(s) received before {{ payloads.cutoff|localtime(tz, '%Y-%m-%d') }}.</p>
+  {% if can('erase_personal_data') %}
+  <details class="erasure-form">
+    <summary>Ask for them to be erased</summary>
+    <form method="post" action="/audit/retention/webhook-payloads">
+      <p class="muted">Legal basis: {{ payload_basis.legal_basis }}.</p>
+      <div class="field">
+        <label for="payload-note">Why they are erased</label>
+        <textarea id="payload-note" name="note" rows="3" required minlength="{{ min_reason_length }}"
+                  aria-describedby="payload-note-help"></textarea>
+        <p class="field-msg" id="payload-note-help">At least {{ min_reason_length }} characters. It stays in the
+          audit trail, so do not name anyone.</p>
+      </div>
+      <button class="btn secondary" type="submit">Ask for the payloads to be erased</button>
+    </form>
+  </details>
+  {% endif %}
+  {% endif %}
+  {% endif %}
+  {% for item in payload_checks %}
+  {% set action_base = "/audit/approvals" %}
+  {% include "_check.html" %}
+  {% endfor %}
+</section>
+
 <nav class="tabs" aria-label="Filter events">
   {% for key, (label, _) in kinds.items() %}
     <a href="{{ audit_url(key, q) }}"{% if kind == key %} aria-current="page"{% endif %}>{{ label }}</a>

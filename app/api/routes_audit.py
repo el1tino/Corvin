@@ -10,10 +10,12 @@ from sqlalchemy.orm import Session
 from ..auth.deps import api_permission
 from ..config import get_settings
 from ..database import get_db
-from ..models import Incident, User
-from ..services import audit_log_service
+from ..models import CustomerConfig, Incident, User
+from ..schemas.incident import PayloadErasureIn
+from ..services import audit_log_service, erasure_service, retention_service
 from ..services.permissions import Action
-from .deps import get_incident_or_404
+from .deps import get_customer_config, get_incident_or_404
+from .serializers import serialize_approval
 
 router = APIRouter(prefix="/api/incidents/{incident_id}/audit", tags=["audit"])
 
@@ -115,3 +117,33 @@ def audit_checkpoint(
         )
     except audit_log_service.CheckpointRefused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@trail_router.get("/retention")
+def retention(
+    config: CustomerConfig = Depends(get_customer_config),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.VIEW_AUDIT_TRAIL)),
+) -> dict:
+    """Records past their retention period, per record type (brief item H5).
+    Listed for a person to erase; nothing is erased automatically."""
+    return retention_service.serialize(retention_service.due(db, config))
+
+
+@trail_router.post("/retention/webhook-payloads", status_code=202)
+def request_payload_erasure(
+    body: PayloadErasureIn,
+    config: CustomerConfig = Depends(get_customer_config),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.ERASE_PERSONAL_DATA)),
+) -> dict:
+    """Ask for the quarantined webhook payloads past their retention period to
+    be erased. Nothing is erased until a different person agrees: 202, with
+    the check. 409 when no period is set or nothing is past it."""
+    try:
+        check = erasure_service.request_payload_erasure(db, config, actor=user, note=body.note)
+    except erasure_service.ErasureInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except erasure_service.ErasureError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return serialize_approval(check)

@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from ..audit import content
 from ..audit import service as audit_service
 from ..audit.checkpoint import key_id, load_signing_key, public_key_text, sign_checkpoint
 from ..audit.hashing import GENESIS_HASH
@@ -64,7 +65,7 @@ def normalize_kind(kind: str | None) -> str:
     return kind if kind in KINDS else DEFAULT_KIND
 
 
-def filter_clause(kind: str, query: str) -> ColumnElement[bool]:
+def filter_clause(db: Session, kind: str, query: str) -> ColumnElement[bool]:
     clauses = []
     prefixes = KINDS[normalize_kind(kind)][1]
     if prefixes:
@@ -73,7 +74,9 @@ def filter_clause(kind: str, query: str) -> ColumnElement[bool]:
     if term:
         clauses.append(
             or_(
-                AuditEvent.summary.icontains(term, autoescape=True),
+                AuditEvent.summary_text.icontains(term, autoescape=True),
+                # Summaries kept out of the chain are encrypted (brief item H5).
+                AuditEvent.seq.in_(content.matching_seqs(db, term)),
                 AuditEvent.actor_label.icontains(term, autoescape=True),
                 AuditEvent.event_type.icontains(term, autoescape=True),
                 AuditEvent.incident_id == term,
@@ -86,7 +89,7 @@ def filter_clause(kind: str, query: str) -> ColumnElement[bool]:
 
 
 def count_events(db: Session, kind: str = DEFAULT_KIND, query: str = "") -> int:
-    stmt = select(func.count()).select_from(AuditEvent).where(filter_clause(kind, query))
+    stmt = select(func.count()).select_from(AuditEvent).where(filter_clause(db, kind, query))
     return db.scalar(stmt) or 0
 
 
@@ -96,7 +99,7 @@ def list_events(
     """Newest first; only the requested slice is loaded."""
     stmt = (
         select(AuditEvent)
-        .where(filter_clause(kind, query))
+        .where(filter_clause(db, kind, query))
         .order_by(AuditEvent.seq.desc())
         .limit(limit)
         .offset(offset)

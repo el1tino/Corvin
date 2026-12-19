@@ -29,6 +29,7 @@ from .api.routes_webhook import deliveries_router as webhook_deliveries_router
 from .api.routes_webhook import router as webhook_router
 from .audit import records
 from .audit.checkpoint import SigningKeyError, load_signing_key
+from .audit.content import IncidentErased
 from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
@@ -244,6 +245,16 @@ async def _refuse(request: Request, exc: PermissionDenied):
     if request.url.path.startswith(JSON_PREFIXES):
         return JSONResponse({"detail": str(exc)}, status_code=403)
     return RedirectResponse(f"/dashboard?err={quote(str(exc))}", status_code=303)
+
+
+@app.exception_handler(IncidentErased)
+async def _erased(request: Request, exc: IncidentErased):
+    """Something tried to write about an erased incident (brief item H5): its
+    keys are gone, so nothing more can be recorded about it."""
+    message = "This incident was erased: it cannot be changed"
+    if request.url.path.startswith(JSON_PREFIXES):
+        return JSONResponse({"detail": message}, status_code=409)
+    return RedirectResponse(f"/dashboard?err={quote(message)}", status_code=303)
 
 
 @app.exception_handler(LoginRequired)

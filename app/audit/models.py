@@ -26,3 +26,5 @@ class AuditEventRecord:
     body_hash: str | None = None
     # Named from format 3 on; None for formats 1 and 2, which are SHA-256 by definition.
     hash_alg: str | None = None
+    # Format 4: the keyed hash of content kept out of the event (brief item H5).
+    content_mac: str | None = None

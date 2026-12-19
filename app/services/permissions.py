@@ -45,6 +45,7 @@ class Action(enum.StrEnum):
     VERIFY_AUDIT_TRAIL = "verify_audit_trail"
     EXPORT_AUDIT_TRAIL = "export_audit_trail"
     ISSUE_CHECKPOINT = "issue_checkpoint"
+    ERASE_PERSONAL_DATA = "erase_personal_data"
     MANAGE_USERS = "manage_users"
     CHANGE_SETTINGS = "change_settings"
     OWN_ACCOUNT = "own_account"
@@ -91,6 +92,11 @@ POLICY: dict[Action, Rule] = {
     Action.VERIFY_AUDIT_TRAIL: Rule(COMPLIANCE, "verify the audit trail"),
     Action.EXPORT_AUDIT_TRAIL: Rule(COMPLIANCE, "export the audit trail"),
     Action.ISSUE_CHECKPOINT: Rule(COMPLIANCE, "issue a signed checkpoint"),
+    # Brief item H5, owner answer 16: compliance asks, a different person
+    # with the same right checks it, and there is no emergency path.
+    Action.ERASE_PERSONAL_DATA: Rule(
+        COMPLIANCE, "erase an incident or personal data past its retention period"
+    ),
     Action.MANAGE_USERS: Rule(ADMIN, "manage users"),
     Action.CHANGE_SETTINGS: Rule(ADMIN, "change settings"),
     Action.OWN_ACCOUNT: Rule(ANYONE, "manage their own account"),

@@ -284,9 +284,9 @@ def test_the_draft_audit_event_records_the_external_call(app_client, monkeypatch
     db = get_session_factory()()
     try:
         event = next(e for e in list_all_events(db) if e.event_type == "draft.generated")
+        call = event.payload["llm_call"]  # decrypted through the session (brief item H5)
     finally:
         db.close()
-    call = event.payload["llm_call"]
     assert call["provider"] == "anthropic" and call["endpoint"] == "api.anthropic.com"
     assert call["model"] == "claude-opus-5-5" and call["outcome"] == "completed"
     assert call["eu_guaranteed"] is False
