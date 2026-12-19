@@ -258,10 +258,20 @@ class Settings(BaseSettings):
     # key, base64. Empty turns checkpoints off. Keep it out of the database
     # and its backups; make one with `python -m scripts.audit_checkpoint --generate-key`.
     audit_signing_key: str = ""
+    # Or a separate signer on another host (scripts/audit_signer.py, brief
+    # item M2): its https URL, the token it expects, and its public key,
+    # pinned so every answer is checked. Not together with AUDIT_SIGNING_KEY.
+    audit_signer_url: str = ""
+    audit_signer_token: str = ""
+    audit_signer_public_key: str = ""
+    # After a key rotation: the earlier public keys, newest first,
+    # comma-separated, so exports carry every key their checkpoints need.
+    audit_previous_public_keys: str = ""
     # Scheduled checkpoints (app/services/checkpoint_job.py): where the app
     # stores each one outside the database, a file it appends to (put it on
     # a volume the database host cannot write) and/or a URL it POSTs to.
-    # Either one turns the schedule on; both need AUDIT_SIGNING_KEY.
+    # Either one, or the signer, whose own log is a store, turns the schedule
+    # on. A checkpoint also follows each confirmation, submission and closure.
     audit_checkpoint_file: str = ""
     audit_checkpoint_webhook_url: str = ""  # a secret if it carries a token
     audit_checkpoint_interval_seconds: int = 900  # 0: no in-app loop (use the CLI from cron)
@@ -280,6 +290,8 @@ class Settings(BaseSettings):
         for name, source in self.webhook_sources.items():
             if set(source.secrets) & PUBLISHED_PLACEHOLDERS["WEBHOOK_SOURCES"]:
                 found.append(f"WEBHOOK_SOURCES ({name}: a secret published in this repository)")
+        if self.audit_signer_url and len(self.audit_signer_token.encode()) < MIN_JWT_SECRET_BYTES:
+            found.append(f"AUDIT_SIGNER_TOKEN (shorter than {MIN_JWT_SECRET_BYTES} bytes)")
         return found
 
 

@@ -40,8 +40,12 @@ from .verify import TRANSITION_FORMAT, VerificationResult, transition_message, v
 EXPORT_FORMAT = "corvin-audit-export/5"
 VERIFY_HINT = (
     "python scripts/verify_audit_export.py <this file> "
-    "[--checkpoints <checkpoints.jsonl> --public-key <base64 key>]"
+    "[--checkpoints <checkpoints.jsonl> --public-key <base64 key> (once per key)]"
 )
+# A checkpoint follows these once their transaction commits (brief item M2):
+# the session hook in services/checkpoint_job.py reads this flag.
+CHECKPOINT_TRIGGERS = frozenset({"classification.confirmed", "draft.submitted", "incident.closed"})
+CHECKPOINT_DUE = "corvin_checkpoint_due"
 
 
 def _advance_head(db: Session) -> tuple[int, str]:
@@ -117,6 +121,8 @@ def _append(
     seq, prev_hash = _advance_head(db)
     created_at = datetime.now(UTC)
     salt = secrets.token_hex(16)
+    if event_type in CHECKPOINT_TRIGGERS:
+        db.info[CHECKPOINT_DUE] = True
 
     stored_summary, stored_payload, mac, content_row = summary, payload, None, None
     if content.carries_content(event_type, incident_id):
@@ -363,6 +369,7 @@ def export_incident_trail(
     *,
     checkpoint: dict[str, Any] | None = None,
     public_key: str | None = None,
+    public_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """One incident's trail, verifiable on its own.
 
@@ -372,7 +379,8 @@ def export_incident_trail(
     that each of this incident's events sits in it unchanged, without
     seeing other incidents. Format 1 links of other incidents can only be
     checked for linkage, since their hash needs their content; their number
-    is given. `checkpoint` is the newest signed checkpoint, if any.
+    is given. `checkpoint` is the newest signed checkpoint, if any;
+    `public_keys` the current checkpoint key and those before a rotation.
     """
     all_events = list_all_events(db)
     verification = _verify(db, all_events)
@@ -403,12 +411,17 @@ def export_incident_trail(
         **export_records(db, incident_id),
         "checkpoint": checkpoint,
         "public_key": public_key,
+        "public_keys": public_keys or [],
         "how_to_verify": VERIFY_HINT,
     }
 
 
 def export_full_trail(
-    db: Session, *, checkpoint: dict[str, Any] | None = None, public_key: str | None = None
+    db: Session,
+    *,
+    checkpoint: dict[str, Any] | None = None,
+    public_key: str | None = None,
+    public_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """The complete chain, oldest first, with a verification result taken at
     export time. Anyone can re-verify it offline from `events` alone."""
@@ -422,5 +435,6 @@ def export_full_trail(
         **export_records(db),
         "checkpoint": checkpoint,
         "public_key": public_key,
+        "public_keys": public_keys or [],
         "how_to_verify": VERIFY_HINT,
     }

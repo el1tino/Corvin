@@ -44,6 +44,7 @@ from .services.checkpoint_job import (
     CheckpointDeliveryFailed,
     CheckpointJob,
     build_checkpoint_sinks,
+    wait_for_wake,
 )
 from .services.permissions import PermissionDenied
 
@@ -176,7 +177,8 @@ def _checkpoint_pass(job: CheckpointJob) -> None:
 
 async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
     """Like the reminder loop: blocking work in a worker thread, and a
-    failed pass is logged (as an error: tampering evidence is at stake), not fatal."""
+    failed pass is logged (as an error: tampering evidence is at stake), not
+    fatal. A confirmation, submission or closure wakes it early (brief item M2)."""
     while True:
         try:
             await asyncio.to_thread(_checkpoint_pass, job)
@@ -184,7 +186,7 @@ async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
             logger.error("Audit checkpoint failed: %s", exc)
         except Exception:
             logger.exception("Audit checkpoint pass failed")
-        await asyncio.sleep(interval_seconds)
+        await wait_for_wake(interval_seconds)
 
 
 app = FastAPI(
