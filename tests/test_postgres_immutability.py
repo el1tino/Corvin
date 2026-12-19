@@ -47,8 +47,9 @@ def migrated(app_env):
     try:
         incident = Incident(title="Immutable", source=IncidentSource.MANUAL, facts={})
         db.add(incident)
-        db.commit()
+        db.flush()
         append_event(db, event_type="incident.created", summary="original", incident_id=incident.id)
+        # The commit also appends the event that commits the incident record (H4).
         db.commit()
         yield db
     finally:
@@ -65,8 +66,9 @@ def test_raw_sql_tampering_raises_and_changes_nothing(migrated, statement):
         db.commit()
     db.rollback()
 
-    assert db.execute(text("SELECT summary FROM audit_events")).scalars().all() == ["original"]
-    assert db.execute(text("SELECT seq FROM audit_chain_head")).scalar_one() == 1
+    summaries = db.execute(text("SELECT summary FROM audit_events ORDER BY seq")).scalars().all()
+    assert summaries == ["original", "Committed 1 record(s) to the trail: incident"]
+    assert db.execute(text("SELECT seq FROM audit_chain_head")).scalar_one() == 2
     assert verify_full_trail(db).ok
 
 
@@ -77,5 +79,5 @@ def test_appending_still_works_after_a_refused_tamper_attempt(migrated):
     db.rollback()
     append_event(db, event_type="incident.note", summary="later")
     db.commit()
-    assert db.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 2
+    assert db.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
     assert verify_full_trail(db).ok

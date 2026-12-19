@@ -27,6 +27,7 @@ from .api.routes_user_pages import router as user_pages_router
 from .api.routes_users import router as users_router
 from .api.routes_webhook import deliveries_router as webhook_deliveries_router
 from .api.routes_webhook import router as webhook_router
+from .audit import records
 from .audit.checkpoint import SigningKeyError, load_signing_key
 from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
@@ -91,6 +92,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         except SigningKeyError as exc:
             raise RuntimeError(f"Refusing to start: {exc}.") from exc
 
+    _commit_existing_records()
+
     # Checked here once so a bad reminder setting (a non-http webhook URL,
     # a contact's email with no SMTP server) stops startup instead of
     # failing quietly on every run.
@@ -122,6 +125,21 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+
+
+def _commit_existing_records() -> None:
+    """Records written before commitments existed are committed once, on the
+    first start after migration 0019 (brief item H4). A database that is not
+    reachable or not migrated yet is left for the next start."""
+    try:
+        with get_session_factory()() as db:
+            count = records.commit_existing(db)
+            db.commit()
+    except SQLAlchemyError as exc:
+        logger.warning("Could not commit existing records to the audit trail yet: %s", exc)
+        return
+    if count:
+        logger.info("Committed %s existing record(s) to the audit trail", count)
 
 
 async def _reminder_loop(interval_seconds: int) -> None:

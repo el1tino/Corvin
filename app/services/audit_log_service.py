@@ -36,6 +36,9 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "accounts": ("Accounts", ("user.",)),
     "settings": ("Settings", ("config.",)),
     "verifications": ("Verifications", ("audit.",)),
+    # The keyed hashes committing incidents, classification runs, drafts
+    # and checks to the chain (brief item H4).
+    "records": ("Record commitments", ("records.",)),
 }
 DEFAULT_KIND = "all"
 

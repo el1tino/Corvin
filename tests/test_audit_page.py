@@ -98,12 +98,14 @@ def test_filters_by_kind(app_client):
     accounts, n_accounts = types("accounts")
     settings, n_settings = types("settings")
     incidents, n_incidents = types("incidents")
+    records, n_records = types("records")
     everything, n_all = types("all")
     assert accounts == {"user.created"} and settings == {"config.updated"}
     assert incidents and all(
         t.split(".")[0] in {"incident", "classification", "draft", "reminder"} for t in incidents
     )
-    assert n_accounts + n_settings + n_incidents == n_all
+    assert records == {"records.committed"}
+    assert n_accounts + n_settings + n_incidents + n_records == n_all
     # An unknown kind means everything, not an error.
     assert types("bogus") == (everything, n_all)
 

@@ -4,6 +4,7 @@ from .classification import ClassificationRun
 from .customer_config import CustomerConfig
 from .draft import Draft, DraftStage, DraftStatus
 from .incident import Incident, IncidentSource, IncidentStatus
+from .incident_key import IncidentKey
 from .job_lease import JobLease
 from .reminder import DeadlineReminder, DeliveryStatus, NotificationDelivery
 from .user import Role, User
@@ -23,6 +24,7 @@ __all__ = [
     "DraftStage",
     "DraftStatus",
     "Incident",
+    "IncidentKey",
     "IncidentSource",
     "IncidentStatus",
     "JobLease",
@@ -31,3 +33,7 @@ __all__ = [
     "User",
     "WebhookDelivery",
 ]
+
+# Registers the session hook that commits incidents, classification runs,
+# drafts and checks to the audit chain on every commit (brief item H4).
+from ..audit import records as _records  # noqa: E402,F401

@@ -5,10 +5,17 @@ from app.models import Incident, IncidentSource
 
 
 def _make_incident(db_session) -> Incident:
+    """An incident, written but not yet committed: the commit that ends the
+    test's transaction appends its records.committed event (brief item H4)
+    after the test's own events."""
     incident = Incident(title="Test incident", source=IncidentSource.MANUAL, facts={})
     db_session.add(incident)
-    db_session.commit()
+    db_session.flush()
     return incident
+
+
+def _own(events):
+    return [e for e in events if e.event_type != "records.committed"]
 
 
 def test_append_event_chains_correctly(db_session):
@@ -27,7 +34,7 @@ def test_append_event_chains_correctly(db_session):
 
     result = verify_full_trail(db_session)
     assert result.ok
-    assert result.events_checked == 2
+    assert result.events_checked == 3  # and the incident's commitment
 
 
 def test_export_incident_trail_shape(db_session):
@@ -39,9 +46,10 @@ def test_export_incident_trail_shape(db_session):
 
     export = export_incident_trail(db_session, incident.id)
     assert export["chain_integrity"]["ok"] is True
-    assert len(export["timeline"]) == 1
-    assert len(export["events"]) == 1
+    assert [e["event_type"] for e in export["timeline"]] == ["incident.created"]  # for people
+    assert len(export["events"]) == 2
     assert export["events"][0]["hash"]
+    assert [r["type"] for r in export["records"]] == ["incident"] and incident.id in export["record_keys"]
 
 
 def test_tampering_with_a_stored_event_is_detected(db_session):
@@ -69,8 +77,8 @@ def test_events_scope_correctly_per_incident(db_session):
     append_event(db_session, event_type="incident.created", summary="B created", incident_id=incident_b.id)
     db_session.commit()
 
-    events_a = list_events_for_incident(db_session, incident_a.id)
-    events_b = list_events_for_incident(db_session, incident_b.id)
+    events_a = _own(list_events_for_incident(db_session, incident_a.id))
+    events_b = _own(list_events_for_incident(db_session, incident_b.id))
     assert len(events_a) == 1
     assert len(events_b) == 1
     assert events_a[0].summary == "A created"

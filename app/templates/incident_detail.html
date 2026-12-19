@@ -729,7 +729,8 @@
 <div class="card">
   <h3>Audit trail</h3>
   <p><a href="/api/incidents/{{ incident.id }}/audit/export">Download machine-verifiable JSON export</a>
-    <span class="muted">(every event below is hash-chained to the one before it)</span></p>
+    <span class="muted">(every event below is hash-chained to the one before it; the export also holds
+      keyed hashes of this incident's records, so a change made outside Corvin fails verification)</span></p>
   <ul class="timeline">
     {% for e in events %}
     <li><span class="ts">{{ e.created_at|localtime(tz, '%Y-%m-%d %H:%M:%S') }}</span>

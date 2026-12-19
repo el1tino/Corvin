@@ -719,3 +719,49 @@ def test_format_2_audit_events_survive_the_format_3_upgrade(app_env):
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM audit_events")).scalar_one() == 3
     command.downgrade(cfg, "base")
+
+
+def test_records_written_before_commitments_are_committed_once_at_the_first_start(app_env):
+    """Migration 0019 on existing data (brief item H4): it changes no record;
+    the first start commits every existing record in one event, later starts
+    add nothing, and from then on a raw edit fails verification."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import select, text
+
+    from app.audit.service import verify_full_trail
+    from app.database import get_engine, get_session_factory
+    from app.main import app
+    from app.models import AuditEvent
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    command.upgrade(cfg, "0018_audit_format_3")
+    with get_engine().begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO incidents (id, title, description, source, source_system, facts, status,"
+                " created_at) VALUES ('old-incident', 'Logged before H4', '', 'MANUAL', '',"
+                " '{\"downtime_minutes\": 90}', 'NEW', '2026-12-01 09:00:00+00:00')"
+            )
+        )
+    command.upgrade(cfg, "head")
+
+    def commitments():
+        with get_session_factory()() as db:
+            return list(db.scalars(select(AuditEvent).where(AuditEvent.event_type == "records.committed")))
+
+    assert commitments() == []
+    for _ in range(2):
+        with TestClient(app):
+            pass
+    [event] = commitments()
+    assert event.incident_id == "old-incident"
+    assert [r["type"] for r in event.payload["records"]] == ["incident"]
+    with get_session_factory()() as db:
+        assert verify_full_trail(db).ok
+    with get_engine().begin() as conn:
+        conn.execute(text("UPDATE incidents SET facts = '{}' WHERE id = 'old-incident'"))
+    with get_session_factory()() as db:
+        result = verify_full_trail(db)
+    assert not result.ok and "incident old-incident: facts" in result.detail
+    command.downgrade(cfg, "base")

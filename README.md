@@ -319,7 +319,7 @@ Everything else is a thin layer around them.
   SHA-256 of what was sent and received, never the content, and the same
   record goes into the draft's audit event
   ([`app/drafting/llm_client.py`](app/drafting/llm_client.py)).
-- **Tamper evidence in three layers.**
+- **Tamper evidence in four layers.**
   - *The chain.* Each event gets a random salt and a body hash over all its
     fields (who, what, when, sequence number, payload). Its chain hash covers
     the previous hash, the sequence number and that body hash. So an
@@ -336,6 +336,19 @@ Everything else is a thin layer around them.
     older formats (hash format 1, and format 2's sorted-key JSON) keep their
     hashes and still verify, and no event may use an older format than the
     one before it.
+  - *The records behind decisions.* Every insert or change of an incident
+    (facts, raw alert, detection and awareness times included), a
+    classification run (the facts it saw and its results), a draft or an
+    incident's second-person check is committed to the chain in the same
+    transaction: a `records.committed` event holds an HMAC-SHA-256 of each
+    field, keyed with the incident's own secret, never the values. A session
+    hook does it for every write through the app
+    ([`app/audit/records.py`](app/audit/records.py)), so a raw SQL edit,
+    insert or delete is the only kind that is not committed, and
+    verification recomputes the hashes from the database and names the
+    record and the field that differ. Exports carry the records and the
+    incident's key, so the standalone script checks them too. Records that
+    existed before this are committed once at the first start.
   - *Signed checkpoints.* With `AUDIT_SIGNING_KEY` set, a checkpoint signs the
     current end of the chain with Ed25519. Kept outside the database, it
     shows when the newest events were deleted or history was rewritten,
@@ -597,6 +610,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_clocks.py`, `test_weekend_rule.py` | 24h cap, late classification, final reports from the latest submission, calendar-month arithmetic, DST-spanning windows, backdated awareness, naive-timestamp rejection; weekend and bank holiday moves to noon, local time deciding the day, the Art. 5(5) exclusions by stage, the reason shown on the incident page and in the API |
 | `test_audit_trail.py`, `test_audit_service_db.py`, `test_audit_v2.py`, `test_postgres_immutability.py`, `test_timestamp_audit.py` | Chain verification; edit/delete/reorder detection; hash format 2 covering the actor name and sequence number; format 1 and 2 events still verifying; deleting the newest events detected; concurrent appends getting consecutive numbers; raw SQL `UPDATE`, `DELETE` and `TRUNCATE` raising on Postgres; changes to detection and awareness times recorded with old and new values |
 | `test_audit_format_v3.py` | RFC 8785 output byte for byte against the RFC's own vectors and number samples; payloads it cannot represent refused before a sequence number is taken; format 3 events recomputed independently; format 2 then 3 verifying and a step back to an older format or an unknown algorithm caught; exports and signed checkpoints (format 2, and format 1 still verifying) checked by the standalone script; the JavaScript check agreeing with Python on the vectors and on 20,000 random numbers |
+| `test_record_commitments.py` | Raw SQL edits to an incident's facts, raw alert, times or title, to a classification run's snapshot and results, and to a second-person check failing verification and naming the record and the field; records inserted or deleted outside Corvin named; unreadable values failing rather than crashing; ordinary work still verifying; the standalone script doing the same from both exports |
 | `test_audit_export.py` | One incident's export verified by the standalone script without other incidents' content; edits, broken links, deleted events and rewritten history caught; signed checkpoints from the API, the Audit page and the command, forged signatures and wrong keys refused |
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |

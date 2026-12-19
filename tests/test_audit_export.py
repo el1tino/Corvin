@@ -83,7 +83,7 @@ def test_incident_export_verifies_on_its_own_without_other_incidents(app_client,
     incident_id, other_title = two_incidents(app_client)
     export = incident_export(app_client, incident_id)
 
-    assert export["format"] == "corvin-audit-export/3" and export["scope"] == "incident"
+    assert export["format"] == "corvin-audit-export/4" and export["scope"] == "incident"
     assert len(export["chain"]) > len(export["events"]) >= 2
     assert {e["incident_id"] for e in export["events"]} == {incident_id}
     assert other_title not in json.dumps(export)
@@ -259,6 +259,10 @@ def _delete_from(seq: int) -> None:
 
 def test_a_stored_checkpoint_catches_deleting_the_newest_events(app_client, signing, tmp_path):
     two_incidents(app_client)
+    # The newest events are two verifications: deleting events that commit
+    # records is caught without a checkpoint (brief item H4), these are not.
+    for _ in range(2):
+        app_client.post("/api/audit/verify", headers=bearer(app_client, "compliance"))
     checkpoint = take_checkpoint(app_client)
     stored = write_lines(tmp_path, checkpoint)
 
@@ -400,7 +404,7 @@ def test_exports_of_an_upgraded_trail_verify_with_the_script(app_client, tmp_pat
     try:
         old = Incident(title="Logged before the upgrade", source=IncidentSource.MANUAL, facts={})
         session.add(old)
-        session.commit()
+        session.flush()  # committed with the old events: the incident's commitment follows them
         prev = GENESIS_HASH
         for seq, incident_id in ((1, old.id), (2, None), (3, old.id)):
             created_at = datetime(2026, 3, 10, 8, seq, tzinfo=UTC)
@@ -434,7 +438,7 @@ def test_exports_of_an_upgraded_trail_verify_with_the_script(app_client, tmp_pat
     assert result.returncode == 0 and "linkage only" not in result.stdout, result.stdout
 
     export = incident_export(app_client, old_id)
-    assert [e["seq"] for e in export["events"]] == [1, 3]
+    assert [e["seq"] for e in export["events"]] == [1, 3, 4]  # 4: the incident's commitment
     result = run_verifier(tmp_path, export)
     assert result.returncode == 0, result.stdout
     assert "1 older (format 1) event(s) of other incidents checked by linkage only" in result.stdout

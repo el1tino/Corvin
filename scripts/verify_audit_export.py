@@ -24,6 +24,16 @@ What it checks:
    hash there. A chain that ends before a checkpoint means the newest events
    were deleted; a different hash means history was rewritten.
 
+4. The records behind the decisions (exports from format 4 on): the export
+   carries each incident, classification run, draft and second-person check
+   as the database held it, and each incident's hash key. Every field is
+   hashed again,
+       HMAC-SHA-256(key, JCS({"format": "corvin-record/1", "type": ...,
+                              "id": ..., "field": ..., "value": ...}))
+   and compared with the record's newest `records.committed` event. A
+   difference, a record the trail never saw, or a committed record that is
+   missing names the record and the field.
+
 What it cannot check: that a single-incident export includes every event of
 that incident. The chain shows how many events exist, not which incident
 each belongs to.
@@ -40,6 +50,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import hmac
 import json
 import math
 import sys
@@ -47,7 +58,14 @@ from datetime import UTC, datetime
 
 GENESIS_HASH = "0" * 64
 LINK_PREFIX = "corvin-audit-v2"
-EXPORT_FORMATS = ("corvin-audit-export/2", "corvin-audit-export/3")
+EXPORT_FORMATS = ("corvin-audit-export/2", "corvin-audit-export/3", "corvin-audit-export/4")
+RECORD_FORMAT = "corvin-record/1"
+RECORD_LABELS = {
+    "incident": "incident",
+    "classification_run": "classification run",
+    "draft": "draft",
+    "approval": "second-person check",
+}
 HASH_ALGS = ("sha-256",)
 CHECKPOINT_SIGNED_FIELDS = {
     "corvin-audit-checkpoint/1": ("format", "seq", "hash", "events", "issued_at", "key_id"),
@@ -277,6 +295,50 @@ def check_events(events: list[dict], links: list[dict], incident_id: str | None)
             )
 
 
+def record_mac(key: bytes, record_type: str, record_id: str, field: str, value) -> str:
+    message = jcs(
+        {"format": RECORD_FORMAT, "type": record_type, "id": record_id, "field": field, "value": value}
+    )
+    return hmac.new(key, message.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def check_records(export: dict, events: list[dict]) -> int:
+    """Recompute every record's field hashes and compare them with its newest
+    commitment in the trail; return how many records were checked."""
+    latest = {}
+    for event in events:
+        if event["event_type"] == "records.committed":
+            for entry in (event.get("payload") or {}).get("records", []):
+                latest[(entry["type"], entry["id"])] = (event["seq"], entry, event["incident_id"])
+    rows = {(r["type"], r["id"]): r["fields"] for r in export["records"]}
+    keys = {incident: bytes.fromhex(key) for incident, key in export["record_keys"].items()}
+    for (name, record_id), values in rows.items():
+        what = f"{RECORD_LABELS.get(name, name)} {record_id}"
+        if (name, record_id) not in latest:
+            raise Failure(f"{what} is not in the audit trail: it was written outside Corvin")
+        seq, entry, incident = latest[(name, record_id)]
+        if entry.get("deleted"):
+            raise Failure(f"{what} exists, but event #{seq} recorded it as deleted", seq)
+        if incident not in keys:
+            raise Failure(f"{what}: the export has no hash key for incident {incident}", seq)
+        differ = [
+            field
+            for field, mac in entry["fields"].items()
+            if field not in values
+            or not hmac.compare_digest(record_mac(keys[incident], name, record_id, field, values[field]), mac)
+        ]
+        if differ:
+            raise Failure(f"{what}: {', '.join(differ)} differ from what event #{seq} committed", seq)
+    for (name, record_id), (seq, entry, _) in latest.items():
+        if (name, record_id) not in rows and not entry.get("deleted"):
+            raise Failure(
+                f"{RECORD_LABELS.get(name, name)} {record_id}, committed by event #{seq}, is missing: "
+                "it was deleted outside Corvin",
+                seq,
+            )
+    return len(rows)
+
+
 def load_public_key(text: str):
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -340,6 +402,7 @@ def verify(export: dict, checkpoints: list[dict], public_key_text: str | None) -
     links = chain_of(export)
     linkage_only = check_chain(links, {e["seq"]: e for e in events})
     check_events(events, links, incident_id)
+    records = check_records(export, events) if export["format"] == "corvin-audit-export/4" else None
 
     if export.get("checkpoint"):
         checkpoints = [export["checkpoint"], *checkpoints]
@@ -368,6 +431,8 @@ def verify(export: dict, checkpoints: list[dict], public_key_text: str | None) -
         f"PASS: chain of {len(links)} events verified; {len(events)} event(s) of {scope} checked in full; "
         f"{len(checkpoints)} checkpoint(s) verified."
     )
+    if records is not None:
+        summary += f" {records} record(s) match what the trail committed."
     if linkage_only:
         summary += f" {linkage_only} older (format 1) event(s) of other incidents checked by linkage only."
     return "\n".join([summary, *(f"Note: {note}." for note in notes)])

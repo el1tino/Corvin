@@ -453,7 +453,6 @@ def test_h3_failed_channel_is_retried(db_session, monkeypatch):
 # --- H4 (D): the chain covers the records behind decisions -------------------
 
 
-@pytest.mark.xfail(strict=True, reason="H4 (D): a direct database edit to decision inputs still verifies")
 @pytest.mark.parametrize("target", ["facts", "awareness_at", "raw_payload", "classification_snapshot"])
 def test_h4_raw_edit_to_decision_inputs_fails_verification(db_session, monkeypatch, target):
     user, incident = _world(db_session, MAJOR)

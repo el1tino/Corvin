@@ -27,10 +27,12 @@ from .hashing import (
 )
 from .jcs import canonicalize
 from .models import AuditEventRecord
+from .records import COMMIT_EVENT, check_records, export_records
 from .verify import VerificationResult, verify_chain
 
 # The JSON layout of both exports; scripts/verify_audit_export.py reads it.
-EXPORT_FORMAT = "corvin-audit-export/3"
+# /4 adds the committed records and their keys (brief item H4).
+EXPORT_FORMAT = "corvin-audit-export/4"
 VERIFY_HINT = (
     "python scripts/verify_audit_export.py <this file> "
     "[--checkpoints <checkpoints.jsonl> --public-key <base64 key>]"
@@ -153,6 +155,18 @@ def list_all_events(db: Session) -> list[AuditEvent]:
 
 
 def _verify(db: Session, events: list[AuditEvent]) -> VerificationResult:
+    result = _verify_chain(db, events)
+    if not result.ok:
+        return result
+    # The chain is intact: now the records behind the decisions (brief item H4).
+    problems = check_records(db, events)
+    if problems:
+        more = f" ({len(problems) - 1} more record problem(s) not shown)" if len(problems) > 1 else ""
+        return VerificationResult(ok=False, events_checked=len(events), detail=problems[0] + more)
+    return result
+
+
+def _verify_chain(db: Session, events: list[AuditEvent]) -> VerificationResult:
     result = verify_chain([_to_record(e) for e in events])
     if not result.ok:
         return result
@@ -268,6 +282,7 @@ def export_incident_trail(
             "summary": e.summary,
         }
         for e in incident_events
+        if e.event_type != COMMIT_EVENT  # keyed hashes, for the verifier: in `events` only
     ]
     return {
         "format": EXPORT_FORMAT,
@@ -281,6 +296,7 @@ def export_incident_trail(
         "format_1_links_without_content": sum(
             1 for e in all_events if e.hash_version == 1 and e.incident_id != incident_id
         ),
+        **export_records(db, incident_id),
         "checkpoint": checkpoint,
         "public_key": public_key,
         "how_to_verify": VERIFY_HINT,
@@ -299,6 +315,7 @@ def export_full_trail(
         "exported_at": datetime.now(UTC).isoformat(),
         "chain_integrity": _integrity(_verify(db, events)),
         "events": [serialize_event(e) for e in events],
+        **export_records(db),
         "checkpoint": checkpoint,
         "public_key": public_key,
         "how_to_verify": VERIFY_HINT,

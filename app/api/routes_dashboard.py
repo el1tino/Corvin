@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from ..audit import records
 from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
 from ..auth.throttle import SignInThrottled, sign_in
@@ -471,8 +472,14 @@ def incident_detail(
         if confirmed_run
         else set()
     )
+    # What people did. The records.committed events (keyed hashes of the
+    # incident's records, brief item H4) are in the export and on the Audit page.
     events = (
-        db.execute(select(AuditEvent).where(AuditEvent.incident_id == incident.id).order_by(AuditEvent.seq))
+        db.execute(
+            select(AuditEvent)
+            .where(AuditEvent.incident_id == incident.id, AuditEvent.event_type != records.COMMIT_EVENT)
+            .order_by(AuditEvent.seq)
+        )
         .scalars()
         .all()
     )
