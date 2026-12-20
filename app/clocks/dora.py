@@ -73,7 +73,14 @@ def compute_dora_clock(
             else "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))"
         )
 
-    initial = _deadline("Initial notification", initial_due, initial_basis, "initial", weekend_rule)
+    initial = _deadline(
+        "Initial notification",
+        initial_due,
+        initial_basis,
+        "initial",
+        weekend_rule,
+        starts_at=classification_at,
+    )
     deadlines = [initial]
 
     if initial_notification_sent_at is not None:
@@ -91,6 +98,7 @@ def compute_dora_clock(
         "intermediate",
         weekend_rule,
         provisional=intermediate_provisional,
+        starts_at=intermediate_basis_at,
     )
     deadlines.append(intermediate)
 
@@ -110,6 +118,7 @@ def compute_dora_clock(
             "final",
             weekend_rule,
             provisional=final_provisional,
+            starts_at=final_basis_at,
         )
     )
 

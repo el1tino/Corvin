@@ -75,19 +75,20 @@ def holiday_name(member_state: str, day: date) -> str | None:
     return _holidays_for(member_state, day.year).get(day)
 
 
-def _excluded_because(config: CustomerConfig) -> str | None:
-    entity_type = config.entity_type or ""
+def _excluded_because(entity_type: str, nis2_identified_entity: bool) -> str | None:
     if entity_type in _EXCLUDED_TYPES:
         return _EXCLUDED_TYPES[entity_type]
-    if config.nis2_identified_entity:
+    if nis2_identified_entity:
         return NIS2_IDENTIFIED
     if not entity_type:
         return "an entity with no entity type set in Settings, which may be one that Article 5(5) excludes"
     return None
 
 
-def weekend_rule_for(config: CustomerConfig | None) -> WeekendRule:
-    member_state = (config.member_state or "").upper() if config is not None else ""
+def weekend_rule(member_state: str, entity_type: str, nis2_identified_entity: bool) -> WeekendRule:
+    """The rule for one regulatory profile: an incident's frozen profile, or
+    today's settings (see app/services/profile_service.py)."""
+    member_state = (member_state or "").upper()
     if not member_state:
         return WeekendRule(
             "", "UTC", lambda _day: None, unavailable_reason="no member state is set in Settings"
@@ -103,5 +104,11 @@ def weekend_rule_for(config: CustomerConfig | None) -> WeekendRule:
         member_state=member_state,
         timezone=MEMBER_STATE_TIMEZONES[member_state],
         holiday_name=lambda day: holiday_name(member_state, day),
-        excluded_because=_excluded_because(config),
+        excluded_because=_excluded_because(entity_type or "", bool(nis2_identified_entity)),
     )
+
+
+def weekend_rule_for(config: CustomerConfig | None) -> WeekendRule:
+    if config is None:
+        return weekend_rule("", "", False)
+    return weekend_rule(config.member_state or "", config.entity_type or "", config.nis2_identified_entity)

@@ -25,12 +25,24 @@ class Deadline:
     # or did not. Shown next to the deadline.
     original_due_at: datetime | None = None
     adjustment: str | None = None
+    # When the time limit started running: the reminder halfway through it
+    # (REMINDER_STAGES "half") falls midway between this and due_at.
+    starts_at: datetime | None = None
 
 
 @dataclass
 class FrameworkClock:
     framework: str
     deadlines: list[Deadline] = field(default_factory=list)
+    # Where the clock comes from (brief item C1), filled in by the service
+    # that has the records: the recorded event it runs from and when, the
+    # classification ruleset version, the regulatory profile version, and
+    # the legal rule that sets the time limits.
+    anchor_event: str | None = None
+    anchor_at: datetime | None = None
+    rule_version: str | None = None
+    profile_version: int | None = None
+    method: str | None = None
 
 
 @dataclass
@@ -43,7 +55,12 @@ class DoraClock(FrameworkClock):
 
 @dataclass
 class Nis2Clock(FrameworkClock):
-    pass
+    # Whose law sets the clock (brief item C7): "FI", or "directive".
+    jurisdiction: str = "directive"
+    authority: str | None = None
+    # Shown on screen when the clock had to fall back: the country is not
+    # set, its national law is not encoded, or a time it needs is missing.
+    notice: str | None = None
 
 
 @dataclass

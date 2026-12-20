@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 
 import pytest
-from conftest import PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
+from conftest import PASSWORD, USERS, bearer, classify_and_confirm, filled, post_webhook, record_sent
 from sqlalchemy import select
 from test_llm_fallbacks import CONTEXT
 from test_services_db import _setup
@@ -131,10 +131,17 @@ def test_diff_shows_what_the_model_changed(polished):
     assert all(op in {" ", "-", "+"} for op, _ in diff)
 
 
+def test_polished_text_waits_for_acceptance_before_approval(polished):
+    db, user, _, _, draft = polished
+    draft_service.edit_draft(db, draft, content=filled(draft.content), actor=user)
+    with pytest.raises(draft_service.DraftNotAllowedError, match="AI-polished"):
+        draft_service.approve_draft(db, draft, actor=user)
+
+
 def test_a_correction_keeps_the_review_state(polished):
     db, user, incident, run, draft = polished
     draft_service.accept_polish(db, draft, actor=user)
-    draft_service.mark_draft_submitted(db, draft, actor=user)
+    record_sent(db, draft, user)
     correction = draft_service.start_correction(db, draft, actor=user)
     assert correction.polish_review == "accepted"
     assert correction.deterministic_content == draft.deterministic_content

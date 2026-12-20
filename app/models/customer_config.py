@@ -53,3 +53,16 @@ class CustomerConfig(Base):
     # and holiday relief for initial and intermediate DORA reports
     # (Delegated Regulation 2025/301 Article 5(5)).
     nis2_identified_entity: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    # Whether the authority may leave a report without a reference or receipt
+    # (brief item H1). Off: a submission recorded without one is unverified.
+    # On: it is verified when recorded within a few minutes of the time given.
+    dora_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    nis2_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    gdpr_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    # How long each kind of record is kept, in days (brief item H5, owner
+    # answer 15): {"incidents": 3650, "webhook_payloads": 90}. A missing or
+    # null entry is not set. Records past their period are listed on the
+    # Audit page for a person to erase; nothing is erased automatically.
+    retention_days: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")

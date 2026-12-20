@@ -12,11 +12,25 @@
   <div class="flash flash-error" role="alert">Nothing was saved. Fix the {{ errors|length }} highlighted field(s) below.</div>
 {% endif %}
 
+{% if checks %}
+<section class="card checks" aria-labelledby="checks-heading">
+  <h2 id="checks-heading">Second-person checks</h2>
+  <p class="muted">A change that stops a regime applying waits for another admin's check before it applies.</p>
+  {% for item in checks %}
+  {% set action_base = "/settings/approvals" %}
+  {% include "_check.html" %}
+  {% endfor %}
+</section>
+{% endif %}
+
 <form method="post" action="/settings" class="settings-form" novalidate>
   <fieldset class="card">
     <legend>Which regimes apply</legend>
     <p class="muted">Classification evaluates only the regimes that apply to this entity. The others show as
       not applicable, with the reason, and get no deadlines or drafts.</p>
+    <p class="muted">Changes here apply to incidents whose classification is not yet confirmed. A confirmed incident
+      keeps the profile frozen at its first confirmation, so its deadlines don't move; a compliance user can correct
+      it, with a reason, from the incident page.</p>
     {% if applicability.warning %}
       <p class="flash flash-warn" role="note">{{ applicability.warning }}</p>
     {% endif %}
@@ -78,6 +92,18 @@
         {{ a.reason }}</dd>
       {% endfor %}
     </dl>
+    {% if applicability_configured %}
+    <div class="field{{ ' field-error' if 'reason' in errors }}">
+      <label for="reason">Reason for a change that stops a regime applying</label>
+      <textarea id="reason" name="reason" maxlength="5000" rows="2" aria-describedby="reason-help">{{ values.get('reason', '') }}</textarea>
+      {% if 'reason' in errors %}
+        <p class="field-msg error" id="reason-help">{{ errors.reason }}</p>
+      {% else %}
+        <p class="field-msg" id="reason-help">Needed only when a regime would stop applying. That change waits for
+          another admin's check before it applies; the other settings save at once.</p>
+      {% endif %}
+    </div>
+    {% endif %}
   </fieldset>
 
   {% for title, fields in sections %}
@@ -101,6 +127,34 @@
     </div>
   </fieldset>
   {% endfor %}
+  <fieldset class="card">
+    <legend>References from the authorities</legend>
+    <p class="muted">A report recorded as sent without the authority's reference or receipt is marked unverified.
+      Tick an authority that does not give one for every report: there, a report recorded within 15 minutes of
+      the time given counts as verified without one.</p>
+    {% for name, label in reference_flags.items() %}
+    <div class="field field-check">
+      <input type="checkbox" id="{{ name }}" name="{{ name }}" value="true"{{ ' checked' if values[name] }}>
+      <label for="{{ name }}">The {{ label }} authority does not always give a reference or receipt</label>
+    </div>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="card" id="retention">
+    <legend>Retention periods</legend>
+    <p class="muted">How long each kind of record is kept. Records past their period are listed on the
+      <a href="/audit">Audit page</a> for a person to erase, with a second person's agreement; nothing is erased
+      automatically. Leave a period empty to list nothing of that kind.</p>
+    {% for name, label in retention_types.items() %}
+    <div class="field{{ ' field-error' if 'retention_days' in errors }}">
+      <label for="retention_{{ name }}">{{ label }}: days</label>
+      <input type="number" id="retention_{{ name }}" name="retention_{{ name }}" min="1" max="{{ max_retention_days }}"
+             inputmode="numeric" value="{{ values.retention_days.get(name) or '' }}">
+    </div>
+    {% endfor %}
+    {% if 'retention_days' in errors %}
+    <p class="field-msg error">{{ errors.retention_days }}</p>
+    {% endif %}
+  </fieldset>
   <fieldset class="card">
     <legend>Data residency</legend>
     <p class="muted">Draft polishing counts as EU only when the endpoint it really calls guarantees EU processing
@@ -140,12 +194,24 @@
   {% if r.channels %}
     <dl class="kv">
       <dt>Sent by</dt><dd>{{ r.channels|join(' and ') }}</dd>
-      <dt>When</dt><dd>{{ r.lead_minutes }} minutes before a statutory deadline, and again if it passes</dd>
-      <dt>Before sign-off</dt><dd>While a classification is not confirmed: {{ r.signoff_lead_minutes }} minutes before
-        it is 24 hours since awareness, and again when that passes. Worded "classification not confirmed", not as a
-        legal deadline. An open incident with no awareness time is reminded about once.</dd>
+      <dt>When</dt><dd>For each statutory deadline: {{ r.stages }}. Only the latest of these reached is sent.</dd>
+      <dt>Retries</dt><dd>Each channel on its own, up to {{ r.max_attempts }} tries per channel, waiting 1, 2, 4...
+        minutes in between. A channel that still fails counts as failed for good: the other channels and the
+        contacts below are told and the dashboard shows it.</dd>
+      {% for contact in ('deputy', 'management') %}
+      <dt>{{ contact|capitalize }}</dt><dd>{% if contact in r.escalation %}{{ r.escalation[contact][1]|join(' and ') }}, after {{ r.escalation[contact][0] }} minute{{ '' if r.escalation[contact][0] == 1 else 's' }}{% else %}none set: escalation skips this step{% endif %}</dd>
+      {% endfor %}
+      <dt>Acknowledgement</dt><dd>Anyone signed in acknowledges a reminder on the incident page. Without that it
+        goes to the deputy contact, then management (REMINDER_DEPUTY_*, REMINDER_MANAGEMENT_*).</dd>
+      <dt>Before sign-off</dt><dd>While a classification is not confirmed: 12 hours before the earliest provisional
+        deadline (DORA's initial notification or NIS2's early warning, normally 24 hours after awareness),
+        {{ r.signoff_lead_minutes }} minutes before it, and again when it passes. Worded "classification not
+        confirmed" and "provisional", not as a legal deadline. An open incident with no awareness time is reminded
+        about once.</dd>
       <dt>Incident title</dt><dd>{{ 'included' if r.include_title else 'left out (only the framework, deadline and a link)' }}</dd>
-      <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}</dd>
+      <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}; a worker can run as well (<code>python -m scripts.send_reminders --loop</code>)</dd>
+      <dt>Last run</dt><dd>{{ r.last_completed_at|localtime(tz) if r.last_completed_at else 'not yet' }}</dd>
+      <dt>Heartbeat</dt><dd>{{ 'called after every run' if r.heartbeat else 'not set: set REMINDER_HEARTBEAT_URL so an outside monitor notices when runs stop' }}</dd>
     </dl>
   {% else %}
     <p class="muted">Off. Set <code>REMINDER_WEBHOOK_URL</code> for Slack, or <code>SMTP_HOST</code> and

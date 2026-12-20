@@ -12,6 +12,7 @@ from .base import Timestamped, UUIDPk
 from .types import UTCDateTime
 
 if TYPE_CHECKING:
+    from .approval import Approval
     from .classification import ClassificationRun
     from .draft import Draft
     from .user import User
@@ -61,17 +62,68 @@ class Incident(Base, UUIDPk, Timestamped):
     # NIS2 and GDPR disagree on which one starts their clocks.
     detected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     awareness_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # A sending system only claims times (brief item H2). Corvin keeps its
+    # claims, the moment the alert arrived, and who confirmed the awareness
+    # time: it starts at receipt and only a named person confirms or moves
+    # it. The detection time is the sender's claim, never after receipt.
+    received_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    claimed_detected_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    claimed_awareness_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    awareness_confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    awareness_confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # The first time any classification was confirmed. DORA's clock does not
+    # run from this: it runs from the first confirmation that found DORA
+    # major (clock_service.dora_classified_as_major_at).
     classification_confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+    # The regulatory profile frozen at the first confirmation (brief item
+    # C2): entity type, member state, regimes, NIS2 identification and
+    # override, plus "version", "source", "set_at", "set_by" and "reason".
+    # Settings edits apply to incidents not yet confirmed; changing a frozen
+    # profile is a correction by compliance with a reason, which bumps the
+    # version. NULL until the first confirmation.
+    regulatory_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    # A review of the confirmed decision, open after a material change to
+    # the facts (brief item C3; app/services/review_service.py). The
+    # confirmed decision keeps governing the deadlines until a named person
+    # confirms a run again. review_reasons is a list of plain sentences.
+    review_opened_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    review_due_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    review_reasons: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # Facts a repeat alert sent that would change the decision, waiting for
+    # a person to accept or reject them: {"facts": {...}, "source": ...,
+    # "received_at": ...}. Only the facts that differ are kept.
+    fact_proposal: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     created_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
+    # Set when the incident is closed. An incident with open statutory
+    # deadlines can only be closed by compliance with an exception: one of
+    # the fixed reasons in incident_service.CLOSURE_EXCEPTIONS plus a written
+    # justification. Those incidents form the "closed with exceptions"
+    # register and keep their deadline reminders.
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    closed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    closure_exception: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    closure_justification: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when the incident was erased (brief item H5, app/services/erasure_service.py):
+    # its personal text cleared and its audit keys destroyed. Nothing changes it after.
+    erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     confirmed_by: Mapped[User | None] = relationship(foreign_keys=[confirmed_by_id])
+    closed_by: Mapped[User | None] = relationship(foreign_keys=[closed_by_id])
+    awareness_confirmed_by: Mapped[User | None] = relationship(foreign_keys=[awareness_confirmed_by_id])
 
     classification_runs: Mapped[list[ClassificationRun]] = relationship(
         back_populates="incident", order_by="ClassificationRun.created_at", cascade="all, delete-orphan"
     )
     drafts: Mapped[list[Draft]] = relationship(
         back_populates="incident", order_by="Draft.created_at", cascade="all, delete-orphan"
+    )
+    # Second-person checks on its decisions (brief item C6), oldest first.
+    approvals: Mapped[list[Approval]] = relationship(
+        back_populates="incident", order_by="Approval.requested_at", cascade="all, delete-orphan"
     )

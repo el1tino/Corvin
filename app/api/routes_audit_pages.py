@@ -7,22 +7,27 @@ from __future__ import annotations
 import json
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from ..auth.deps import get_dashboard_user
+from ..audit.checkpoint import key_id
+from ..auth.deps import page_permission
 from ..config import get_settings
 from ..database import get_db
-from ..models import CustomerConfig, Role, User
-from ..services import audit_log_service
+from ..models import CustomerConfig, User
+from ..services import (
+    approval_service,
+    audit_log_service,
+    erasure_service,
+    retention_service,
+    webhook_service,
+)
+from ..services.permissions import Action
 from .deps import get_customer_config
-from .routes_dashboard import _redirect, _render, templates
+from .routes_dashboard import _check_items, _decide_check, _redirect, _render, templates
 
 router = APIRouter(tags=["dashboard"])
-
-AUDIT_ROLES = (Role.COMPLIANCE, Role.ADMIN)
-NOT_ALLOWED = "Only compliance and admin users can open the audit trail"
 
 
 def audit_url(kind: str = audit_log_service.DEFAULT_KIND, q: str = "", page: int = 1) -> str:
@@ -37,6 +42,11 @@ def audit_url(kind: str = audit_log_service.DEFAULT_KIND, q: str = "", page: int
 
 
 templates.env.globals["audit_url"] = audit_url
+templates.env.filters["key_id"] = key_id
+
+
+# Webhook calls shown under the trail; the API lists more (brief item H2).
+RECENT_DELIVERIES = 25
 
 
 @router.get("/audit")
@@ -46,11 +56,9 @@ def audit_page(
     q: str = "",
     page: int = 1,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.VIEW_AUDIT_TRAIL)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role not in AUDIT_ROLES:
-        return _redirect("/dashboard", err=NOT_ALLOWED)
     kind = audit_log_service.normalize_kind(kind)
     q = q.strip()[: audit_log_service.MAX_QUERY_LENGTH]
     return _render(
@@ -64,13 +72,61 @@ def audit_page(
         page=audit_log_service.load_page(db, kind, q, page),
         last_check=audit_log_service.last_verification(db),
         signing=audit_log_service.checkpoint_status(db, get_settings()),
+        deliveries=webhook_service.deliveries(db, limit=RECENT_DELIVERIES),
+        # Listed for a person to erase; nothing goes by itself (brief item H5).
+        retention=retention_service.due(db, config),
+        payload_basis=erasure_service.BASES["retention_ended"],
+        payload_checks=_check_items(user, retention_service.payload_checks(db)),
     )
 
 
+_PAYLOAD_KINDS = frozenset({approval_service.KIND_PAYLOAD_ERASURE})
+
+
+@router.post("/audit/retention/webhook-payloads")
+def audit_payload_erasure_request(
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.ERASE_PERSONAL_DATA)),
+    config: CustomerConfig = Depends(get_customer_config),
+):
+    try:
+        check = erasure_service.request_payload_erasure(db, config, actor=user, note=note)
+    except (erasure_service.ErasureError, erasure_service.ErasureInputError) as exc:
+        return _redirect("/audit", err=str(exc))
+    return _redirect(
+        "/audit",
+        msg=(
+            f"Erasure of {check.payload['count']} payload(s) asked for. "
+            "Nothing is erased until a second person agrees"
+        ),
+    )
+
+
+@router.post("/audit/approvals/{approval_id}/approve")
+def audit_check_approve(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "approve", user, note, back="/audit", kinds=_PAYLOAD_KINDS)
+
+
+@router.post("/audit/approvals/{approval_id}/reject")
+def audit_check_reject(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "reject", user, note, back="/audit", kinds=_PAYLOAD_KINDS)
+
+
 @router.post("/audit/verify")
-def audit_verify(db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)):
-    if user.role not in AUDIT_ROLES:
-        return _redirect("/dashboard", err=NOT_ALLOWED)
+def audit_verify(
+    db: Session = Depends(get_db), user: User = Depends(page_permission(Action.VERIFY_AUDIT_TRAIL))
+):
     result = audit_log_service.verify_and_record(db, user)
     if result.ok:
         return _redirect("/audit", msg=f"Audit trail intact: all {result.events_checked} events verified")
@@ -81,11 +137,11 @@ def audit_verify(db: Session = Depends(get_db), user: User = Depends(get_dashboa
 
 
 @router.post("/audit/checkpoint")
-def audit_checkpoint_download(db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)):
+def audit_checkpoint_download(
+    db: Session = Depends(get_db), user: User = Depends(page_permission(Action.ISSUE_CHECKPOINT))
+):
     """Sign a checkpoint and hand it over as a one-line file, ready to append
     to wherever checkpoints are kept outside Corvin."""
-    if user.role not in AUDIT_ROLES:
-        return _redirect("/dashboard", err=NOT_ALLOWED)
     try:
         checkpoint = audit_log_service.issue_checkpoint(
             db, get_settings(), actor_label=user.display_label(), actor_id=user.id

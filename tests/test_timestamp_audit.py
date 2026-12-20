@@ -4,7 +4,7 @@ trail with the old and new value."""
 
 from datetime import UTC, datetime
 
-from conftest import bearer
+from conftest import bearer, readable
 from sqlalchemy import select
 from test_services_db import _setup
 
@@ -74,7 +74,7 @@ def test_timestamp_change_through_the_api_is_audited(app_client):
     )
     assert resp.status_code == 200
     audit = app_client.get(f"/api/incidents/{incident['id']}/audit", headers=analyst).json()
-    [change] = [e for e in audit["events"] if e["event_type"] == "incident.timestamps_changed"]
+    [change] = [e for e in readable(audit["events"]) if e["event_type"] == "incident.timestamps_changed"]
     assert change["payload"]["awareness_at"] == {
         "from": "2026-04-01T02:30:00+00:00",
         "to": "2026-04-01T06:00:00+00:00",

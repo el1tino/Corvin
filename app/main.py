@@ -5,6 +5,8 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -13,6 +15,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from .api.routes_approvals import router as approvals_router
 from .api.routes_audit import router as audit_router
 from .api.routes_audit import trail_router as audit_trail_router
 from .api.routes_audit_pages import router as audit_pages_router
@@ -22,25 +25,35 @@ from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
 from .api.routes_user_pages import router as user_pages_router
 from .api.routes_users import router as users_router
+from .api.routes_webhook import deliveries_router as webhook_deliveries_router
 from .api.routes_webhook import router as webhook_router
+from .audit import records
 from .audit.checkpoint import SigningKeyError, load_signing_key
+from .audit.content import IncidentErased
 from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
 from .config import get_settings
 from .database import get_db, get_session_factory
-from .notifications import build_notifiers
+from .notifications import TEAM
 from .security_headers import apply_security_headers
-from .services import reminder_service
+from .services import lease_service, reminder_service
 from .services.audit_log_service import CheckpointRefused
 from .services.checkpoint_job import (
     CheckpointConfigError,
     CheckpointDeliveryFailed,
     CheckpointJob,
     build_checkpoint_sinks,
+    wait_for_wake,
 )
+from .services.permissions import PermissionDenied
+
+# Paths answered in JSON: a refusal there is a 403, never a redirect.
+JSON_PREFIXES = ("/api/", "/auth/", "/webhook/")
 
 logger = logging.getLogger("corvin")
+
+CHECKPOINT_LEASE = timedelta(minutes=10)
 
 
 def _configure_logging() -> None:
@@ -70,7 +83,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if weak and settings.is_production:
         raise RuntimeError(
             f"Refusing to start in production with weak secrets: {'; '.join(weak)}. "
-            "Generate real ones, e.g. `python -c 'import secrets; print(secrets.token_urlsafe(48))'`."
+            "Generate real ones; .env.example shows how for each."
         )
     if weak:
         logger.warning("Weak secrets in use (%s). Fine for a demo, not for real use.", "; ".join(weak))
@@ -81,9 +94,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         except SigningKeyError as exc:
             raise RuntimeError(f"Refusing to start: {exc}.") from exc
 
-    # Built here once so a bad reminder setting (e.g. a non-http webhook URL)
-    # stops startup instead of failing quietly on every run.
-    channels = [n.name for n in build_notifiers(settings)]
+    _commit_existing_records()
+
+    # Checked here once so a bad reminder setting (a non-http webhook URL,
+    # a contact's email with no SMTP server) stops startup instead of
+    # failing quietly on every run.
+    channels = [n.name for n in reminder_service.check_settings(settings)[TEAM]]
     reminders = None
     interval = settings.reminder_interval_seconds
     if channels and interval > 0:
@@ -113,6 +129,21 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                     await task
 
 
+def _commit_existing_records() -> None:
+    """Records written before commitments existed are committed once, on the
+    first start after migration 0019 (brief item H4). A database that is not
+    reachable or not migrated yet is left for the next start."""
+    try:
+        with get_session_factory()() as db:
+            count = records.commit_existing(db)
+            db.commit()
+    except SQLAlchemyError as exc:
+        logger.warning("Could not commit existing records to the audit trail yet: %s", exc)
+        return
+    if count:
+        logger.info("Committed %s existing record(s) to the audit trail", count)
+
+
 async def _reminder_loop(interval_seconds: int) -> None:
     """Runs reminder passes in a worker thread (they do blocking I/O) so the
     web server stays responsive. One failed pass is logged, not fatal."""
@@ -125,9 +156,19 @@ async def _reminder_loop(interval_seconds: int) -> None:
 
 
 def _checkpoint_pass(job: CheckpointJob) -> None:
+    """One scheduled checkpoint, in one process at a time (brief item H3):
+    several web processes or instances never race to sign the same trail."""
     db = get_session_factory()()
     try:
-        checkpoint = job.run_once(db, get_settings())
+        if not lease_service.acquire(db, lease_service.AUDIT_CHECKPOINT, CHECKPOINT_LEASE):
+            return
+        completed = False
+        try:
+            checkpoint = job.run_once(db, get_settings())
+            completed = True
+        finally:
+            db.rollback()
+            lease_service.release(db, lease_service.AUDIT_CHECKPOINT, completed=completed)
     finally:
         db.close()
     if checkpoint is not None:
@@ -136,7 +177,8 @@ def _checkpoint_pass(job: CheckpointJob) -> None:
 
 async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
     """Like the reminder loop: blocking work in a worker thread, and a
-    failed pass is logged (as an error: tampering evidence is at stake), not fatal."""
+    failed pass is logged (as an error: tampering evidence is at stake), not
+    fatal. A confirmation, submission or closure wakes it early (brief item M2)."""
     while True:
         try:
             await asyncio.to_thread(_checkpoint_pass, job)
@@ -144,12 +186,12 @@ async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
             logger.error("Audit checkpoint failed: %s", exc)
         except Exception:
             logger.exception("Audit checkpoint pass failed")
-        await asyncio.sleep(interval_seconds)
+        await wait_for_wake(interval_seconds)
 
 
 app = FastAPI(
     title="Corvin",
-    description="Compliance-aware incident-response orchestrator (MVP)",
+    description="Compliance system of record for DORA, NIS2 and GDPR incident reporting",
     version="0.2.0",
     lifespan=lifespan,
 )
@@ -180,8 +222,10 @@ async def _add_security_headers(request: Request, call_next):
 
 app.include_router(auth_router)
 app.include_router(webhook_router)
+app.include_router(webhook_deliveries_router)
 app.include_router(incidents_router)
 app.include_router(drafts_router)
+app.include_router(approvals_router)
 app.include_router(audit_router)
 app.include_router(audit_trail_router)
 app.include_router(config_router)
@@ -194,6 +238,25 @@ app.include_router(dashboard_router)
 @app.exception_handler(PasswordChangeRequired)
 async def _redirect_to_account(_: Request, __: PasswordChangeRequired) -> RedirectResponse:
     return RedirectResponse("/account", status_code=303)
+
+
+@app.exception_handler(PermissionDenied)
+async def _refuse(request: Request, exc: PermissionDenied):
+    """The one permission policy refused the action (app/services/permissions.py).
+    JSON callers get 403; a dashboard user goes back to the dashboard with why."""
+    if request.url.path.startswith(JSON_PREFIXES):
+        return JSONResponse({"detail": str(exc)}, status_code=403)
+    return RedirectResponse(f"/dashboard?err={quote(str(exc))}", status_code=303)
+
+
+@app.exception_handler(IncidentErased)
+async def _erased(request: Request, exc: IncidentErased):
+    """Something tried to write about an erased incident (brief item H5): its
+    keys are gone, so nothing more can be recorded about it."""
+    message = "This incident was erased: it cannot be changed"
+    if request.url.path.startswith(JSON_PREFIXES):
+        return JSONResponse({"detail": message}, status_code=409)
+    return RedirectResponse(f"/dashboard?err={quote(message)}", status_code=303)
 
 
 @app.exception_handler(LoginRequired)

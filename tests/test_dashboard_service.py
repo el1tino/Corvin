@@ -5,12 +5,12 @@ submitted notification has met is never reported as due again."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import DORA_V2_NOT_MET
+from conftest import DORA_V2_NOT_MET, filled, record_sent
 
 from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, Role, User
 from app.models.customer_config import SINGLETON_ID
-from app.services import clock_service, dashboard_service, draft_service, incident_service
+from app.services import approval_service, clock_service, dashboard_service, draft_service, incident_service
 from app.services.dashboard_service import relative_due
 
 # Two Article 9 thresholds (clients > 10%, critical-function downtime > 2h)
@@ -58,13 +58,29 @@ def _incident(db, user, title="Outage", facts=None, aware_hours_ago=None):
     )
 
 
+def _second_person_agrees(db, incident):
+    """An admin who neither created the incident nor confirmed it checks
+    every open decision on it (brief item C6)."""
+    admin = db.query(User).filter_by(email="a@x.io").one_or_none()
+    if admin is None:
+        admin = User(email="a@x.io", full_name="Ada", hashed_password=hash_password("pw"), role=Role.ADMIN)
+        db.add(admin)
+        db.commit()
+    for check in list(incident.approvals):
+        if check.is_open:
+            approval_service.approve(db, check, actor=admin)
+    db.refresh(incident)
+
+
 def _confirm(db, incident, user, classified_hours_ago=None):
     run = incident_service.run_classification(db, incident, user)
     incident_service.confirm_classification(db, incident, run.id, user)
     if classified_hours_ago is not None:
         # Backdate the sign-off, as if it happened earlier and nobody
         # notified the authority since.
-        incident.classification_confirmed_at = datetime.now(UTC) - timedelta(hours=classified_hours_ago)
+        backdated = datetime.now(UTC) - timedelta(hours=classified_hours_ago)
+        incident.classification_confirmed_at = backdated
+        run.confirmed_at = backdated  # the DORA clock runs from the major call (C1)
         db.commit()
     return run
 
@@ -119,16 +135,34 @@ def test_next_action_follows_the_workflow_to_the_end(world):
     draft = draft_service.generate_incident_draft(
         db, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
-    assert _row(incident, db).next_action.label == "Submit DORA initial notification"
+    assert _row(incident, db).next_action.label == "Approve DORA initial notification"
+    draft_service.edit_draft(db, draft, content=filled(draft.content), actor=user)
+    draft_service.approve_draft(db, draft, actor=user)
+    assert _row(incident, db).next_action.label == "Send DORA initial notification"
 
-    draft_service.mark_draft_submitted(db, draft, actor=user)
+    record_sent(db, draft, user)
+    # Recorded, but the milestone stays open until a second person checks it (C6).
+    assert _row(incident, db).next_action.label == "Check a recorded submission"
+    _second_person_agrees(db, incident)
     row = _row(incident, db)
     assert row.nearest.deadline.label == "Intermediate report"
     assert row.next_action.label == "Draft DORA intermediate report"
     assert not row.is_overdue  # 72h from the submission just recorded
 
-    incident_service.close_incident(db, incident, actor=user)
-    assert _row(incident, db).next_action.tone == "done"
+    # The intermediate report is still due: closing is refused (C4), and a
+    # closure with an exception keeps the deadline in front of people.
+    with pytest.raises(incident_service.ClosureBlockedError):
+        incident_service.close_incident(db, incident, actor=user)
+    incident_service.close_incident(
+        db,
+        incident,
+        actor=user,
+        exception="reported_outside_corvin",
+        justification="Intermediate report filed through the authority portal.",
+    )
+    action = _row(incident, db).next_action
+    assert action.label == "Closed with an exception; DORA intermediate report still open"
+    assert action.tone == "action"
 
 
 def test_nothing_reportable_is_informational_not_an_action(world):
@@ -156,8 +190,8 @@ def test_submitted_milestone_is_never_reported_as_due_again(world):
     draft = draft_service.generate_incident_draft(
         db, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
-    draft_service.mark_draft_submitted(db, draft, actor=user)
-    db.refresh(incident)
+    record_sent(db, draft, user)
+    _second_person_agrees(db, incident)
 
     clocks = clock_service.compute_incident_clocks(incident, run)
     outstanding = clock_service.outstanding_deadlines(incident, clocks)

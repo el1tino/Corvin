@@ -1,7 +1,14 @@
 """JSON API behaviour beyond the happy path: auth, role separation,
 validation, conflict handling, rate limiting and downloads."""
 
-from conftest import DEMO_WEBHOOK_PAYLOAD, WEBHOOK_TOKEN, bearer, classify_and_confirm, post_webhook
+from conftest import (
+    DEMO_WEBHOOK_PAYLOAD,
+    bearer,
+    classify_and_confirm,
+    post_webhook,
+    send_draft,
+    send_webhook,
+)
 
 MANUAL_INCIDENT = {
     "title": "Payments API outage",
@@ -108,14 +115,11 @@ def test_unknown_incident_is_404(app_client):
 # --- webhook ----------------------------------------------------------------
 
 
-def test_webhook_rejects_wrong_token_and_invalid_facts(app_client):
-    resp = app_client.post(
-        "/webhook/incidents", json=DEMO_WEBHOOK_PAYLOAD, headers={"X-Webhook-Token": "bad"}
-    )
+def test_webhook_rejects_an_unsigned_call_and_invalid_facts(app_client):
+    resp = app_client.post("/webhook/incidents", json=DEMO_WEBHOOK_PAYLOAD)
     assert resp.status_code == 401
     bad = {**DEMO_WEBHOOK_PAYLOAD, "facts": {"affected_clients_pct": 150}}
-    resp = app_client.post("/webhook/incidents", json=bad, headers={"X-Webhook-Token": WEBHOOK_TOKEN})
-    assert resp.status_code == 422
+    assert send_webhook(app_client, bad).status_code == 422
 
 
 def test_webhook_keeps_unknown_fields_in_raw_payload_and_engine_asks_for_the_rest(app_client):
@@ -127,18 +131,16 @@ def test_webhook_keeps_unknown_fields_in_raw_payload_and_engine_asks_for_the_res
     assert all(r["result"] == "needs_human_input" for r in data["latest_classification"]["results"].values())
 
 
-def test_webhook_rate_limit(app_client):
-    from app.config import get_settings
+def test_webhook_rate_limit_counts_repeat_deliveries(app_client, monkeypatch):
+    from app.api import webhook_auth
 
-    get_settings().webhook_rate_limit_per_minute = 2
-    # Two different alerts (the same one twice would be a repeat delivery,
-    # which counts towards the limit too, but answers 200).
-    post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-1"})
-    post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-2"})
-    resp = app_client.post(
-        "/webhook/incidents", json=DEMO_WEBHOOK_PAYLOAD, headers={"X-Webhook-Token": WEBHOOK_TOKEN}
-    )
-    assert resp.status_code == 429
+    monkeypatch.setattr(webhook_auth, "_limit_for", lambda source: 2)
+    # A repeat of an alert already received counts towards the limit too,
+    # but answers 200.
+    assert send_webhook(app_client).status_code == 201
+    assert send_webhook(app_client).status_code == 200
+    resp = send_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-2"})
+    assert resp.status_code == 429 and resp.headers["Retry-After"] == "60"
 
 
 # --- drafts and audit --------------------------------------------------------
@@ -175,7 +177,7 @@ def test_draft_preconditions_submission_and_export_validation(app_client):
     docx = app_client.post(f"{base}/export?fmt=docx", headers=compliance)
     assert docx.status_code == 200 and docx.content[:2] == b"PK"
 
-    submitted = app_client.post(f"{base}/submitted", headers=compliance)
+    submitted = send_draft(app_client, incident_id, draft["id"], compliance)
     assert submitted.status_code == 200
     assert submitted.json()["status"] == "submitted" and submitted.json()["submitted_at"]
     assert app_client.post(f"{base}/submitted", headers=compliance).status_code == 409

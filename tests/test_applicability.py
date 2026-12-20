@@ -8,12 +8,14 @@
 - With nothing set, all three are evaluated and a warning says so.
 """
 
+from datetime import UTC, datetime
+
 import pytest
-from conftest import PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
+from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
 from sqlalchemy import select
 from test_services_db import NIS2_FACTS, _setup
 
-from app.models import AuditEvent, CustomerConfig
+from app.models import AuditEvent, CustomerConfig, IncidentSource
 from app.models.customer_config import SINGLETON_ID
 from app.services import clock_service, draft_service, incident_service
 from app.services.applicability_service import assess
@@ -71,10 +73,20 @@ def _configure(db, **values):
     db.commit()
 
 
+def _new_incident(db, user, facts):
+    """An incident not yet confirmed, so it follows today's settings (a
+    confirmed one keeps the profile frozen at its confirmation)."""
+    return incident_service.create_incident(
+        db, title="Later outage", source=IncidentSource.MANUAL, facts=facts, created_by=user
+    )
+
+
 def test_not_applicable_framework_is_stored_and_starts_no_clock(db_session):
-    user, config, incident, _ = _setup(db_session)
+    user, config, _, _ = _setup(db_session)
     _configure(db_session, entity_type="credit_institution", regimes=ALL)
-    incident_service.update_facts(db_session, incident, facts=NIS2_FACTS, actor=user)
+    incident = _new_incident(db_session, user, NIS2_FACTS)
+    incident.awareness_at = datetime(2026, 2, 1, 8, 0, tzinfo=UTC)
+    db_session.commit()
     run = incident_service.run_classification(db_session, incident, user)
     incident_service.confirm_classification(db_session, incident, run.id, user)
 
@@ -157,10 +169,15 @@ def test_settings_page_and_incident_page_show_applicability(app_client):
     resp = app_client.post("/settings", data=form, follow_redirects=False)
     assert resp.status_code == 303, resp.text
 
-    run = app_client.post(f"/api/incidents/{incident_id}/classify", headers=compliance).json()
+    # The confirmed incident keeps the profile frozen at its confirmation (C2)...
+    rerun = app_client.post(f"/api/incidents/{incident_id}/classify", headers=compliance).json()
+    assert rerun["latest_classification"]["applicability"]["configured"] is False
+    # ...and a new one follows the new settings.
+    later_id = post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "later"})["id"]
+    run = app_client.post(f"/api/incidents/{later_id}/classify", headers=compliance).json()
     assert run["latest_classification"]["results"]["nis2"]["result"] == "not_applicable"
     assert run["latest_classification"]["applicability"]["configured"] is True
-    page = app_client.get(f"/incidents/{incident_id}").text
+    page = app_client.get(f"/incidents/{later_id}").text
     assert "DORA applies instead" in page and "all three" not in page
 
 
@@ -181,11 +198,11 @@ def test_settings_page_refuses_a_bank_without_dora(app_client):
 
 
 def test_override_has_nis2_evaluated_on_the_next_run(db_session):
-    user, _, incident, _ = _setup(db_session)
+    user, _, _, _ = _setup(db_session)
     _configure(
         db_session, entity_type="credit_institution", regimes=ALL, nis2_override_reason="National rule X"
     )
-    incident_service.update_facts(db_session, incident, facts=NIS2_FACTS, actor=user)
+    incident = _new_incident(db_session, user, NIS2_FACTS)
     run = incident_service.run_classification(db_session, incident, user)
     assert run.results["nis2"]["result"] == "reportable"
     assert run.applicability["frameworks"]["nis2"]["reason"].endswith("National rule X")

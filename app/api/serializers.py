@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..clocks import Deadline, DoraClock, GdprClock
-from ..models import ClassificationRun, Draft, Incident
-from ..services import clock_service, draft_service, incident_service
+from sqlalchemy.orm import object_session
+
+from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
+from ..models import Approval, ClassificationRun, DeadlineReminder, Draft, Incident, WebhookDelivery
+from ..services import clock_service, draft_service, incident_service, profile_service
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
@@ -20,18 +22,34 @@ def serialize_deadline(d: Deadline) -> dict[str, Any]:
 
 def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.FrameworkClock]) -> dict[str, Any]:
     met = clock_service.met_milestones(incident)
+    unchecked = clock_service.unchecked_milestones(incident)
     frameworks: dict[str, Any] = {}
     for framework, clock in clocks.items():
         entry: dict[str, Any] = {
             "deadlines": [
-                {**serialize_deadline(d), "met": (framework, d.label) in met} for d in clock.deadlines
-            ]
+                {
+                    **serialize_deadline(d),
+                    "met": (framework, d.label) in met,
+                    # Recorded as submitted, waiting for a second person's check.
+                    "unchecked": (framework, d.label) in unchecked,
+                }
+                for d in clock.deadlines
+            ],
+            "anchor_event": clock.anchor_event,
+            "anchor_at": clock.anchor_at.isoformat() if clock.anchor_at else None,
+            "rule_version": clock.rule_version,
+            "profile_version": clock.profile_version,
+            "method": clock.method,
         }
         if isinstance(clock, DoraClock):
             entry["capped_by_24h_rule"] = clock.capped_by_24h_rule
             entry["classified_after_24h"] = clock.classified_after_24h
         if isinstance(clock, GdprClock):
             entry["data_subject_notification_required"] = clock.data_subject_notification_required
+        if isinstance(clock, Nis2Clock):
+            entry["jurisdiction"] = clock.jurisdiction
+            entry["authority"] = clock.authority
+            entry["notice"] = clock.notice
         frameworks[framework] = entry
     nearest = clock_service.nearest_deadline(incident, clocks)
     return {
@@ -42,20 +60,93 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
     }
 
 
+def serialize_provisional(incident: Incident, profile: dict) -> dict[str, Any] | None:
+    """Before sign-off, the provisional deadlines and the facts that could
+    still change an open outcome (brief item C8); None once a person has
+    confirmed a classification, or for a closed incident."""
+    provisional = clock_service.provisional_deadlines(incident, profile)
+    if not provisional:
+        return None
+    latest = incident_service.latest_classification_run(incident)
+    results = latest.results if latest else {}
+    note = clock_service.PROVISIONAL_NOTE
+    if incident.classification_confirmed_at is not None:
+        note = clock_service.CHECK_PENDING_NOTE
+    if incident.awareness_at is None:
+        note = f"{note} {clock_service.NO_AWARENESS_NOTE}"
+    return {
+        "note": note,
+        "deadlines": [
+            {
+                **serialize_deadline(p.deadline),
+                "framework": p.framework,
+                "anchor_event": p.anchor_event,
+                "anchor_at": p.anchor_at.isoformat(),
+                "method": p.method,
+                "notice": p.notice,
+                "unconfirmed_result": results.get(p.framework, {}).get("result"),
+            }
+            for p in provisional
+        ],
+        # Before sign-off only: a confirmed decision has settled the open outcomes.
+        "missing_facts": {}
+        if incident.classification_confirmed_at
+        else incident_service.missing_facts(latest),
+    }
+
+
+def serialize_approval(check: Approval) -> dict[str, Any]:
+    """A second person's check on a decision (brief item C6)."""
+
+    def label(user):
+        return user.display_label() if user else None
+
+    def iso(dt):
+        return dt.isoformat() if dt else None
+
+    return {
+        "id": check.id,
+        "kind": check.kind,
+        "status": check.status,
+        "emergency": check.emergency_at is not None,
+        "frameworks": check.payload.get("frameworks", []),
+        "summary": check.summary,
+        "requested_by": label(check.requested_by),
+        "requested_at": iso(check.requested_at),
+        "reason": check.reason,
+        "emergency_by": label(check.emergency_by),
+        "emergency_at": iso(check.emergency_at),
+        "emergency_reason": check.emergency_reason,
+        "decided_by": label(check.decided_by),
+        "decided_at": iso(check.decided_at),
+        "decision_note": check.decision_note,
+        # A held change (a clock override or an applicability exclusion):
+        # the values it changes and what it would do to the deadlines.
+        "from": check.payload.get("from"),
+        "to": check.payload.get("to"),
+        "effects": check.payload.get("effects", []),
+    }
+
+
 def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
     return {
         "id": run.id,
         "created_at": run.created_at.isoformat(),
         "ruleset_versions": run.ruleset_versions,
         "results": run.results,
+        "facts_snapshot": run.facts_snapshot,
         "applicability": run.applicability,
         "is_confirmed": run.is_confirmed,
         "confirmed_by": run.confirmed_by.display_label() if run.confirmed_by else None,
         "confirmed_at": run.confirmed_at.isoformat() if run.confirmed_at else None,
+        "profile": run.profile,
     }
 
 
 def serialize_draft(draft: Draft) -> dict[str, Any]:
+    def iso(dt):
+        return dt.isoformat() if dt else None
+
     return {
         "id": draft.id,
         "framework": draft.framework,
@@ -69,6 +160,19 @@ def serialize_draft(draft: Draft) -> dict[str, Any]:
         "exported_at": draft.exported_at.isoformat() if draft.exported_at else None,
         "exported_format": draft.exported_format,
         "submitted_at": draft.submitted_at.isoformat() if draft.submitted_at else None,
+        # drafted, approved, sent, accepted or rejected (brief item H1).
+        "lifecycle": draft.lifecycle,
+        "approved_by": draft.approved_by.display_label() if draft.approved_by else None,
+        "approved_at": iso(draft.approved_at),
+        # The evidence kept with the submission; empty on one recorded before it was kept.
+        "submission_recorded_at": iso(draft.submission_recorded_at),
+        "sent_file_sha256": draft.sent_file_sha256,
+        "sent_file_name": draft.sent_file_name,
+        "authority_reference": draft.authority_reference,
+        "receipt_sha256": draft.receipt_sha256,
+        "submission_verified": draft.submission_verified,
+        "authority_answered_at": iso(draft.authority_answered_at),
+        "authority_note": draft.authority_note,
         # "pending": AI-polished text a named person must accept before export.
         "polish_review": draft.polish_review,
         "polish_accepted_by": draft.polish_accepted_by.display_label() if draft.polish_accepted_by else None,
@@ -84,10 +188,14 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
     def iso(dt):
         return dt.isoformat() if dt else None
 
+    major_at = clock_service.dora_classified_as_major_at(incident)
+
     return {
         "id": incident.id,
         "title": incident.title,
         "description": incident.description,
+        # Brief item H5: set once the incident was erased; nothing changes it after.
+        "erased_at": iso(incident.erased_at),
         "source": incident.source.value,
         "source_system": incident.source_system,
         "source_reference": incident.source_reference,
@@ -95,11 +203,96 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "facts": incident.facts,
         "detected_at": iso(incident.detected_at),
         "awareness_at": iso(incident.awareness_at),
+        # Brief item H2: what a sending system claimed, when its alert
+        # arrived, and who confirmed the awareness time (None: nobody yet).
+        "received_at": iso(incident.received_at),
+        "claimed_detected_at": iso(incident.claimed_detected_at),
+        "claimed_awareness_at": iso(incident.claimed_awareness_at),
+        "awareness_confirmed_by": (
+            incident.awareness_confirmed_by.display_label() if incident.awareness_confirmed_by else None
+        ),
+        "awareness_confirmed_at": iso(incident.awareness_confirmed_at),
         "classification_confirmed_at": iso(incident.classification_confirmed_at),
+        "dora_classified_as_major_at": iso(major_at),
+        "minutes_from_awareness_to_major": (
+            int((major_at - incident.awareness_at).total_seconds() // 60)
+            if major_at and incident.awareness_at
+            else None
+        ),
+        "regulatory_profile": incident.regulatory_profile,
         "confirmed_by": incident.confirmed_by.display_label() if incident.confirmed_by else None,
         "created_at": incident.created_at.isoformat(),
+        "closed_at": iso(incident.closed_at),
+        "closed_by": incident.closed_by.display_label() if incident.closed_by else None,
+        "closure_exception": incident.closure_exception,
+        "closure_justification": incident.closure_justification,
+        "review": (
+            {
+                "opened_at": iso(incident.review_opened_at),
+                "due_at": iso(incident.review_due_at),
+                "reasons": incident.review_reasons or [],
+            }
+            if incident.review_opened_at
+            else None
+        ),
+        "fact_proposal": incident.fact_proposal,
+        "approvals": [serialize_approval(a) for a in incident.approvals],
         "latest_classification": serialize_classification_run(latest_run) if latest_run else None,
         "confirmed_classification": serialize_classification_run(confirmed_run) if confirmed_run else None,
         "drafts": [serialize_draft(d) for d in incident.drafts],
         "clocks": serialize_clocks(incident, clock_service.compute_incident_clocks(incident, confirmed_run)),
+        "provisional": serialize_provisional(
+            incident, profile_service.governing(object_session(incident), incident)
+        ),
+    }
+
+
+def serialize_delivery(delivery: WebhookDelivery) -> dict[str, Any]:
+    return {
+        "id": delivery.id,
+        "received_at": delivery.received_at.isoformat(),
+        "outcome": delivery.outcome.value,
+        "status_code": delivery.status_code,
+        "source": delivery.source,
+        "message_id": delivery.message_id,
+        "body_sha256": delivery.body_sha256,
+        "body_bytes": delivery.body_bytes,
+        "detail": delivery.detail,
+        "incident_id": delivery.incident_id,
+        "quarantined_body": delivery.quarantined_body,
+    }
+
+
+def _iso(value) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def serialize_reminder(reminder: DeadlineReminder) -> dict[str, Any]:
+    """A reminder and where each copy of it went (brief item H3)."""
+    return {
+        "id": reminder.id,
+        "raised_at": reminder.created_at.isoformat(),
+        "framework": reminder.framework,
+        "milestone": reminder.milestone,
+        "kind": reminder.kind,
+        "due_at": reminder.due_at.isoformat(),
+        "subject": reminder.subject,
+        "open": reminder.is_open,
+        "acknowledged_at": _iso(reminder.acknowledged_at),
+        "acknowledged_by": reminder.acknowledged_by.display_label() if reminder.acknowledged_by else None,
+        "resolved_at": _iso(reminder.resolved_at),
+        # Before delivery tracking (migration 0017): where it was delivered.
+        "legacy_channels": None if reminder.tracked else list(reminder.channels or []),
+        "deliveries": [
+            {
+                "audience": d.audience,
+                "channel": d.channel,
+                "status": d.status,
+                "attempts": d.attempts,
+                "next_attempt_at": _iso(d.next_attempt_at) if d.status == "pending" else None,
+                "sent_at": _iso(d.sent_at),
+                "last_error": d.last_error or None,
+            }
+            for d in reminder.deliveries
+        ],
     }

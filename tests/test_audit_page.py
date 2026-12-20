@@ -98,12 +98,14 @@ def test_filters_by_kind(app_client):
     accounts, n_accounts = types("accounts")
     settings, n_settings = types("settings")
     incidents, n_incidents = types("incidents")
+    records, n_records = types("records")
     everything, n_all = types("all")
     assert accounts == {"user.created"} and settings == {"config.updated"}
     assert incidents and all(
         t.split(".")[0] in {"incident", "classification", "draft", "reminder"} for t in incidents
     )
-    assert n_accounts + n_settings + n_incidents == n_all
+    assert records == {"records.committed"}
+    assert n_accounts + n_settings + n_incidents + n_records == n_all
     # An unknown kind means everything, not an error.
     assert types("bogus") == (everything, n_all)
 
@@ -216,9 +218,15 @@ def test_export_is_the_full_chain_and_verifies_offline(app_client):
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
     assert {"user.created", "config.updated", "incident.created"} <= {e["event_type"] for e in events}
 
-    # Rebuild the chain from the file alone, as an auditor would.
+    # Rebuild the chain from the file alone, as an auditor would. The
+    # decrypted `content` of format 4 incident events is checked separately
+    # against content_mac (scripts/verify_audit_export.py).
     records = [
-        AuditEventRecord(**{**e, "created_at": datetime.fromisoformat(e["created_at"])}) for e in events
+        AuditEventRecord(
+            **{k: v for k, v in e.items() if k not in ("content", "created_at")},
+            created_at=datetime.fromisoformat(e["created_at"]),
+        )
+        for e in events
     ]
     assert verify_chain(records).ok
     # And a single edited byte in the file is caught.

@@ -83,12 +83,13 @@ def test_incident_export_verifies_on_its_own_without_other_incidents(app_client,
     incident_id, other_title = two_incidents(app_client)
     export = incident_export(app_client, incident_id)
 
-    assert export["format"] == "corvin-audit-export/2" and export["scope"] == "incident"
+    assert export["format"] == "corvin-audit-export/5" and export["scope"] == "incident"
     assert len(export["chain"]) > len(export["events"]) >= 2
     assert {e["incident_id"] for e in export["events"]} == {incident_id}
     assert other_title not in json.dumps(export)
     assert all(
-        set(link) == {"seq", "hash_version", "prev_hash", "body_hash", "hash"} for link in export["chain"]
+        set(link) == {"seq", "hash_version", "hash_alg", "prev_hash", "body_hash", "hash"}
+        for link in export["chain"]
     )
 
     result = run_verifier(tmp_path, export)
@@ -217,7 +218,7 @@ def test_a_checkpoint_is_signed_logged_and_included_in_exports(app_client, signi
 
     two_incidents(app_client)
     checkpoint = take_checkpoint(app_client)
-    assert checkpoint["format"] == "corvin-audit-checkpoint/1"
+    assert checkpoint["format"] == "corvin-audit-checkpoint/2"
     assert checkpoint["seq"] == checkpoint["events"] >= 3 and len(checkpoint["hash"]) == 64
 
     session = db()
@@ -258,6 +259,10 @@ def _delete_from(seq: int) -> None:
 
 def test_a_stored_checkpoint_catches_deleting_the_newest_events(app_client, signing, tmp_path):
     two_incidents(app_client)
+    # The newest events are two verifications: deleting events that commit
+    # records is caught without a checkpoint (brief item H4), these are not.
+    for _ in range(2):
+        app_client.post("/api/audit/verify", headers=bearer(app_client, "compliance"))
     checkpoint = take_checkpoint(app_client)
     stored = write_lines(tmp_path, checkpoint)
 
@@ -271,7 +276,7 @@ def test_a_stored_checkpoint_catches_deleting_the_newest_events(app_client, sign
 def test_a_stored_checkpoint_catches_a_rewritten_chain(app_client, signing, tmp_path):
     from sqlalchemy import select
 
-    from app.audit.hashing import compute_body_hash_v2, compute_link_hash_v2
+    from app.audit.hashing import compute_body_hash_v4, compute_link_hash_v4
     from app.audit.service import verify_full_trail
     from app.models import AuditChainHead, AuditEvent
 
@@ -285,20 +290,21 @@ def test_a_stored_checkpoint_catches_a_rewritten_chain(app_client, signing, tmp_
         prev = "0" * 64
         for event in session.scalars(select(AuditEvent).order_by(AuditEvent.seq)):
             if event.seq == 1:
-                event.summary = "Nothing happened here"
+                event.summary_text = "Nothing happened here"
             event.prev_hash = prev
-            event.body_hash = compute_body_hash_v2(
+            event.body_hash = compute_body_hash_v4(
                 seq=event.seq,
                 event_type=event.event_type,
                 created_at=event.created_at,
                 incident_id=event.incident_id,
                 actor_id=event.actor_id,
                 actor_label=event.actor_label,
-                summary=event.summary,
-                payload=event.payload,
+                summary=event.summary_text,
+                payload=event.payload_data,
+                content_mac=event.content_mac,
                 salt=event.salt,
             )
-            event.hash = compute_link_hash_v2(prev_hash=prev, seq=event.seq, body_hash=event.body_hash)
+            event.hash = compute_link_hash_v4(prev_hash=prev, seq=event.seq, body_hash=event.body_hash)
             prev = event.hash
         session.flush()
         session.query(AuditChainHead).update({"hash": prev})
@@ -337,7 +343,7 @@ def test_no_checkpoint_is_signed_for_a_broken_chain(app_client, signing):
     two_incidents(app_client)
     session = db()
     try:
-        session.execute(update(AuditEvent).where(AuditEvent.seq == 1).values(summary="tampered"))
+        session.execute(update(AuditEvent).where(AuditEvent.seq == 1).values(summary_text="tampered"))
         session.commit()
     finally:
         session.close()
@@ -399,7 +405,7 @@ def test_exports_of_an_upgraded_trail_verify_with_the_script(app_client, tmp_pat
     try:
         old = Incident(title="Logged before the upgrade", source=IncidentSource.MANUAL, facts={})
         session.add(old)
-        session.commit()
+        session.flush()  # committed with the old events: the incident's commitment follows them
         prev = GENESIS_HASH
         for seq, incident_id in ((1, old.id), (2, None), (3, old.id)):
             created_at = datetime(2026, 3, 10, 8, seq, tzinfo=UTC)
@@ -428,12 +434,19 @@ def test_exports_of_an_upgraded_trail_verify_with_the_script(app_client, tmp_pat
     two_incidents(app_client)
 
     full = full_export(app_client)
-    assert [e["hash_version"] for e in full["events"][:4]] == [1, 1, 1, 2]
+    # Event 4 is the transition record that starts format 4 (brief item H5).
+    assert [(e["hash_version"], e["event_type"]) for e in full["events"][:5]] == [
+        (1, "incident.updated"),
+        (1, "incident.updated"),
+        (1, "incident.updated"),
+        (4, "audit.transition"),
+        (4, "records.committed"),
+    ]
     result = run_verifier(tmp_path, full)
     assert result.returncode == 0 and "linkage only" not in result.stdout, result.stdout
 
     export = incident_export(app_client, old_id)
-    assert [e["seq"] for e in export["events"]] == [1, 3]
+    assert [e["seq"] for e in export["events"]] == [1, 3, 5]  # 5: the incident's commitment
     result = run_verifier(tmp_path, export)
     assert result.returncode == 0, result.stdout
     assert "1 older (format 1) event(s) of other incidents checked by linkage only" in result.stdout

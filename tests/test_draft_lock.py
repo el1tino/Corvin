@@ -8,7 +8,16 @@ import hashlib
 import re
 
 import pytest
-from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
+from conftest import (
+    DEMO_WEBHOOK_PAYLOAD,
+    PASSWORD,
+    USERS,
+    bearer,
+    classify_and_confirm,
+    post_webhook,
+    record_sent,
+    send_draft,
+)
 from sqlalchemy import select
 from test_services_db import _setup
 
@@ -33,7 +42,7 @@ def submitted(db_session):
         db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
     draft_service.edit_draft(db_session, draft, content="# Initial notification\n\nAs sent.", actor=user)
-    draft_service.mark_draft_submitted(db_session, draft, actor=user)
+    record_sent(db_session, draft, user)
     return db_session, user, incident, run, draft
 
 
@@ -107,7 +116,7 @@ def test_every_step_records_a_hash_of_the_text(db_session):
     assert exported.payload["content_sha256"] == sha256("# Edited")
     assert exported.payload["file_sha256"] == sha256(data)
 
-    draft_service.mark_draft_submitted(db_session, draft, actor=user)
+    record_sent(db_session, draft, user)
     [sent] = events(db_session, "draft.submitted")
     assert sent.payload["content_sha256"] == sha256("# Edited")
 
@@ -123,7 +132,7 @@ def _submitted_via_api(app_client):
     draft = app_client.post(
         base, json={"framework": "dora", "stage": "dora_initial"}, headers=compliance
     ).json()
-    resp = app_client.post(f"{base}/{draft['id']}/submitted", headers=compliance)
+    resp = send_draft(app_client, incident_id, draft["id"], compliance)
     assert resp.status_code == 200, resp.text
     return compliance, incident_id, base, draft
 

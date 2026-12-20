@@ -143,12 +143,20 @@ def test_who_is_excluded_under_article_5_5():
     assert "member state" in weekend_rule_for(None).unavailable_reason
 
 
-def test_incident_clocks_use_the_settings(db_session):
-    user, config, incident, run = _setup(db_session)  # aware Sun 2026-02-01 08:00 UTC
-    config.member_state = "NL"
-    config.entity_type = "investment_firm"
-    config.regimes = ["dora", "gdpr"]
-    incident.classification_confirmed_at = datetime(2026, 2, 1, 9, 0, tzinfo=UTC)  # due Sunday 13:00 UTC
+def test_incident_clocks_use_the_settings_in_force_at_confirmation(db_session):
+    db_session.add(
+        CustomerConfig(
+            id=SINGLETON_ID,
+            entity_name="Acme",
+            member_state="NL",
+            entity_type="investment_firm",
+            regimes=["dora", "gdpr"],
+        )
+    )
+    db_session.commit()
+    user, _, incident, run = _setup(db_session)  # aware Sun 2026-02-01 08:00 UTC
+    assert incident.regulatory_profile["member_state"] == "NL"  # frozen at confirmation (C2)
+    run.confirmed_at = datetime(2026, 2, 1, 9, 0, tzinfo=UTC)  # found major Sunday 09:00: due 13:00 UTC
     db_session.commit()
     initial = clock_service.compute_incident_clocks(incident, run)["dora"].deadlines[0]
     assert initial.original_due_at == datetime(2026, 2, 1, 13, 0, tzinfo=UTC)
@@ -180,10 +188,9 @@ def test_incident_page_and_api_show_why_a_deadline_moved(app_client):
         },
     )["id"]
     classify_and_confirm(app_client, incident_id, compliance)
-    with get_session_factory()() as session:  # classified on Saturday morning, not today
-        session.get(Incident, incident_id).classification_confirmed_at = datetime(
-            2026, 3, 14, 9, 0, tzinfo=UTC
-        )
+    with get_session_factory()() as session:  # found major on Saturday morning, not today
+        (run,) = [r for r in session.get(Incident, incident_id).classification_runs if r.is_confirmed]
+        run.confirmed_at = datetime(2026, 3, 14, 9, 0, tzinfo=UTC)
         session.commit()
 
     clocks = app_client.get(f"/api/incidents/{incident_id}", headers=compliance).json()["clocks"]

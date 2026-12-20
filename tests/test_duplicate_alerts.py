@@ -8,17 +8,16 @@ reference cannot be matched, so it always creates a new incident.
 """
 
 import threading
+from datetime import UTC, datetime
 
-from conftest import DEMO_WEBHOOK_PAYLOAD, WEBHOOK_TOKEN, bearer
+from conftest import DEMO_WEBHOOK_PAYLOAD, bearer, readable, send_webhook
 from sqlalchemy import func, select
 
 from app.models import AuditEvent, Incident
 
-HEADERS = {"X-Webhook-Token": WEBHOOK_TOKEN}
-
 
 def _post(client, **changes):
-    return client.post("/webhook/incidents", json={**DEMO_WEBHOOK_PAYLOAD, **changes}, headers=HEADERS)
+    return send_webhook(client, {**DEMO_WEBHOOK_PAYLOAD, **changes})
 
 
 def _count_incidents():
@@ -44,7 +43,7 @@ def test_repeat_delivery_returns_the_existing_incident_unchanged(app_client):
     trail = app_client.get(
         f"/api/incidents/{body['id']}/audit", headers=bearer(app_client, "compliance")
     ).json()
-    [repeat] = [e for e in trail["events"] if e["event_type"] == "incident.repeat_delivery"]
+    [repeat] = [e for e in readable(trail["events"]) if e["event_type"] == "incident.repeat_delivery"]
     assert repeat["payload"]["source_reference"] == "PS-0001"
     assert sorted(repeat["payload"]["differing_facts"]) == ["affected_clients_pct", "downtime_minutes"]
     assert len(repeat["payload"]["payload_sha256"]) == 64
@@ -82,6 +81,7 @@ def test_a_lost_race_returns_the_winner(app_env, monkeypatch):
         "source_reference": "A-1",
         "raw_payload": {},
         "facts": {},
+        "received_at": datetime.now(UTC),
     }
     with get_session_factory()() as session:
         winner, created = incident_service.receive_webhook_incident(session, **kwargs)
@@ -119,6 +119,7 @@ def test_concurrent_deliveries_create_one_incident(app_client):
                 source_reference="RACE-1",
                 raw_payload={"n": 1},
                 facts={},
+                received_at=datetime.now(UTC),
             )
             results.append((incident.id, created))
         except Exception as exc:  # noqa: BLE001 - collected and asserted below

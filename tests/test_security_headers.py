@@ -109,4 +109,4 @@ def test_confirm_dialogs_come_from_the_static_script(app_client):
     base = (TEMPLATES / "base.html").read_text()
     assert '<script src="/static/app.js" defer></script>' in base
     detail = (TEMPLATES / "incident_detail.html").read_text()
-    assert detail.count("data-confirm=") == 2
+    assert detail.count("data-confirm=") == 4  # close, close with an exception, profile, submitted

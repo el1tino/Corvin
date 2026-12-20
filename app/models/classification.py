@@ -47,6 +47,11 @@ class ClassificationRun(Base, UUIDPk, Timestamped):
     # never rewrites why a past run skipped a framework. NULL on runs made
     # before the setting existed; those evaluated every framework.
     applicability: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # The regulatory profile (entity type, member state, regimes...) the
+    # engine ran under: today's settings for an unconfirmed incident, the
+    # incident's frozen profile after that. See app/services/profile_service.py.
+    # NULL on runs made before migration 0012.
+    profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     is_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     confirmed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)

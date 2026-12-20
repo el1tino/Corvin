@@ -8,24 +8,54 @@ needs the `cryptography` package.
 
 What it checks:
 
-1. The chain, from event 1 to the last one. For format 2 links:
+1. The chain, from event 1 to the last one. For format 3 and 4 links (RFC 8785):
+       hash = SHA-256(JCS({"format": "corvin-audit-link/3", "hash_alg": "sha-256",
+                           "prev_hash": ..., "seq": ..., "body_hash": ...}))
+   ("corvin-audit-link/4" for format 4).
+   For format 2 links:
        hash = SHA-256("corvin-audit-v2|" + prev_hash + "|" + seq + "|" + body_hash)
    Format 1 links (events written before format 2) are recomputed from their
    content when the export includes it; in a single-incident export, other
-   incidents' format 1 links can only be checked for linkage.
+   incidents' format 1 links can only be checked for linkage. Formats never
+   go down along the chain.
 2. Every event included in full: its body hash recomputed from its content
-   and salt, and its place in the chain.
+   and salt, and its place in the chain. The first format 4 event after
+   older ones must be the transition record that names the last of them;
+   when the export includes it, its fields and its signature (if signed,
+   and the cryptography package is installed) are checked.
 3. Signed checkpoints (--checkpoints, plus the one inside the export): each
    signature, and that the chain still reaches the checkpoint with the same
    hash there. A chain that ends before a checkpoint means the newest events
-   were deleted; a different hash means history was rewritten.
+   were deleted; a different hash means history was rewritten. Each
+   checkpoint names its key (key_id, the first 16 hex digits of SHA-256 of
+   the raw public key); after a key rotation, pass --public-key once per
+   key and each checkpoint is checked with the key it names.
+
+4. The records behind the decisions (exports from format 4 on): the export
+   carries each incident, classification run, draft and second-person check
+   as the database held it, and each incident's hash key. Every field is
+   hashed again,
+       HMAC-SHA-256(key, JCS({"format": "corvin-record/1", "type": ...,
+                              "id": ..., "field": ..., "value": ...}))
+   and compared with the record's newest `records.committed` event. A
+   difference, a record the trail never saw, or a committed record that is
+   missing names the record and the field.
+
+5. The content kept out of the chain (exports from format 5 on): a format
+   4 event about an incident stores no summary or payload, only
+       content_mac = HMAC-SHA-256(incident hash key, JCS({"format": "corvin-audit-content/1",
+                     "seq": ..., "incident_id": ..., "summary": ..., "payload": ...}))
+   The export carries the content of each such event; it is hashed again
+   with the incident's key and compared. An incident the trail records as
+   erased has no key and no content left: its records and content are
+   skipped, and its erasure record is shown.
 
 What it cannot check: that a single-incident export includes every event of
 that incident. The chain shows how many events exist, not which incident
 each belongs to.
 
 Usage:
-    python verify_audit_export.py EXPORT.json [--checkpoints FILE.jsonl] [--public-key BASE64]
+    python verify_audit_export.py EXPORT.json [--checkpoints FILE.jsonl] [--public-key BASE64 ...]
 
 Exit code 0: verified. 1: a check failed (the first problem is printed).
 2: the files could not be read.
@@ -36,15 +66,45 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import hmac
 import json
+import math
 import sys
 from datetime import UTC, datetime
 
 GENESIS_HASH = "0" * 64
 LINK_PREFIX = "corvin-audit-v2"
-EXPORT_FORMAT = "corvin-audit-export/2"
-CHECKPOINT_FORMAT = "corvin-audit-checkpoint/1"
-SIGNED_FIELDS = ("format", "seq", "hash", "events", "issued_at", "key_id")
+EXPORT_FORMATS = (
+    "corvin-audit-export/2",
+    "corvin-audit-export/3",
+    "corvin-audit-export/4",
+    "corvin-audit-export/5",
+)
+CONTENT_FORMAT = "corvin-audit-content/1"
+TRANSITION_FORMAT = "corvin-audit-transition/1"
+TRANSITION_SIGNED_FIELDS = ("format", "from_format", "to_format", "previous_seq", "previous_hash")
+RECORD_FORMAT = "corvin-record/1"
+RECORD_LABELS = {
+    "incident": "incident",
+    "classification_run": "classification run",
+    "draft": "draft",
+    "approval": "second-person check",
+}
+HASH_ALGS = ("sha-256",)
+CHECKPOINT_SIGNED_FIELDS = {
+    "corvin-audit-checkpoint/1": ("format", "seq", "hash", "events", "issued_at", "key_id"),
+    "corvin-audit-checkpoint/2": (
+        "format",
+        "seq",
+        "hash",
+        "events",
+        "issued_at",
+        "key_id",
+        "sig_alg",
+        "hash_alg",
+    ),
+}
+MAX_SAFE_INTEGER = 2**53 - 1
 
 
 class Failure(Exception):
@@ -58,7 +118,53 @@ def sha256(text: str) -> str:
 
 
 def canonical_json(data: dict) -> str:
+    """Formats 1 and 2, and checkpoint format 1."""
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
+
+
+def jcs(value) -> str:
+    """RFC 8785 canonical JSON (format 3 and checkpoint format 2): keys
+    sorted by UTF-16 code units, strings as UTF-8, numbers as ECMAScript
+    writes them."""
+    if value is None or isinstance(value, bool):
+        return json.dumps(value)
+    if isinstance(value, str):
+        value.encode("utf-8")  # a lone surrogate raises
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, int):
+        if abs(value) > MAX_SAFE_INTEGER:
+            raise ValueError(f"{value} is beyond 2**53 - 1")
+        return str(value)
+    if isinstance(value, float):
+        return jcs_number(value)
+    if isinstance(value, list):
+        return "[" + ",".join(jcs(item) for item in value) + "]"
+    if isinstance(value, dict):
+        keys = sorted(value, key=lambda k: k.encode("utf-16-be", "surrogatepass"))
+        return "{" + ",".join(f"{jcs(k)}:{jcs(value[k])}" for k in keys) + "}"
+    raise TypeError(f"{type(value).__name__} is not a JSON value")
+
+
+def jcs_number(value: float) -> str:
+    if not math.isfinite(value):
+        raise ValueError(f"{value} cannot be written")
+    if value == 0:
+        return "0"
+    mantissa, _, exponent = repr(abs(value)).partition("e")
+    whole, _, fraction = mantissa.partition(".")
+    digits = (whole + fraction).lstrip("0")
+    n = len(whole) + int(exponent or 0) - (len(whole + fraction) - len(digits))
+    digits = digits.rstrip("0")
+    k = len(digits)
+    if k <= n <= 21:
+        text = digits + "0" * (n - k)
+    elif 0 < n <= 21:
+        text = f"{digits[:n]}.{digits[n:]}"
+    elif -6 < n <= 0:
+        text = "0." + "0" * -n + digits
+    else:
+        text = digits[0] + (f".{digits[1:]}" if k > 1 else "") + f"e{n - 1:+d}"
+    return ("-" if value < 0 else "") + text
 
 
 def canonical_timestamp(value: str) -> str:
@@ -82,6 +188,61 @@ def body_hash_v2(event: dict) -> str:
                 "summary": event["summary"],
                 "payload": event["payload"],
                 "salt": event["salt"],
+            }
+        )
+    )
+
+
+def body_hash_v3(event: dict) -> str:
+    return sha256(
+        jcs(
+            {
+                "format": "corvin-audit/3",
+                "hash_alg": event["hash_alg"],
+                "seq": event["seq"],
+                "event_type": event["event_type"],
+                "created_at": canonical_timestamp(event["created_at"]),
+                "incident_id": event["incident_id"],
+                "actor_id": event["actor_id"],
+                "actor_label": event["actor_label"],
+                "summary": event["summary"],
+                "payload": event["payload"],
+                "salt": event["salt"],
+            }
+        )
+    )
+
+
+def body_hash_v4(event: dict) -> str:
+    return sha256(
+        jcs(
+            {
+                "format": "corvin-audit/4",
+                "hash_alg": event["hash_alg"],
+                "seq": event["seq"],
+                "event_type": event["event_type"],
+                "created_at": canonical_timestamp(event["created_at"]),
+                "incident_id": event["incident_id"],
+                "actor_id": event["actor_id"],
+                "actor_label": event["actor_label"],
+                "summary": event["summary"],
+                "payload": event["payload"],
+                "content_mac": event["content_mac"],
+                "salt": event["salt"],
+            }
+        )
+    )
+
+
+def link_hash_v3(link: dict) -> str:
+    return sha256(
+        jcs(
+            {
+                "format": f"corvin-audit-link/{link['hash_version']}",
+                "hash_alg": link["hash_alg"],
+                "prev_hash": link["prev_hash"],
+                "seq": link["seq"],
+                "body_hash": link["body_hash"],
             }
         )
     )
@@ -112,14 +273,14 @@ def chain_of(export: dict) -> list[dict]:
     in a full one."""
     if export.get("chain") is not None:
         return export["chain"]
-    keys = ("seq", "hash_version", "prev_hash", "body_hash", "hash")
+    keys = ("seq", "hash_version", "hash_alg", "prev_hash", "body_hash", "hash")
     return [{key: event.get(key) for key in keys} for event in export["events"]]
 
 
 def check_chain(links: list[dict], events_by_seq: dict[int, dict]) -> int:
     """Walk the chain from event 1. Returns how many format 1 links could
     only be checked for linkage."""
-    expected_prev, linkage_only, seen_format_2 = GENESIS_HASH, 0, False
+    expected_prev, linkage_only, newest = GENESIS_HASH, 0, 1
     for position, link in enumerate(links, start=1):
         seq = link["seq"]
         if seq != position:
@@ -129,13 +290,21 @@ def check_chain(links: list[dict], events_by_seq: dict[int, dict]) -> int:
         if link["prev_hash"] != expected_prev:
             raise Failure(f"event #{seq} does not link to the event before it", seq)
         version = link.get("hash_version", 1)
-        if version == 2:
-            seen_format_2 = True
+        if version in (1, 2, 3, 4):
+            if version < newest:
+                raise Failure(f"event #{seq} uses hash format {version} after a format {newest} event", seq)
+            if version >= 4 > newest and seq > 1:
+                check_transition(events_by_seq.get(seq), seq, links[seq - 2], newest)
+            newest = version
+        if version in (3, 4):
+            if link.get("hash_alg") not in HASH_ALGS:
+                raise Failure(f"event #{seq} names an unknown hash algorithm {link.get('hash_alg')!r}", seq)
+            if link_hash_v3(link) != link["hash"]:
+                raise Failure(f"the chain link of event #{seq} does not match its hash", seq)
+        elif version == 2:
             if link_hash_v2(link["prev_hash"], seq, link["body_hash"] or "") != link["hash"]:
                 raise Failure(f"the chain link of event #{seq} does not match its hash", seq)
         elif version == 1:
-            if seen_format_2:
-                raise Failure(f"event #{seq} uses hash format 1 after a format 2 event", seq)
             event = events_by_seq.get(seq)
             if event is None:
                 linkage_only += 1
@@ -145,6 +314,40 @@ def check_chain(links: list[dict], events_by_seq: dict[int, dict]) -> int:
             raise Failure(f"event #{seq} has an unknown hash format {version!r}", seq)
         expected_prev = link["hash"]
     return linkage_only
+
+
+def check_transition(event: dict | None, seq: int, previous: dict, previous_version: int) -> None:
+    """The first format 4 event after older ones is the transition record.
+    A single-incident export does not include it (it belongs to no
+    incident): its link was checked, and that is all."""
+    if event is None:
+        return
+    if event["event_type"] != "audit.transition":
+        raise Failure(f"event #{seq} starts format 4 without a transition record", seq)
+    t = event.get("payload") or {}
+    expected = {
+        "format": TRANSITION_FORMAT,
+        "from_format": previous_version,
+        "to_format": 4,
+        "previous_seq": previous["seq"],
+        "previous_hash": previous["hash"],
+    }
+    if any(t.get(k) != v for k, v in expected.items()):
+        raise Failure(f"the transition record #{seq} does not describe the events before it", seq)
+    if "signature" not in t:
+        return
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    except ImportError:
+        return  # signatures need the cryptography package; the summary says what was checked
+    try:
+        key = Ed25519PublicKey.from_public_bytes(base64.b64decode(t["public_key"]))
+        key.verify(
+            base64.b64decode(t["signature"]), jcs({f: t[f] for f in TRANSITION_SIGNED_FIELDS}).encode()
+        )
+    except (InvalidSignature, KeyError, ValueError) as exc:
+        raise Failure(f"the transition record #{seq} has an invalid signature", seq) from exc
 
 
 def check_events(events: list[dict], links: list[dict], incident_id: str | None) -> None:
@@ -157,15 +360,105 @@ def check_events(events: list[dict], links: list[dict], incident_id: str | None)
         if not 1 <= seq <= len(links):
             raise Failure(f"event #{seq} is not in the chain", seq)
         link = links[seq - 1]
-        for key in ("hash_version", "prev_hash", "hash"):
+        for key in ("hash_version", "hash_alg", "prev_hash", "hash"):
             if event.get(key) != link.get(key):
                 raise Failure(f"event #{seq} does not match its chain link ({key})", seq)
         if incident_id is not None and event["incident_id"] != incident_id:
             raise Failure(f"event #{seq} belongs to another incident", seq)
-        if link["hash_version"] == 2 and body_hash_v2(event) != link["body_hash"]:
+        body_hash = {2: body_hash_v2, 3: body_hash_v3, 4: body_hash_v4}.get(link["hash_version"])
+        try:
+            changed = body_hash is not None and body_hash(event) != link["body_hash"]
+        except (TypeError, ValueError):
+            changed = True
+        if changed:
             raise Failure(
                 f"event #{seq} was changed after it was logged (its content no longer matches)", seq
             )
+
+
+def record_mac(key: bytes, record_type: str, record_id: str, field: str, value) -> str:
+    message = jcs(
+        {"format": RECORD_FORMAT, "type": record_type, "id": record_id, "field": field, "value": value}
+    )
+    return hmac.new(key, message.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def erased_incidents(events: list[dict]) -> dict[str, int]:
+    """Incident id -> the event recording its erasure."""
+    return {e["incident_id"]: e["seq"] for e in events if e["event_type"] == "incident.erased"}
+
+
+def content_mac(key: bytes, seq: int, incident_id: str, content: dict) -> str:
+    message = jcs(
+        {
+            "format": CONTENT_FORMAT,
+            "seq": seq,
+            "incident_id": incident_id,
+            "summary": content["summary"],
+            "payload": content["payload"],
+        }
+    )
+    return hmac.new(key, message.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def check_content(export: dict, events: list[dict]) -> int:
+    """Hash the content of every format 4 incident event again and compare it
+    with the keyed hash in the chain; return how many were checked."""
+    keys = {incident: bytes.fromhex(key) for incident, key in export["record_keys"].items()}
+    erased = erased_incidents(events)
+    checked = 0
+    for event in events:
+        mac, seq, incident = event.get("content_mac"), event["seq"], event["incident_id"]
+        if mac is None or incident in erased:
+            continue
+        if event.get("content") is None:
+            raise Failure(f"the content of event #{seq} is not in the export: it cannot be read", seq)
+        if incident not in keys:
+            raise Failure(f"the export has no hash key for incident {incident}", seq)
+        if not hmac.compare_digest(content_mac(keys[incident], seq, incident, event["content"]), mac):
+            raise Failure(f"the content of event #{seq} differs from what the chain committed", seq)
+        checked += 1
+    return checked
+
+
+def check_records(export: dict, events: list[dict]) -> int:
+    """Recompute every record's field hashes and compare them with its newest
+    commitment in the trail; return how many records were checked. Records
+    of an erased incident are skipped: erasing it changed them and destroyed
+    their key."""
+    erased = erased_incidents(events)
+    latest = {}
+    for event in events:
+        if event["event_type"] == "records.committed" and event["incident_id"] not in erased:
+            for entry in (event.get("payload") or {}).get("records", []):
+                latest[(entry["type"], entry["id"])] = (event["seq"], entry, event["incident_id"])
+    rows = {(r["type"], r["id"]): r["fields"] for r in export["records"] if r["incident_id"] not in erased}
+    keys = {incident: bytes.fromhex(key) for incident, key in export["record_keys"].items()}
+    for (name, record_id), values in rows.items():
+        what = f"{RECORD_LABELS.get(name, name)} {record_id}"
+        if (name, record_id) not in latest:
+            raise Failure(f"{what} is not in the audit trail: it was written outside Corvin")
+        seq, entry, incident = latest[(name, record_id)]
+        if entry.get("deleted"):
+            raise Failure(f"{what} exists, but event #{seq} recorded it as deleted", seq)
+        if incident not in keys:
+            raise Failure(f"{what}: the export has no hash key for incident {incident}", seq)
+        differ = [
+            field
+            for field, mac in entry["fields"].items()
+            if field not in values
+            or not hmac.compare_digest(record_mac(keys[incident], name, record_id, field, values[field]), mac)
+        ]
+        if differ:
+            raise Failure(f"{what}: {', '.join(differ)} differ from what event #{seq} committed", seq)
+    for (name, record_id), (seq, entry, _) in latest.items():
+        if (name, record_id) not in rows and not entry.get("deleted"):
+            raise Failure(
+                f"{RECORD_LABELS.get(name, name)} {record_id}, committed by event #{seq}, is missing: "
+                "it was deleted outside Corvin",
+                seq,
+            )
+    return len(rows)
 
 
 def load_public_key(text: str):
@@ -181,13 +474,36 @@ def load_public_key(text: str):
         raise Failure("the public key is not a base64 Ed25519 public key") from exc
 
 
-def check_checkpoint(checkpoint: dict, links: list[dict], public_key) -> None:
+def key_id_of(text: str) -> str:
+    return hashlib.sha256(base64.b64decode(text)).hexdigest()[:16]
+
+
+def load_public_keys(texts: list[str]) -> dict:
+    """Each public key by its key ID."""
+    return {key_id_of(text): load_public_key(text) for text in texts}
+
+
+def check_checkpoint(checkpoint: dict, links: list[dict], keys: dict) -> None:
     from cryptography.exceptions import InvalidSignature
 
-    if checkpoint.get("format") != CHECKPOINT_FORMAT:
+    fields = CHECKPOINT_SIGNED_FIELDS.get(checkpoint.get("format"))
+    if fields is None:
         raise Failure(f"a checkpoint has an unknown format {checkpoint.get('format')!r}")
+    public_key = keys.get(checkpoint.get("key_id"))
+    if public_key is None:
+        raise Failure(
+            f"the checkpoint at event #{checkpoint.get('seq')} was signed by key {checkpoint.get('key_id')}, "
+            "which is not among the public keys given, so its signature cannot be checked"
+        )
+    if checkpoint["format"].endswith("/2") and (
+        checkpoint.get("sig_alg") != "ed25519" or checkpoint.get("hash_alg") not in HASH_ALGS
+    ):
+        raise Failure(f"the checkpoint at event #{checkpoint.get('seq')} names an unknown algorithm")
     try:
-        message = canonical_json({field: checkpoint[field] for field in SIGNED_FIELDS}).encode("utf-8")
+        signed = {field: checkpoint[field] for field in fields}
+        message = (jcs(signed) if checkpoint["format"].endswith("/2") else canonical_json(signed)).encode(
+            "utf-8"
+        )
         public_key.verify(base64.b64decode(checkpoint["signature"]), message)
     except (InvalidSignature, KeyError, ValueError) as exc:
         raise Failure(
@@ -215,14 +531,17 @@ def read_checkpoints(path: str) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def verify(export: dict, checkpoints: list[dict], public_key_text: str | None) -> str:
-    if export.get("format") != EXPORT_FORMAT:
-        raise Failure(f"not a {EXPORT_FORMAT} file (format {export.get('format')!r})")
+def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | str | None) -> str:
+    if export.get("format") not in EXPORT_FORMATS:
+        raise Failure(f"not a Corvin audit export (format {export.get('format')!r})")
     events = export["events"]
     incident_id = export.get("incident_id") if export.get("scope") == "incident" else None
     links = chain_of(export)
     linkage_only = check_chain(links, {e["seq"]: e for e in events})
     check_events(events, links, incident_id)
+    has_records = export["format"] in ("corvin-audit-export/4", "corvin-audit-export/5")
+    records = check_records(export, events) if has_records else None
+    contents = check_content(export, events) if export["format"] == "corvin-audit-export/5" else None
 
     if export.get("checkpoint"):
         checkpoints = [export["checkpoint"], *checkpoints]
@@ -230,17 +549,18 @@ def verify(export: dict, checkpoints: list[dict], public_key_text: str | None) -
     checkpoints = list({json.dumps(cp, sort_keys=True): cp for cp in checkpoints}.values())
     notes = []
     if checkpoints:
-        key_text = public_key_text or export.get("public_key")
-        if not key_text:
+        given = [public_key_texts] if isinstance(public_key_texts, str) else list(public_key_texts or [])
+        own = export.get("public_keys") or ([export["public_key"]] if export.get("public_key") else [])
+        if not (given or own):
             raise Failure("checkpoints need a public key: pass --public-key")
-        if not public_key_text:
+        if not given:
             notes.append(
                 "the public key was taken from the export itself; pass --public-key with a copy you "
                 "hold separately for a stronger check"
             )
-        public_key = load_public_key(key_text)
+        keys = load_public_keys(given or own)
         for checkpoint in checkpoints:
-            check_checkpoint(checkpoint, links, public_key)
+            check_checkpoint(checkpoint, links, keys)
     else:
         notes.append(
             "no checkpoints were checked; without them, deleting the newest events cannot be detected"
@@ -251,6 +571,14 @@ def verify(export: dict, checkpoints: list[dict], public_key_text: str | None) -
         f"PASS: chain of {len(links)} events verified; {len(events)} event(s) of {scope} checked in full; "
         f"{len(checkpoints)} checkpoint(s) verified."
     )
+    if records is not None:
+        summary += f" {records} record(s) match what the trail committed."
+    if contents is not None:
+        summary += f" The content of {contents} event(s) matches its keyed hash."
+    for incident, seq in sorted(erased_incidents(events).items(), key=lambda item: item[1]):
+        summary += (
+            f" Incident {incident} was erased (event #{seq}): its content and records were not checked."
+        )
     if linkage_only:
         summary += f" {linkage_only} older (format 1) event(s) of other incidents checked by linkage only."
     return "\n".join([summary, *(f"Note: {note}." for note in notes)])
@@ -260,7 +588,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify a Corvin audit export on its own.")
     parser.add_argument("export", help="the JSON file downloaded from Corvin")
     parser.add_argument("--checkpoints", help="a file of signed checkpoints, one JSON object per line")
-    parser.add_argument("--public-key", help="the Ed25519 public key (base64) that signs checkpoints")
+    parser.add_argument(
+        "--public-key",
+        action="append",
+        help="an Ed25519 public key (base64) that signs checkpoints; repeat it for each key after a rotation",
+    )
     args = parser.parse_args(argv)
 
     try:

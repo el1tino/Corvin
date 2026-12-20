@@ -3,6 +3,11 @@
 {% block content %}
 {% from "_fact_fields.html" import fact_inputs %}
 
+{% if incident.erased_at %}
+<p class="flash flash-warn erased-banner" role="note">This incident was erased on {{ incident.erased_at|localtime(tz) }}.
+  Its text, facts, drafts and audit content were destroyed with its keys and cannot be recovered. The audit trail
+  keeps the erasure, its legal basis, the deadlines and who did what.</p>
+{% endif %}
 <div class="card">
   <div class="head-row">
     <div>
@@ -15,7 +20,7 @@
         &middot; created {{ incident.created_at|localtime(tz) }}
       </p>
     </div>
-    {% if incident.status.value != 'closed' %}
+    {% if incident.status.value != 'closed' and not open_obligations and not incident.review_opened_at %}
     <form method="post" action="/incidents/{{ incident.id }}/close"
           data-confirm="Close this incident? It stays in the audit trail and can no longer be edited here.">
       <button class="btn secondary mt-0" type="submit">Close incident</button>
@@ -24,14 +29,246 @@
   </div>
   <dl class="kv">
     <dt>Detected</dt><dd>{{ incident.detected_at|localtime(tz) }}</dd>
-    <dt>Awareness</dt><dd>{{ incident.awareness_at|localtime(tz) }}</dd>
-    <dt>Classified as reportable</dt>
-    <dd>{{ incident.classification_confirmed_at|localtime(tz) }}
-      {% if incident.confirmed_by %} by {{ incident.confirmed_by.display_label() }}{% endif %}</dd>
+    <dt>Awareness</dt>
+    <dd>{{ incident.awareness_at|localtime(tz) }}
+      {% if incident.awareness_confirmed_by %}<span class="muted">(confirmed by {{ incident.awareness_confirmed_by.display_label() }}, {{ incident.awareness_confirmed_at|localtime(tz) }})</span>
+      {% elif incident.awareness_at %}<span class="badge badge-pending_confirmation">not confirmed</span>{% endif %}</dd>
+    {% if incident.received_at %}
+    <dt>Alert received</dt>
+    <dd>{{ incident.received_at|localtime(tz) }} <span class="muted">from {{ incident.source_system }}</span></dd>
+    <dt>The sender's claims</dt>
+    <dd>detected {{ incident.claimed_detected_at|localtime(tz) }}, aware {{ incident.claimed_awareness_at|localtime(tz) }}</dd>
+    {% endif %}
+    <dt>First classification confirmed</dt>
+    <dd>{{ incident.classification_confirmed_at|localtime(tz) }}</dd>
+    {% if major_at %}
+    <dt>Classified as DORA major</dt>
+    <dd>{{ major_at|localtime(tz) }} <span class="muted">({{ awareness_to_major }} after awareness)</span></dd>
+    {% endif %}
+    {% if incident.status.value == 'closed' %}
+    <dt>Closed</dt>
+    <dd>{{ incident.closed_at|localtime(tz) }}{% if incident.closed_by %} by {{ incident.closed_by.display_label() }}{% endif %}</dd>
+    {% endif %}
+    {% if incident.closure_exception %}
+    <dt>Closure exception</dt>
+    <dd>{{ closure_exceptions.get(incident.closure_exception, incident.closure_exception) }}</dd>
+    <dt>Justification</dt>
+    <dd>{{ incident.closure_justification }}</dd>
+    {% endif %}
   </dl>
-  <p class="muted mb-0">Three distinct timestamps on purpose: DORA's clocks run from classification (capped
-    at 24h from awareness), NIS2's and GDPR's from awareness.</p>
+  {% if incident.status.value != 'closed' and incident.awareness_at and can('edit_facts') %}
+  {% set unconfirmed = not incident.awareness_confirmed_by %}
+  {% set claim = incident.claimed_awareness_at %}
+  <details class="awareness-form{{ ' flash flash-warn' if unconfirmed }}"{{ ' open' if unconfirmed }}>
+    <summary>{{ 'The awareness time has not been confirmed by a person' if unconfirmed else 'Confirm or change the awareness time' }}</summary>
+    {% if unconfirmed and incident.awareness_at == incident.received_at %}
+    <p>It is the time the alert arrived. The sending system's claim is kept, but only a person confirms when the
+      organisation became aware: the deadlines run from it.</p>
+    {% elif unconfirmed %}
+    <p>The sending system set it, before Corvin kept senders' times as claims. Confirm it or give the right
+      one: the deadlines run from it.</p>
+    {% endif %}
+    <form method="post" action="/incidents/{{ incident.id }}/awareness">
+      <label for="awareness-at">Awareness at (UTC)</label>
+      <input type="datetime-local" id="awareness-at" name="awareness_at"
+             value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') }}">
+      {% if incident.classification_confirmed_at %}
+      <label for="awareness-reason">Reason, if the new time moves a deadline later</label>
+      <textarea id="awareness-reason" name="change_reason" rows="2" maxlength="5000"></textarea>
+      {% endif %}
+      <div class="btn-row awareness-buttons">
+        <button class="btn mt-0" type="submit">Confirm this time as {{ user.full_name }}</button>
+        {% if claim and claim != incident.awareness_at %}
+        <button class="btn secondary mt-0" type="submit" name="use" value="claim">Use the sender's time,
+          {{ claim|localtime(tz) }}</button>
+        {% endif %}
+      </div>
+    </form>
+  </details>
+  {% endif %}
+  {% if incident.closure_exception and open_obligations %}
+  <p class="flash flash-warn" role="note">Closed with an exception while statutory deadlines were open. They still
+    apply and reminders keep running until each submission is recorded.</p>
+  {% endif %}
+  {% if incident.status.value != 'closed' and open_obligations %}
+  <section class="closing" aria-labelledby="closing-heading">
+    <h3 id="closing-heading">Closing this incident</h3>
+    <p>It can't be closed while these statutory deadlines are open. Record each submission first.</p>
+    <ul>
+      {% for o in open_obligations %}
+      <li>{{ o.framework|upper }} {{ o.deadline.label|lower }}, due {{ o.deadline.due_at|localtime(tz) }}
+        {% if o.deadline.due_at < now %}<strong>(overdue)</strong>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if can('close_with_exception') %}
+    <details>
+      <summary>Close with an exception</summary>
+      <form method="post" action="/incidents/{{ incident.id }}/close"
+            data-confirm="Close this incident with open deadlines? They stay live and reminders keep running.">
+        <div class="field">
+          <label for="closure-exception">Reason</label>
+          <select id="closure-exception" name="exception" required>
+            <option value="">Choose a reason</option>
+            {% for code, label in closure_exceptions.items() %}
+            <option value="{{ code }}">{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="closure-justification">Justification</label>
+          <textarea id="closure-justification" name="justification" rows="4" required minlength="20"
+                    aria-describedby="closure-justification-help"></textarea>
+          <p class="field-msg" id="closure-justification-help">At least 20 characters. The incident goes on the
+            "Closed with exceptions" list and its deadline reminders keep running.</p>
+        </div>
+        <button class="btn secondary" type="submit">Close with an exception</button>
+      </form>
+    </details>
+    {% else %}
+    <p class="muted">A compliance or admin user can close it with a recorded exception.</p>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if incident.status.value == 'closed' and not incident.erased_at and can('erase_personal_data') and not erasure_waiting %}
+  <details class="erasure-form">
+    <summary>Erase this incident</summary>
+    <p>Erasing destroys the incident's text, facts, drafts and audit content, with the keys that read them. It
+      cannot be undone. The deadlines, the decisions' outcomes and who did what stay in the audit trail, which
+      records the erasure and its legal basis. Another person must agree before anything is erased.</p>
+    <form method="post" action="/incidents/{{ incident.id }}/erasure">
+      <div class="field">
+        <label for="erasure-basis">Legal basis</label>
+        <select id="erasure-basis" name="basis" required>
+          <option value="">Choose a legal basis</option>
+          {% for key, basis in erasure_bases.items() %}
+          <option value="{{ key }}">{{ basis.label }} ({{ basis.legal_basis }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="erasure-note">Why it is erased</label>
+        <textarea id="erasure-note" name="note" rows="3" required minlength="{{ min_reason_length }}"
+                  aria-describedby="erasure-note-help"></textarea>
+        <p class="field-msg" id="erasure-note-help">At least {{ min_reason_length }} characters. The note stays in
+          the audit trail after the erasure, so do not name the people involved.</p>
+      </div>
+      <button class="btn secondary" type="submit">Ask for this incident to be erased</button>
+    </form>
+  </details>
+  {% endif %}
+  <p class="muted mb-0">Three distinct timestamps on purpose: DORA's clocks run from the first confirmation that
+    found it major (capped at 24h from awareness), NIS2's and GDPR's from awareness.</p>
 </div>
+
+{% if incident.review_opened_at %}
+<section class="card review" aria-labelledby="review-heading">
+  <h3 id="review-heading">Classification under review</h3>
+  <p>The confirmed classification needs review, for the reasons below. Opened {{ incident.review_opened_at|localtime(tz) }};
+    review due <strong>{{ incident.review_due_at|localtime(tz) }}</strong>{% if incident.review_due_at < now %}
+    <strong class="overdue">(overdue)</strong>{% endif %}. Owner of the decision: {{ review_owner }}.</p>
+  <ul class="review-reasons">
+    {% for reason in incident.review_reasons or [] %}
+    <li>{{ reason }}</li>
+    {% endfor %}
+  </ul>
+  {% if review_comparison %}
+  <table class="review-compare">
+    <caption class="visually-hidden">Confirmed result and result on the new facts, per regime</caption>
+    <thead><tr><th scope="col">Regime</th><th scope="col">Confirmed</th><th scope="col">On the new facts</th></tr></thead>
+    <tbody>
+      {% for regime, before, after in review_comparison %}
+      <tr{% if before != after %} class="changed"{% endif %}>
+        <th scope="row">{{ regime }}</th>
+        <td><span class="badge badge-{{ before }}">{{ before.replace('_',' ') }}</span></td>
+        <td><span class="badge badge-{{ after }}">{{ after.replace('_',' ') }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p class="muted">The confirmed decision still governs the deadlines below until someone re-confirms or
+    replaces it by confirming a classification run.</p>
+
+  {% if incident.fact_proposal %}
+  <h4>Facts from a repeat alert</h4>
+  <p class="muted">Sent by {{ incident.fact_proposal.source }}. They are not the incident's facts until
+    someone accepts them.</p>
+  <table class="proposal">
+    <thead><tr><th scope="col">Fact</th><th scope="col">Now</th><th scope="col">The alert says</th></tr></thead>
+    <tbody>
+      {% for label, current, proposed in proposal_rows %}
+      <tr><th scope="row">{{ label }}</th><td>{{ current }}</td><td>{{ proposed }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="proposal-actions">
+    {% if can('edit_facts') %}
+    <form method="post" action="/incidents/{{ incident.id }}/proposal/accept">
+      <button class="btn" type="submit">Accept as a new version of the facts</button>
+    </form>
+    {% endif %}
+    {% if can('confirm_classification') %}
+    <details>
+      <summary>Reject these facts</summary>
+      <form method="post" action="/incidents/{{ incident.id }}/proposal/reject">
+        <div class="field">
+          <label for="reject-reason">Why are they wrong?</label>
+          <textarea id="reject-reason" name="reason" rows="3" required minlength="20"
+                    aria-describedby="reject-reason-help"></textarea>
+          <p class="field-msg" id="reject-reason-help">At least 20 characters. The facts stay as they are and
+            the classification is re-run on them, ready to re-confirm.</p>
+        </div>
+        <button class="btn secondary" type="submit">Reject and keep the current facts</button>
+      </form>
+    </details>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if reminders %}
+<section class="card reminders-card" aria-labelledby="reminders-heading">
+  <h3 id="reminders-heading">Reminders
+    {% if open_reminders %}<span class="badge badge-reminder-open">{{ open_reminders|length }} not acknowledged</span>{% endif %}</h3>
+  {% if open_reminders %}
+  <form method="post" action="/incidents/{{ incident.id }}/reminders/acknowledge" class="ack-form flash flash-warn">
+    <p>Nobody has acknowledged {{ 'this reminder' if open_reminders|length == 1 else 'these reminders' }} yet.
+      {% if escalation_steps %}Without an acknowledgement {% for contact, minutes, _ in escalation_steps %}{{ 'it goes to the ' if loop.first else ', then the ' }}{{ contact }} contact {{ minutes }} minute{{ '' if minutes == 1 else 's' }} after it was raised{% endfor %}.
+      {% else %}No deputy or management contact is set, so nobody else is told.{% endif %}</p>
+    <button class="btn" type="submit">Acknowledge the reminders as {{ user.display_label() }}</button>
+  </form>
+  {% endif %}
+  <ul class="reminder-list">
+    {% for r in reminders %}
+    <li>
+      <div class="reminder-head">
+        <strong>{{ r.subject.removeprefix('Corvin: ') if r.subject else (r.framework|upper ~ ' ' ~ r.milestone|lower) }}</strong>
+        <span class="muted">raised {{ r.created_at|localtime(tz) }}</span>
+      </div>
+      <div class="reminder-state">
+        {% if not r.tracked %}
+          <span class="muted">Sent by {{ (r.channels or [])|join(' and ') }} (before Corvin tracked each delivery)</span>
+        {% else %}
+          {% for d in r.deliveries %}
+            {% set who = '' if d.audience == 'team' else d.audience ~ ' ' %}
+            {% if d.status == 'sent' %}<span class="badge badge-reminder-sent">{{ who }}{{ d.channel }}: sent</span>
+            {% elif d.status == 'pending' and d.attempts %}<span class="badge badge-reminder-retry">{{ who }}{{ d.channel }}: will try again at {{ d.next_attempt_at|localtime(tz, '%H:%M') }}</span> <span class="muted small">try {{ d.attempts }} failed: {{ d.last_error }}</span>
+            {% elif d.status == 'pending' %}<span class="badge badge-reminder-retry">{{ who }}{{ d.channel }}: waiting to be sent</span>
+            {% elif d.status == 'sending' %}<span class="badge badge-reminder-retry">{{ who }}{{ d.channel }}: sending</span>
+            {% elif d.status == 'dead' %}<span class="badge badge-reminder-dead">{{ who }}{{ d.channel }}: failed for good</span> <span class="muted small">after {{ d.attempts }} tries: {{ d.last_error }}</span>
+            {% else %}<span class="badge badge-reminder-cancelled">{{ who }}{{ d.channel }}: cancelled</span>{% endif %}
+          {% endfor %}
+          {% if r.acknowledged_at %}<span class="reminder-ack">Acknowledged by {{ r.acknowledged_by.display_label() if r.acknowledged_by else 'someone' }}, {{ r.acknowledged_at|localtime(tz) }}</span>
+          {% elif r.resolved_at %}<span class="muted">Dealt with before anyone acknowledged it</span>
+          {% else %}<span class="badge badge-reminder-open">Not acknowledged</span>{% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 <div class="card">
   <h3>Facts &amp; timestamps</h3>
@@ -47,6 +284,7 @@
   <p>No facts recorded yet. The engine will report every framework as "needs human input".</p>
   {% endif %}
 
+  {% if not incident.erased_at %}
   <details>
     <summary class="spaced">Edit facts &amp; timestamps</summary>
     <form method="post" action="/incidents/{{ incident.id }}/facts">
@@ -60,21 +298,38 @@
           <input type="datetime-local" id="edit-awareness_at" name="awareness_at" value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') if incident.awareness_at else '' }}">
         </div>
       </div>
+      {% if incident.classification_confirmed_at %}
+      <div class="field">
+        <label for="edit-change_reason">Reason for a new detection or awareness time</label>
+        <textarea id="edit-change_reason" name="change_reason" rows="2" maxlength="5000"
+                  aria-describedby="edit-change_reason-help"></textarea>
+        <p class="field-msg" id="edit-change_reason-help">Needed only when the new time would move a deadline
+          later. Such a change waits for a second person's check; until then the current time and its deadlines
+          stay. A time that only brings deadlines forward applies at once.</p>
+      </div>
+      {% endif %}
       {{ fact_inputs(incident.facts, prefix="edit-") }}
       <button class="btn secondary" type="submit">Save facts</button>
     </form>
   </details>
+  {% endif %}
 </div>
 
 <div class="card">
   <h3>Classification</h3>
+  {% if not incident.erased_at %}
   <form method="post" action="/incidents/{{ incident.id }}/classify" class="inline">
     <button class="btn" type="submit">Run classification engine</button>
   </form>
+  {% endif %}
 
   {% if latest_run %}
     {% if facts_changed_since_run %}
       <p class="flash flash-error">Facts have changed since this run. Re-run classification before confirming.</p>
+    {% endif %}
+    {% if run_on_proposal %}
+      <p class="flash flash-warn" role="note">This run uses the facts the repeat alert sent. Accept or reject them
+        above before confirming.</p>
     {% endif %}
     {% if latest_run.applicability and latest_run.applicability.warning %}
       <p class="flash flash-warn" role="note">{{ latest_run.applicability.warning }}</p>
@@ -98,7 +353,20 @@
     {% if not latest_run.is_confirmed %}
     <form method="post" action="/incidents/{{ incident.id }}/confirm" class="mt-16">
       <input type="hidden" name="run_id" value="{{ latest_run.id }}">
-      <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run }}>
+      {% if confirm_contested %}
+      <p class="flash flash-warn" role="note">{{ confirm_contested.values()|join('; ') }}.
+        Confirming needs a reason, and a second person must check the decision.
+        It takes effect at once; until it is checked,
+        {{ confirm_contested.keys()|map('upper')|join(' and ') }} keeps its provisional deadlines.</p>
+      <div class="field">
+        <label for="confirm-reason">Why is it not reportable?</label>
+        <textarea id="confirm-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}"
+                  aria-describedby="confirm-reason-help"></textarea>
+        <p class="field-msg" id="confirm-reason-help">At least {{ min_reason_length }} characters. The second
+          person sees it, and it goes in the audit trail.</p>
+      </div>
+      {% endif %}
+      <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run or incident.fact_proposal }}>
         I confirm this classification (named sign-off)
       </button>
       <p class="muted">
@@ -115,6 +383,58 @@
   {% endif %}
 </div>
 
+{% if checks %}
+<section class="card checks" aria-labelledby="checks-heading">
+  <h3 id="checks-heading">Second-person checks</h3>
+  {% for item in checks %}
+  {% set action_base = "/incidents/" ~ incident.id ~ "/approvals" %}
+  {% include "_check.html" %}
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if provisional %}
+<section class="card provisional-card" aria-labelledby="provisional-heading">
+  {% set result_label = 'Result' if incident.classification_confirmed_at else 'Unconfirmed result' %}
+  <h3 id="provisional-heading">Provisional deadlines <span class="badge badge-provisional">{{ 'not checked' if incident.classification_confirmed_at else 'not confirmed' }}</span></h3>
+  <p>{{ provisional_note }}</p>
+  {% if not incident.awareness_at %}<p class="flash flash-warn" role="note">{{ no_awareness_note }}</p>{% endif %}
+  <div class="table-wrap">
+  <table class="stack-table">
+    <thead><tr><th scope="col">Milestone</th><th scope="col">Earliest due ({{ tz }})</th><th scope="col">Remaining</th>
+      <th scope="col">{{ result_label }}</th><th scope="col">Basis</th></tr></thead>
+    <tbody>
+      {% for p in provisional %}
+      {% set result = latest_run.results.get(p.framework, {}).get('result') if latest_run else None %}
+      <tr>
+        <th scope="row">{{ p.framework.upper() }} {{ p.deadline.label|lower }} <em class="muted">(provisional)</em></th>
+        <td class="deadline" data-label="Earliest due ({{ tz }})">{{ p.deadline.due_at|localtime(tz) }}
+          <span class="deadline-note">{{ p.deadline.due_at|localtime('UTC') }}</span></td>
+        <td class="deadline{{ ' passed' if p.deadline.due_at < now }}" data-label="Remaining">{{ provisional_due(p.deadline.due_at, now) }}</td>
+        <td data-label="{{ result_label }}">{% if result %}<span class="badge badge-{{ result }}">{{ result.replace('_',' ') }}</span>{% else %}<span class="muted">not classified</span>{% endif %}</td>
+        <td class="muted text-smaller" data-label="Basis">Runs from {{ anchor_labels.get(p.anchor_event, p.anchor_event) }}
+          at {{ p.anchor_at|localtime(tz) }}.<br>{{ p.deadline.basis[:1]|upper }}{{ p.deadline.basis[1:] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% for notice in provisional|map(attribute='notice')|select|unique %}
+  <p class="flash flash-warn" role="note">{{ notice }}</p>
+  {% endfor %}
+  {% if missing_facts %}
+  <h4>Facts that could change the outcome</h4>
+  <ul class="missing-facts">
+    {% for fw, labels in missing_facts.items() %}
+    <li><strong>{{ fw.upper() }}</strong>: {{ labels|join(', ') }}</li>
+    {% endfor %}
+  </ul>
+  {% elif not latest_run %}
+  <p class="muted">No classification run yet: run it to see which facts are still missing.</p>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if confirmed_run and clocks %}
 <div class="card">
   <h3>Deadline clocks</h3>
@@ -123,6 +443,13 @@
     <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}
     {% if clock.classified_after_24h is defined and clock.classified_after_24h %}
     <span class="badge badge-needs_human_input">Classified after 24h: initial due 4h from classification</span>{% endif %}</h4>
+  <p class="muted text-smaller clock-source">Runs from {{ anchor_labels.get(clock.anchor_event, clock.anchor_event) }}
+    at {{ clock.anchor_at|localtime(tz) }} &middot; {{ clock.method }}
+    {% if clock.rule_version %}&middot; rules {{ clock.rule_version }}{% endif %}
+    {% if clock.profile_version %}&middot; profile v{{ clock.profile_version }}{% endif %}</p>
+  {% if clock.notice is defined and clock.notice %}
+  <p class="flash flash-warn" role="note">{{ clock.notice }}</p>
+  {% endif %}
   <div class="table-wrap">
   <table>
     <thead><tr><th>Milestone</th><th>Due ({{ tz }})</th><th>Remaining</th><th>Basis</th></tr></thead>
@@ -135,7 +462,8 @@
         <td class="deadline {{ 'overdue' if late }}">{{ d.due_at|localtime(tz) }}
           {% if d.adjustment %}<p class="deadline-note{{ ' deadline-moved' if d.original_due_at }}">{{ d.adjustment }}</p>{% endif %}</td>
         <td class="deadline {{ 'overdue' if late }}">
-          {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}{% endif %}
+          {% if is_met %}<span class="action action-done">submitted</span>{% else %}{{ relative_due(d.due_at, now) }}
+          {% if (fw, d.label) in unchecked %}<br><span class="badge badge-check-waiting">recorded, not checked</span>{% endif %}{% endif %}
         </td>
         <td class="muted text-smaller">{{ d.basis }}</td>
       </tr>
@@ -151,12 +479,103 @@
 </div>
 {% endif %}
 
+{% if deadline_versions %}
+<div class="card">
+  <h3>Deadline history</h3>
+  <p class="muted">Deadlines change only when something they run from is recorded: a confirmed classification, a
+    submission, a new awareness time or a profile correction. Each change is kept here and in the audit trail.</p>
+  <ol class="deadline-history" reversed>
+    {% for v in deadline_versions %}
+    <li>
+      <strong>Version {{ v.version }}</strong>{% if loop.first %} <span class="badge badge-confirmed">current</span>{% endif %}
+      <span class="muted">&middot; {{ v.at|localtime(tz) }} &middot; after {{ v.trigger }}{% if v.actor %} ({{ v.actor }}){% endif %}</span>
+      {% if v["items"] %}
+      <ul>
+        {% for fw, label, due, provisional in v["items"] %}
+        <li>{{ fw|upper }} {{ label|lower }}: {{ due|localtime(tz) }}{% if provisional %} <em class="muted">(provisional)</em>{% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">No statutory deadlines.</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Regulatory profile</h3>
+  {% if incident.regulatory_profile %}
+  <p>Version {{ profile.version }}: {{ profile_text }}.
+    <span class="muted">{% if profile.source == 'correction' %}Corrected by {{ profile.set_by }}: {{ profile.reason }}
+    {% elif profile.source == 'backfilled' %}{{ profile.reason }}
+    {% else %}Frozen when {{ profile.set_by }} first confirmed the classification.{% endif %}</span></p>
+  <p class="muted">Settings changes apply to incidents not yet confirmed. This incident keeps this profile, so its
+    deadlines don't move when Settings change.</p>
+  {% if profile_stale %}
+  <p class="flash flash-warn" role="note">The confirmed classification ran under an earlier profile version.
+    Re-run the classification and confirm it to apply version {{ profile.version }} to which regimes are evaluated.</p>
+  {% endif %}
+  {% if can('correct_profile') %}
+  <details>
+    <summary>Correct the profile</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/profile"
+          data-confirm="Correct the regulatory profile? Its deadlines are recalculated and the old version is kept.">
+      <div class="grid">
+        <div class="field">
+          <label for="profile-entity-type">Entity type</label>
+          <select id="profile-entity-type" name="entity_type">
+            <option value="">Not set</option>
+            {% for key, (label, financial) in entity_types.items() %}
+            <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label for="profile-member-state">Member state</label>
+          <input id="profile-member-state" name="member_state" value="{{ profile.member_state }}" maxlength="2"
+                 pattern="[A-Za-z]{2}" autocomplete="off">
+        </div>
+        <fieldset class="field">
+          <legend>Regimes</legend>
+          {% for key, label in regime_labels %}
+          <label class="checkbox-row"><input type="checkbox" name="regimes" value="{{ key }}"{{ ' checked' if key in profile.regimes }}> {{ label }}</label>
+          {% endfor %}
+        </fieldset>
+        <div class="field field-check">
+          <input type="checkbox" id="profile-nis2-identified" name="nis2_identified_entity" value="true"{{ ' checked' if profile.nis2_identified_entity }}>
+          <label for="profile-nis2-identified">Identified as an essential or important entity under NIS2 Article 3</label>
+        </div>
+        <div class="field">
+          <label for="profile-nis2-override">Why NIS2 is evaluated although DORA applies (optional)</label>
+          <input id="profile-nis2-override" name="nis2_override_reason" value="{{ profile.nis2_override_reason }}" maxlength="500">
+        </div>
+      </div>
+      <div class="field">
+        <label for="profile-reason">Reason for the correction</label>
+        <textarea id="profile-reason" name="reason" rows="3" required minlength="20"></textarea>
+      </div>
+      <button class="btn secondary" type="submit">Correct the profile</button>
+    </form>
+  </details>
+  {% endif %}
+  {% else %}
+  <p>{{ profile_text }}. <span class="muted">Follows Settings until the classification is first confirmed, then
+    frozen on this incident.</span></p>
+  {% endif %}
+</div>
+
 {% if available_stages %}
 <div class="card">
   <h3>Draft notifications</h3>
   <p class="muted">Drafts are filled verbatim from the facts above; anything unknown is left as a visible
     <code>[PLACEHOLDER]</code>. A human reviews, exports and submits, then records the submission so dependent clocks run from the real time.</p>
-  {% for fw, stages in available_stages.items() %}
+  {% if not can('generate_draft') %}
+  <p class="flash flash-warn" role="note">Drafting, exporting and recording submissions need a compliance or
+    admin user. You can read the drafts below.</p>
+  {% endif %}
+  {% for fw, stages in available_stages.items() if can('generate_draft') %}
   <h4>{{ fw.upper() }}</h4>
   <div class="btn-row mb-16">
     {% for stage in stages %}
@@ -171,14 +590,38 @@
 
   {% for draft in incident.drafts|sort(attribute='created_at', reverse=True) %}
   <div class="card card-soft">
+    {% set life = draft.lifecycle %}
     <strong>{{ draft.framework.upper() }} &middot; {{ draft.stage.value }} v{{ draft.version }}</strong>
-    <span class="badge badge-{{ 'confirmed' if draft.status.value in ('exported', 'submitted') else 'pending_confirmation' }}">{{ draft.status.value }}</span>
+    <span class="badge badge-{{ {'drafted': 'pending_confirmation', 'approved': 'check', 'sent': 'confirmed', 'accepted': 'not_reportable', 'rejected': 'reportable'}[life] }}">{{ {'drafted': 'draft', 'sent': 'sent, no answer yet', 'accepted': 'accepted by the authority', 'rejected': 'rejected by the authority'}.get(life, life) }}</span>
     <p class="muted">
       Text: {{ draft.model_used }} &middot; {{ draft.placeholders|length }} open placeholder(s)
       {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
-      {% if draft.submitted_at %} &middot; <strong>submitted {{ draft.submitted_at|localtime(tz) }}</strong>{% endif %}
+      {% if draft.approved_by %} &middot; approved by {{ draft.approved_by.display_label() }} {{ draft.approved_at|localtime(tz) }}{% endif %}
       {% if draft.polish_review == 'accepted' and draft.polish_accepted_by %} &middot; AI-polished text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
     </p>
+    {% if draft.submitted_at %}
+    <dl class="kv draft-evidence">
+      <dt>Sent</dt>
+      <dd><strong>{{ draft.submitted_at|localtime(tz) }}</strong>{% if draft.submission_recorded_at %}, the time the authority shows; recorded {{ draft.submission_recorded_at|localtime(tz) }}{% endif %}</dd>
+      {% if draft.submission_recorded_at %}
+      <dt>File sent</dt>
+      <dd>{{ draft.sent_file_name or 'file given by its hash' }} <span class="hash" title="{{ draft.sent_file_sha256 }}">sha256 {{ draft.sent_file_sha256[:12] }}</span></dd>
+      <dt>Authority's reference</dt>
+      <dd>{{ draft.authority_reference or 'none' }}{% if draft.receipt_sha256 %} &middot; receipt <span class="hash" title="{{ draft.receipt_sha256 }}">sha256 {{ draft.receipt_sha256[:12] }}</span>{% endif %}</dd>
+      <dt>Evidence</dt>
+      <dd>{% if draft.submission_verified %}<span class="badge badge-confirmed">verified</span>
+        {% else %}<span class="badge badge-pending_confirmation">Unverified</span> No reference or receipt for this time. It still counts as sent; record the authority's answer when it comes.{% endif %}</dd>
+      {% else %}
+      <dt>Evidence</dt>
+      <dd class="muted">Recorded before Corvin kept the file hash and the authority's reference.</dd>
+      {% endif %}
+      {% if draft.authority_answered_at %}
+      <dt>Authority's answer</dt>
+      <dd>{{ 'Accepted' if life == 'accepted' else 'Rejected' }}, recorded {{ draft.authority_answered_at|localtime(tz) }}{% if draft.authority_note %}: {{ draft.authority_note }}{% endif %}
+        {% if life == 'rejected' %}<br><span class="muted">Its deadline is due again until a correction is sent.</span>{% endif %}</dd>
+      {% endif %}
+    </dl>
+    {% endif %}
     {% if draft.polish_review == 'pending' %}
     <div class="polish-review" role="region" aria-label="AI polish review">
       <p><strong>Review the AI-polished text.</strong> The model may only reword prose; Corvin has already
@@ -194,6 +637,7 @@
       {% else %}
       <p class="muted">No template text is stored for this draft (it was generated before polish checks existed). Read the whole text before accepting it.</p>
       {% endif %}
+      {% if can('review_polish') %}
       <div class="btn-row">
         <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/accept-polish">
           <button class="btn" type="submit">Accept polished text as {{ user.full_name }}</button>
@@ -204,6 +648,7 @@
         </form>
         {% endif %}
       </div>
+      {% endif %}
     </div>
     {% endif %}
     {% if draft.submitted_at %}
@@ -211,10 +656,17 @@
       <summary>View content (as submitted, read only)</summary>
       <pre class="draft-text">{{ draft.content }}</pre>
     </details>
+    {% if can('start_correction') %}
     <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/correction">
       <p class="muted">Submitted drafts are locked. A correction starts a new version from this text.</p>
       <button class="btn secondary" type="submit">Start a correction (new version)</button>
     </form>
+    {% endif %}
+    {% elif not can('edit_draft') %}
+    <details>
+      <summary>View content (read only)</summary>
+      <pre class="draft-text">{{ draft.content }}</pre>
+    </details>
     {% else %}
     <details>
       <summary>View / edit content</summary>
@@ -226,7 +678,7 @@
     </details>
     {% endif %}
     <div class="btn-row">
-      {% if draft.polish_review != 'pending' %}
+      {% if draft.polish_review != 'pending' and can('export_draft') %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/export">
         <input type="hidden" name="fmt" value="pdf">
         <button class="btn" type="submit">Export PDF</button>
@@ -236,13 +688,75 @@
         <button class="btn" type="submit">Export DOCX</button>
       </form>
       {% endif %}
-      {% if not draft.submitted_at %}
-      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted"
-            data-confirm="Record that this draft was submitted to the authority now?">
-        <button class="btn secondary" type="submit">Record as submitted</button>
+      {% if life == 'drafted' and can('approve_draft') and not draft.placeholders and draft.polish_review != 'pending' %}
+      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/approve"
+            data-confirm="Approve this text as what will be sent to the authority?">
+        <button class="btn secondary" type="submit">Approve the final text as {{ user.full_name }}</button>
       </form>
       {% endif %}
     </div>
+    {% if life == 'drafted' and can('approve_draft') and draft.placeholders %}
+    <p class="muted">Fill in the {{ draft.placeholders|length }} open placeholder(s) before approving the text. Only approved text can be recorded as sent.</p>
+    {% endif %}
+    {% if life == 'approved' and can('record_submission') %}
+    {% set choices = sent_choices.get(draft.id, []) %}
+    <details class="send-form"{{ ' open' if choices }}>
+      <summary>Record as sent</summary>
+      <form method="post" enctype="multipart/form-data" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted">
+        <div class="field">
+          <label for="sent-at-{{ draft.id }}">Time the authority shows for the submission (UTC)</label>
+          <input type="datetime-local" id="sent-at-{{ draft.id }}" name="submitted_at" aria-describedby="sent-at-help-{{ draft.id }}">
+          <p class="field-msg" id="sent-at-help-{{ draft.id }}">Leave empty for now. A time more than 15 minutes ago needs the authority's reference or receipt, or the record is marked unverified.</p>
+        </div>
+        <fieldset class="field">
+          <legend>The file you sent</legend>
+          {% for f in choices|reverse %}
+          <label class="checkbox-row"><input type="radio" name="sent_file" value="{{ f.sha256 }}"{{ ' checked' if loop.first }}>
+            {{ f.fmt|upper }} exported {{ f.at|localtime(tz) }} <span class="hash" title="{{ f.sha256 }}">sha256 {{ f.sha256[:12] }}</span></label>
+          {% endfor %}
+          <label class="checkbox-row"><input type="radio" name="sent_file" value="upload"{{ ' checked' if not choices }}> Another file: upload it below</label>
+          <label class="visually-hidden" for="sent-upload-{{ draft.id }}">File you sent</label>
+          <input type="file" id="sent-upload-{{ draft.id }}" name="sent_upload">
+          <p class="field-msg">Corvin keeps only the file's SHA-256 hash, not the file.</p>
+        </fieldset>
+        <div class="field">
+          <label for="sent-ref-{{ draft.id }}">The authority's reference</label>
+          <input type="text" id="sent-ref-{{ draft.id }}" name="authority_reference" maxlength="200">
+        </div>
+        <div class="field">
+          <label for="sent-receipt-{{ draft.id }}">The authority's receipt, if you have one</label>
+          <input type="file" id="sent-receipt-{{ draft.id }}" name="receipt_upload">
+        </div>
+        <button class="btn" type="submit">Record as sent</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if life == 'sent' and can('record_submission') %}
+    <details class="send-form">
+      <summary>The authority's answer</summary>
+      <form method="post" enctype="multipart/form-data" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/authority-answer">
+        <fieldset class="field">
+          <legend>What the authority answered</legend>
+          <label class="checkbox-row"><input type="radio" name="outcome" value="accepted" checked> Accepted the report</label>
+          <label class="checkbox-row"><input type="radio" name="outcome" value="rejected"> Rejected the report or asked for a correction</label>
+          <label class="checkbox-row"><input type="radio" name="outcome" value="receipt"> Only sent a receipt or reference</label>
+        </fieldset>
+        <div class="field">
+          <label for="answer-ref-{{ draft.id }}">The authority's reference</label>
+          <input type="text" id="answer-ref-{{ draft.id }}" name="authority_reference" maxlength="200">
+        </div>
+        <div class="field">
+          <label for="answer-receipt-{{ draft.id }}">Receipt</label>
+          <input type="file" id="answer-receipt-{{ draft.id }}" name="receipt_upload">
+        </div>
+        <div class="field">
+          <label for="answer-note-{{ draft.id }}">What the authority said (needed for a rejection, at least {{ min_reason_length }} characters)</label>
+          <textarea id="answer-note-{{ draft.id }}" name="note" rows="2" maxlength="5000"></textarea>
+        </div>
+        <button class="btn secondary" type="submit">Record the answer</button>
+      </form>
+    </details>
+    {% endif %}
   </div>
   {% endfor %}
 </div>
@@ -251,7 +765,8 @@
 <div class="card">
   <h3>Audit trail</h3>
   <p><a href="/api/incidents/{{ incident.id }}/audit/export">Download machine-verifiable JSON export</a>
-    <span class="muted">(every event below is hash-chained to the one before it)</span></p>
+    <span class="muted">(every event below is hash-chained to the one before it; the export also holds
+      keyed hashes of this incident's records, so a change made outside Corvin fails verification)</span></p>
   <ul class="timeline">
     {% for e in events %}
     <li><span class="ts">{{ e.created_at|localtime(tz, '%Y-%m-%d %H:%M:%S') }}</span>

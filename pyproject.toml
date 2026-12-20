@@ -1,7 +1,7 @@
 [project]
 name = "corvin"
 version = "0.2.0"
-description = "Compliance-aware incident-response orchestrator: DORA / NIS2 / GDPR classification, deadline clocks, grounded draft notifications, tamper-evident audit trail."
+description = "Compliance system of record beside security operations: DORA / NIS2 / GDPR classification, deadline clocks, grounded draft notifications, tamper-evident audit trail."
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
 

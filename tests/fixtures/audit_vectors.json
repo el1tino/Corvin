@@ -1,0 +1,194 @@
+{
+  "about": "Corvin audit format 3 test vectors (brief item M1). Three chained events from the genesis hash and a format 2 checkpoint over them. canonical_body and canonical_link are the RFC 8785 forms that are hashed with SHA-256; body is the object that canonical_body is made from. The checkpoint key is a published test key. Checked by tests/test_audit_format_v3.py (Python) and scripts/check_audit_vectors.mjs (JavaScript).",
+  "genesis_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "events": [
+    {
+      "seq": 1,
+      "event_type": "incident.created",
+      "created_at": "2026-12-19T08:15:00.123456+00:00",
+      "incident_id": "2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d",
+      "actor_id": null,
+      "actor_label": "system",
+      "summary": "Incident created from a signed alert: tietojenkalastelu €4 300 😂",
+      "payload": {
+        "title": "Pöytäkirja \"lainattu\" \\ polku/osa",
+        "control": "rivi\nsarake\ttab\u0001\u001f",
+        "numbers": [
+          56.0,
+          0.1,
+          1e+21,
+          1e-07,
+          1e-06,
+          -0.0,
+          9007199254740991,
+          333333333.3333333,
+          4.5
+        ],
+        "keys": {
+          "דּ": "dalet",
+          "😂": "emoji",
+          "ö": "o",
+          "€": "euro",
+          "1": "one",
+          "10": "ten",
+          "": "empty",
+          "A": "upper",
+          "a": "lower"
+        },
+        "literals": [
+          null,
+          true,
+          false,
+          {},
+          []
+        ]
+      },
+      "salt": "00112233445566778899aabbccddeeff",
+      "hash_version": 3,
+      "hash_alg": "sha-256",
+      "body": {
+        "format": "corvin-audit/3",
+        "hash_alg": "sha-256",
+        "seq": 1,
+        "event_type": "incident.created",
+        "created_at": "2026-12-19T08:15:00.123456+00:00",
+        "incident_id": "2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d",
+        "actor_id": null,
+        "actor_label": "system",
+        "summary": "Incident created from a signed alert: tietojenkalastelu €4 300 😂",
+        "payload": {
+          "title": "Pöytäkirja \"lainattu\" \\ polku/osa",
+          "control": "rivi\nsarake\ttab\u0001\u001f",
+          "numbers": [
+            56.0,
+            0.1,
+            1e+21,
+            1e-07,
+            1e-06,
+            -0.0,
+            9007199254740991,
+            333333333.3333333,
+            4.5
+          ],
+          "keys": {
+            "דּ": "dalet",
+            "😂": "emoji",
+            "ö": "o",
+            "€": "euro",
+            "1": "one",
+            "10": "ten",
+            "": "empty",
+            "A": "upper",
+            "a": "lower"
+          },
+          "literals": [
+            null,
+            true,
+            false,
+            {},
+            []
+          ]
+        },
+        "salt": "00112233445566778899aabbccddeeff"
+      },
+      "canonical_body": "{\"actor_id\":null,\"actor_label\":\"system\",\"created_at\":\"2026-12-19T08:15:00.123456+00:00\",\"event_type\":\"incident.created\",\"format\":\"corvin-audit/3\",\"hash_alg\":\"sha-256\",\"incident_id\":\"2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d\",\"payload\":{\"control\":\"rivi\\nsarake\\ttab\\u0001\\u001f\",\"keys\":{\"\":\"empty\",\"1\":\"one\",\"10\":\"ten\",\"A\":\"upper\",\"a\":\"lower\",\"ö\":\"o\",\"€\":\"euro\",\"😂\":\"emoji\",\"דּ\":\"dalet\"},\"literals\":[null,true,false,{},[]],\"numbers\":[56,0.1,1e+21,1e-7,0.000001,0,9007199254740991,333333333.3333333,4.5],\"title\":\"Pöytäkirja \\\"lainattu\\\" \\\\ polku/osa\"},\"salt\":\"00112233445566778899aabbccddeeff\",\"seq\":1,\"summary\":\"Incident created from a signed alert: tietojenkalastelu €4 300 😂\"}",
+      "body_hash": "a4940fe999c5376f185e2da377f41649d6ca8570d387261b40ff9d01468ef4d1",
+      "canonical_link": "{\"body_hash\":\"a4940fe999c5376f185e2da377f41649d6ca8570d387261b40ff9d01468ef4d1\",\"format\":\"corvin-audit-link/3\",\"hash_alg\":\"sha-256\",\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"seq\":1}",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "6295f338d3270a72845d7cfd2373810da295b25bc84a6b40a3888553db6580b0"
+    },
+    {
+      "seq": 2,
+      "event_type": "classification.confirmed",
+      "created_at": "2026-12-19T09:02:41+00:00",
+      "incident_id": "2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d",
+      "actor_id": "8f14e45f-ceea-467e-a2b3-1c2d3e4f5a6b",
+      "actor_label": "Cara Compliance (compliance)",
+      "summary": "Cara Compliance (compliance) confirmed the classification for this incident",
+      "payload": {
+        "classification_run_id": "run-1",
+        "results": {
+          "dora": {
+            "reportable": true,
+            "share": 12.5
+          }
+        }
+      },
+      "salt": "ffeeddccbbaa99887766554433221100",
+      "hash_version": 3,
+      "hash_alg": "sha-256",
+      "body": {
+        "format": "corvin-audit/3",
+        "hash_alg": "sha-256",
+        "seq": 2,
+        "event_type": "classification.confirmed",
+        "created_at": "2026-12-19T09:02:41+00:00",
+        "incident_id": "2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d",
+        "actor_id": "8f14e45f-ceea-467e-a2b3-1c2d3e4f5a6b",
+        "actor_label": "Cara Compliance (compliance)",
+        "summary": "Cara Compliance (compliance) confirmed the classification for this incident",
+        "payload": {
+          "classification_run_id": "run-1",
+          "results": {
+            "dora": {
+              "reportable": true,
+              "share": 12.5
+            }
+          }
+        },
+        "salt": "ffeeddccbbaa99887766554433221100"
+      },
+      "canonical_body": "{\"actor_id\":\"8f14e45f-ceea-467e-a2b3-1c2d3e4f5a6b\",\"actor_label\":\"Cara Compliance (compliance)\",\"created_at\":\"2026-12-19T09:02:41+00:00\",\"event_type\":\"classification.confirmed\",\"format\":\"corvin-audit/3\",\"hash_alg\":\"sha-256\",\"incident_id\":\"2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d\",\"payload\":{\"classification_run_id\":\"run-1\",\"results\":{\"dora\":{\"reportable\":true,\"share\":12.5}}},\"salt\":\"ffeeddccbbaa99887766554433221100\",\"seq\":2,\"summary\":\"Cara Compliance (compliance) confirmed the classification for this incident\"}",
+      "body_hash": "76910a69cd694141b6335d0c68d5d86f1a9c15d36fa02b645a667b5614a765b4",
+      "canonical_link": "{\"body_hash\":\"76910a69cd694141b6335d0c68d5d86f1a9c15d36fa02b645a667b5614a765b4\",\"format\":\"corvin-audit-link/3\",\"hash_alg\":\"sha-256\",\"prev_hash\":\"6295f338d3270a72845d7cfd2373810da295b25bc84a6b40a3888553db6580b0\",\"seq\":2}",
+      "prev_hash": "6295f338d3270a72845d7cfd2373810da295b25bc84a6b40a3888553db6580b0",
+      "hash": "5b09708160282faa3ca60a9d8ea75457bc59eef585bb6dfb56466b8c695ea4bc"
+    },
+    {
+      "seq": 3,
+      "event_type": "settings.updated",
+      "created_at": "2026-12-19T10:00:00+00:00",
+      "incident_id": null,
+      "actor_id": null,
+      "actor_label": "system",
+      "summary": "Settings changed",
+      "payload": {},
+      "salt": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+      "hash_version": 3,
+      "hash_alg": "sha-256",
+      "body": {
+        "format": "corvin-audit/3",
+        "hash_alg": "sha-256",
+        "seq": 3,
+        "event_type": "settings.updated",
+        "created_at": "2026-12-19T10:00:00+00:00",
+        "incident_id": null,
+        "actor_id": null,
+        "actor_label": "system",
+        "summary": "Settings changed",
+        "payload": {},
+        "salt": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+      },
+      "canonical_body": "{\"actor_id\":null,\"actor_label\":\"system\",\"created_at\":\"2026-12-19T10:00:00+00:00\",\"event_type\":\"settings.updated\",\"format\":\"corvin-audit/3\",\"hash_alg\":\"sha-256\",\"incident_id\":null,\"payload\":{},\"salt\":\"0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f\",\"seq\":3,\"summary\":\"Settings changed\"}",
+      "body_hash": "bd5931ae0e77228327197ae99039b3f9655b5efba173e0eb30fef81e00982666",
+      "canonical_link": "{\"body_hash\":\"bd5931ae0e77228327197ae99039b3f9655b5efba173e0eb30fef81e00982666\",\"format\":\"corvin-audit-link/3\",\"hash_alg\":\"sha-256\",\"prev_hash\":\"5b09708160282faa3ca60a9d8ea75457bc59eef585bb6dfb56466b8c695ea4bc\",\"seq\":3}",
+      "prev_hash": "5b09708160282faa3ca60a9d8ea75457bc59eef585bb6dfb56466b8c695ea4bc",
+      "hash": "ac4191c95e6a26e8c131f10440175fdb985e0b396f34701b42e1d5ef7bfdd6db"
+    }
+  ],
+  "checkpoint": {
+    "public_key": "tIxmSO9zi7VjFrFOrdCDY/QBXl5yadZB3dD2FocYu3Y=",
+    "signed_message": "{\"events\":3,\"format\":\"corvin-audit-checkpoint/2\",\"hash\":\"ac4191c95e6a26e8c131f10440175fdb985e0b396f34701b42e1d5ef7bfdd6db\",\"hash_alg\":\"sha-256\",\"issued_at\":\"2026-12-19T10:15:00+00:00\",\"key_id\":\"647b9dbf3e4bbbfa\",\"seq\":3,\"sig_alg\":\"ed25519\"}",
+    "checkpoint": {
+      "format": "corvin-audit-checkpoint/2",
+      "seq": 3,
+      "hash": "ac4191c95e6a26e8c131f10440175fdb985e0b396f34701b42e1d5ef7bfdd6db",
+      "events": 3,
+      "issued_at": "2026-12-19T10:15:00+00:00",
+      "key_id": "647b9dbf3e4bbbfa",
+      "sig_alg": "ed25519",
+      "hash_alg": "sha-256",
+      "signature": "BlnXOmZWxpt7l82RkQPmD/cwlyB8p8K7UJiKd7QS+Le2qC3AUgEu2Zs/3UDEWR2+/6vNPmSbqP0nPcKFE0kOBg=="
+    }
+  }
+}

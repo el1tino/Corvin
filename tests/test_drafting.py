@@ -28,6 +28,7 @@ def _context(**facts_overrides):
             "detected_at": "2026-01-10 08:00:00",
             "awareness_at": "2026-01-10 08:00:00",
             "classification_confirmed_at": "2026-01-10 09:00:00",
+            "classified_as_major_at": "2026-01-10 09:00:00",
         },
         "classification": {
             "explanations": [

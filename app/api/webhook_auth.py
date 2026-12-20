@@ -1,41 +1,103 @@
-"""Token authentication and rate limiting for the generic webhook endpoint.
+"""Who sent a webhook call, from its signature alone (brief item H2).
 
-Build spec: "a rate-limited and token-authenticated webhook". The MVP runs
-as a single process (see docker-compose.yml), so an in-memory sliding
-window is sufficient; if this is ever scaled to multiple workers, swap the
-counter for a shared store (e.g. Redis) without changing the call site.
+Each sending system has its own secret (two while one is being replaced)
+and signs the Standard Webhooks way: HMAC-SHA256, keyed with the base64
+bytes after "whsec_", over "{webhook-id}.{webhook-timestamp}.{body}", sent
+as "v1,<base64>" in webhook-signature (several, space-separated, may be
+sent). The source is whichever configured secret produced a matching
+signature; nothing in the payload can name another. A timestamp more than
+five minutes from Corvin's clock is refused, so a captured call cannot be
+replayed later, and within that window the message ID catches a replay.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
-import time
-from collections import deque
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
-from fastapi import Header, HTTPException, status
+from ..config import WebhookSource, get_settings, webhook_key
 
-from ..config import get_settings
+TOLERANCE = timedelta(minutes=5)
+# A message ID goes into the signed text with a "." after it, so it may not
+# hold one (Standard Webhooks); IDs are short tokens such as "msg_2KWP...".
+_MESSAGE_ID = re.compile(r"^[A-Za-z0-9_\-:]{1,200}$")
 
-_request_log: deque[float] = deque()
+
+class WebhookAuthError(Exception):
+    """The call is not proven to come from a known source. `source` is set
+    when the signature was good but the call is still refused (stale)."""
+
+    def __init__(self, detail: str, *, source: str | None = None, message_id: str | None = None):
+        super().__init__(detail)
+        self.source = source
+        self.message_id = message_id
 
 
-def verify_webhook_token(x_webhook_token: str | None = Header(default=None)) -> None:
-    settings = get_settings()
-    if x_webhook_token is None or not hmac.compare_digest(x_webhook_token, settings.webhook_token):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing webhook token"
+@dataclass(frozen=True)
+class SignedCall:
+    source: str
+    message_id: str
+
+
+def _signature(key: bytes, message_id: str, timestamp: str, body: bytes) -> bytes:
+    return hmac.new(key, f"{message_id}.{timestamp}.".encode() + body, hashlib.sha256).digest()
+
+
+def _offered(header: str) -> list[bytes]:
+    found = []
+    for entry in header.split():
+        version, _, value = entry.partition(",")
+        if version == "v1" and value:
+            try:
+                found.append(base64.b64decode(value, validate=True))
+            except ValueError:
+                continue
+    return found
+
+
+def verify(
+    headers: Mapping[str, str], body: bytes, sources: Mapping[str, WebhookSource], now: datetime
+) -> SignedCall:
+    """The source and message ID of a correctly signed call, or WebhookAuthError."""
+    message_id = headers.get("webhook-id") or ""
+    timestamp = headers.get("webhook-timestamp") or ""
+    offered = _offered(headers.get("webhook-signature") or "")
+    if not (message_id and timestamp and offered):
+        raise WebhookAuthError(
+            "Sign the call: webhook-id, webhook-timestamp and webhook-signature are required"
+        )
+    if not _MESSAGE_ID.match(message_id):
+        raise WebhookAuthError("webhook-id must be 1 to 200 letters, digits, '_', '-' or ':'")
+    if not timestamp.isdigit() or len(timestamp) > 10:
+        raise WebhookAuthError(
+            "webhook-timestamp must be whole seconds since 1970 (UTC)", message_id=message_id
         )
 
+    source = None
+    for name, configured in sources.items():
+        for secret in configured.secrets:
+            expected = _signature(webhook_key(secret), message_id, timestamp, body)
+            # Every secret and offered signature is compared, in constant time.
+            if any(hmac.compare_digest(expected, candidate) for candidate in offered):
+                source = source or name
+    if source is None:
+        raise WebhookAuthError("No configured source's secret produced this signature", message_id=message_id)
 
-def enforce_rate_limit() -> None:
-    settings = get_settings()
-    now = time.monotonic()
-    window_start = now - 60.0
-    while _request_log and _request_log[0] < window_start:
-        _request_log.popleft()
-    if len(_request_log) >= settings.webhook_rate_limit_per_minute:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Webhook rate limit exceeded; please retry later",
+    sent_at = datetime.fromtimestamp(int(timestamp), UTC)
+    if abs(now - sent_at) > TOLERANCE:
+        raise WebhookAuthError(
+            "webhook-timestamp is more than 5 minutes from the server's clock; sign the call when sending it",
+            source=source,
+            message_id=message_id,
         )
-    _request_log.append(now)
+    return SignedCall(source, message_id)
+
+
+def _limit_for(source: str) -> int:
+    """Calls a minute the source may make (WEBHOOK_SOURCES)."""
+    return get_settings().webhook_sources[source].rate_limit_per_minute

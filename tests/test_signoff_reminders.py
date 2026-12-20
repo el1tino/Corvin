@@ -2,10 +2,13 @@
 
 While a classification is not confirmed no deadline clock runs, so the
 deadline reminders are silent. These reminders fill that gap without
-claiming a legal deadline: one before the 24-hour mark after awareness
-(REMINDER_SIGNOFF_LEAD_MINUTES, default 4 hours before) and one when it
-passes, both worded as "classification not confirmed". An open incident
-with no awareness time gets its own reminder, since no clock can start.
+claiming a legal deadline. They count down to the earliest provisional
+24-hour deadline (brief item C8): 12 hours before it, again
+REMINDER_SIGNOFF_LEAD_MINUTES (default 4 hours) before it and when it
+passes, all worded "classification not confirmed" and "provisional". An
+open incident with no awareness time gets its own reminder, since no clock
+can start. tests/test_provisional_deadlines.py covers the 12-hour step and
+the Finnish and DORA-only settings.
 """
 
 from datetime import datetime, timedelta
@@ -14,8 +17,10 @@ import pytest
 from conftest import DEMO_WEBHOOK_PAYLOAD, bearer, post_webhook
 from test_reminders import FakeChannel, reminder_events, send
 
-AWARE = datetime.fromisoformat(DEMO_WEBHOOK_PAYLOAD["awareness_at"])
-MARK = AWARE + timedelta(hours=24)
+DETECTED = datetime.fromisoformat(DEMO_WEBHOOK_PAYLOAD["detected_at"])
+# Settings not set, so NIS2 counts and its early warning runs from the
+# earlier of detection and awareness: the earliest provisional deadline.
+MARK = DETECTED + timedelta(hours=24)
 
 
 @pytest.fixture()
@@ -40,9 +45,9 @@ def test_default_is_four_hours_before_the_24_hour_mark():
     assert Settings().reminder_signoff_lead_minutes == 240
 
 
-def test_reminds_before_and_when_the_24_hour_mark_passes(db, unconfirmed_id):
+def test_reminds_before_and_when_the_provisional_deadline_passes(db, unconfirmed_id):
     channel = FakeChannel()
-    assert send(db, [channel], MARK - timedelta(hours=5)) == []  # outside the 4-hour lead
+    assert send(db, [channel], MARK - timedelta(hours=13)) == []  # more than 12 hours to go
     send(db, [channel], MARK - timedelta(hours=3))
     send(db, [channel], MARK - timedelta(hours=2))  # already sent: not again
     send(db, [channel], MARK + timedelta(minutes=30))
@@ -50,8 +55,8 @@ def test_reminds_before_and_when_the_24_hour_mark_passes(db, unconfirmed_id):
 
     subjects = [s for s, _ in channel.sent]
     assert subjects == [
-        "Corvin: classification not confirmed, 24 hours since awareness in 3h",
-        "Corvin: classification not confirmed, 24 hours since awareness passed 30m ago",
+        "Corvin: classification not confirmed, provisional deadline in 3h",
+        "Corvin: classification not confirmed, provisional deadline passed 30m ago",
     ]
     before, after = (text for _, text in channel.sent)
     for text in (before, after):
@@ -65,8 +70,10 @@ def test_reminds_before_and_when_the_24_hour_mark_passes(db, unconfirmed_id):
 
 def test_lead_time_is_configurable(db, unconfirmed_id):
     channel = FakeChannel()
-    assert send(db, [channel], MARK - timedelta(hours=3), reminder_signoff_lead_minutes=60) == []
-    assert send(db, [channel], MARK - timedelta(minutes=50), reminder_signoff_lead_minutes=60)
+    send(db, [channel], MARK - timedelta(hours=3), reminder_signoff_lead_minutes=60)
+    send(db, [channel], MARK - timedelta(minutes=50), reminder_signoff_lead_minutes=60)
+    kinds = [e.payload["kind"] for e in reminder_events(db)]
+    assert kinds == ["signoff_halfway", "signoff_due_soon"]  # 3 hours to go is not yet "due soon"
 
 
 def test_confirmed_incidents_get_deadline_reminders_instead(app_client, db, unconfirmed_id):
@@ -97,15 +104,25 @@ def test_unclassified_incident_also_counts_as_not_confirmed(app_client, db):
     channel = FakeChannel()
     send(db, [channel], MARK - timedelta(hours=1))
     assert [s for s, _ in channel.sent] == [
-        "Corvin: classification not confirmed, 24 hours since awareness in 1h"
+        "Corvin: classification not confirmed, provisional deadline in 1h"
     ]
     assert f"/incidents/{incident_id}" in channel.sent[0][1]
 
 
+def _without_awareness(client) -> str:
+    """Only a manual incident can lack an awareness time: an alert's starts
+    at its receipt (brief item H2)."""
+    resp = client.post(
+        "/api/incidents",
+        json={"title": "Entered by hand", "detected_at": DEMO_WEBHOOK_PAYLOAD["detected_at"], "facts": {}},
+        headers=bearer(client, "analyst"),
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
 def test_open_incident_without_awareness_time_is_reminded_once(app_client, db):
-    payload = {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-NOAWARE"}
-    payload.pop("awareness_at")
-    incident_id = post_webhook(app_client, payload)["id"]
+    incident_id = _without_awareness(app_client)
     channel = FakeChannel()
     send(db, [channel], MARK)
     send(db, [channel], MARK + timedelta(days=1))
@@ -113,7 +130,7 @@ def test_open_incident_without_awareness_time_is_reminded_once(app_client, db):
     assert "no deadline clocks" in channel.sent[0][1]
 
     app_client.post(f"/api/incidents/{incident_id}/close", headers=bearer(app_client, "compliance"))
-    closed_too = post_webhook(app_client, {**payload, "source_reference": "PS-NOAWARE-2"})["id"]
+    closed_too = _without_awareness(app_client)
     app_client.post(f"/api/incidents/{closed_too}/close", headers=bearer(app_client, "compliance"))
     later = FakeChannel()
     send(db, [later], MARK + timedelta(days=2))
@@ -134,3 +151,4 @@ def test_settings_page_explains_signoff_reminders(app_client, monkeypatch):
     app_client.post("/login", data={"username": USERS["admin"][0], "password": PASSWORD})
     page = app_client.get("/settings").text
     assert "classification is not confirmed" in page and "240 minutes before" in page
+    assert "12 hours before" in page

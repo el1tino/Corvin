@@ -7,6 +7,7 @@ clicking through the UI produce identical audit events and behavior.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -17,27 +18,38 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from ..auth.deps import get_dashboard_user, resolve_user
+from ..audit import records
+from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
 from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
-from ..config import get_settings
+from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
 from ..drafting.llm_client import llm_configured, residency_status
-from ..models import CustomerConfig, Draft, Incident, IncidentSource, Role, User
+from ..models import Approval, CustomerConfig, Draft, DraftStatus, Incident, IncidentSource, User
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
-from ..schemas.config import ENTITY_TYPES, REGIMES, CustomerConfigIn
+from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
 from ..schemas.facts import FACT_FIELDS, IncidentFacts
 from ..services import (
     applicability_service,
+    approval_service,
     clock_service,
     dashboard_service,
+    deadline_service,
     draft_service,
+    erasure_service,
     incident_service,
+    lease_service,
+    permissions,
+    profile_service,
+    reminder_service,
+    review_service,
 )
-from ..services.config_service import ConfigValidationError, update_customer_config
+from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
+from ..services.permissions import Action
 from ..services.user_service import end_sessions
 from .deps import get_customer_config
 
@@ -54,6 +66,7 @@ def _localtime(dt: datetime | None, tz_name: str, fmt: str = "%Y-%m-%d %H:%M %Z"
 
 templates.env.filters["localtime"] = _localtime
 templates.env.globals["relative_due"] = dashboard_service.relative_due
+templates.env.globals["provisional_due"] = dashboard_service.provisional_due
 
 
 def dashboard_url(view: str = dashboard_service.DEFAULT_VIEW, q: str = "", page: int = 1) -> str:
@@ -74,6 +87,25 @@ _BOOL_FACTS = {
 }
 templates.env.globals["fact_fields"] = FACT_FIELDS
 templates.env.globals["polish_diff"] = draft_service.polish_diff
+# For _check.html, on the incident and settings pages (brief item C6).
+templates.env.globals["check_status_text"] = approval_service.STATUS_TEXT
+templates.env.globals["check_kind_labels"] = approval_service.KIND_LABELS
+templates.env.globals["min_reason_length"] = approval_service.MIN_REASON_LENGTH
+templates.env.globals["held_kinds"] = approval_service.HELD_KINDS
+templates.env.globals["erasure_kinds"] = approval_service.ERASURE_KINDS
+
+
+def _check_items(user: User, checks) -> list[dict[str, Any]]:
+    """Second-person checks with what this person may do with each."""
+    return [
+        {
+            "check": check,
+            "state": approval_service.status_key(check),
+            "refusal": approval_service.why_not(user, check),
+            "may_settle_alone": approval_service.may_settle_alone(user, check),
+        }
+        for check in checks
+    ]
 
 
 def _redirect(url: str, *, msg: str | None = None, err: str | None = None) -> RedirectResponse:
@@ -89,7 +121,15 @@ def _render(request: Request, name: str, user: User | None, config: CustomerConf
     return templates.TemplateResponse(
         request,
         name,
-        {"user": user, "tz": config.default_timezone, "entity_name": config.entity_name, **ctx},
+        {
+            "user": user,
+            "tz": config.default_timezone,
+            "entity_name": config.entity_name,
+            # can('record_submission'): the same policy the routes enforce, so a
+            # page never offers a button its user would be refused.
+            "can": lambda action: user is not None and permissions.allowed(user, Action(action)),
+            **ctx,
+        },
     )
 
 
@@ -120,6 +160,19 @@ def _facts_from_form(form) -> dict:
         except ValueError:
             facts[field] = raw
     return facts
+
+
+class FactsFormError(ValueError):
+    """A fact on a form failed validation; the message names it."""
+
+
+def _validated_facts(form) -> dict:
+    try:
+        return IncidentFacts(**_facts_from_form(form)).to_engine_dict()
+    except ValidationError as exc:
+        err = exc.errors()[0]
+        field = ".".join(str(part) for part in err["loc"]) or "facts"
+        raise FactsFormError(f"Nothing saved. {field}: {err['msg'].removeprefix('Value error, ')}") from None
 
 
 def _incident_or_redirect(db: Session, incident_id: str) -> Incident | RedirectResponse:
@@ -178,7 +231,7 @@ def dashboard(
     q: str = "",
     page: str = "1",
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.VIEW)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     if view not in dashboard_service.VIEWS:
@@ -206,6 +259,8 @@ def dashboard(
         q=q,
         has_any=data.has_any,
         now=now,
+        held_settings=(len(settings_checks(db)) if permissions.allowed(user, Action.CHANGE_SETTINGS) else 0),
+        reminder_health=reminder_service.health(db, get_settings(), now=now),
     )
 
 
@@ -248,6 +303,8 @@ SETTINGS_SECTIONS = [
 ]
 _SETTINGS_FIELDS = [field for _, fields in SETTINGS_SECTIONS for field, _, _ in fields]
 _REGIME_LABELS = {"dora": "DORA", "nis2": "NIS2", "gdpr": "GDPR"}
+# Per authority: may a report go without a reference or receipt (brief item H1)?
+REFERENCE_FLAGS = {f"{key}_reference_optional": label for key, label in _REGIME_LABELS.items()}
 
 
 def _settings_values(config: CustomerConfig) -> dict[str, Any]:
@@ -257,31 +314,47 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["regimes"] = list(config.regimes or [])
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
+    for field in REFERENCE_FLAGS:
+        values[field] = bool(getattr(config, field))
+    values["retention_days"] = dict(config.retention_days or {})
     return values
 
 
-def _render_settings(request, user, config, values, errors, status_code=200):
+def _render_settings(request, db, user, config, values, errors, status_code=200):
     settings = get_settings()
     response = _render(
         request,
         "settings.html",
         user,
         config,
+        checks=_check_items(user, settings_checks(db)),
+        # The reason field matters only once applicability is set up.
+        applicability_configured=applicability_service.for_config(config).configured,
         sections=SETTINGS_SECTIONS,
         values=values,
         errors=errors,
         entity_types=ENTITY_TYPES,
         regime_labels=[(regime, _REGIME_LABELS[regime]) for regime in REGIMES],
+        reference_flags=REFERENCE_FLAGS,
+        retention_types=RETENTION_TYPES,
+        max_retention_days=MAX_RETENTION_DAYS,
         # Judged on the form's values, like the residency result below.
         applicability=applicability_service.assess(
             values["entity_type"], values["regimes"], values["nis2_override_reason"]
         ),
         reminders={
             "channels": [n.name for n in build_notifiers(settings)],
-            "lead_minutes": settings.reminder_lead_minutes,
+            "stages": reminder_service.describe_stages(parse_reminder_stages(settings.reminder_stages)),
             "signoff_lead_minutes": settings.reminder_signoff_lead_minutes,
             "include_title": settings.reminder_include_title,
             "scheduled": settings.reminder_interval_seconds > 0,
+            "max_attempts": settings.reminder_max_attempts,
+            "escalation": {
+                contact: (minutes, channels)
+                for contact, minutes, channels in reminder_service.escalation_steps(settings)
+            },
+            "heartbeat": bool(settings.reminder_heartbeat_url),
+            "last_completed_at": lease_service.last_completed(db, lease_service.REMINDERS),
         },
         residency={
             "hosting_region": config.hosting_region,
@@ -307,23 +380,20 @@ def _render_settings(request, user, config, values, errors, status_code=200):
 @router.get("/settings")
 def settings_page(
     request: Request,
-    user: User = Depends(get_dashboard_user),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CHANGE_SETTINGS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err="Only an admin can change settings")
-    return _render_settings(request, user, config, _settings_values(config), errors={})
+    return _render_settings(request, db, user, config, _settings_values(config), errors={})
 
 
 @router.post("/settings")
 async def settings_submit(
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.CHANGE_SETTINGS)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    if user.role is not Role.ADMIN:
-        return _redirect("/dashboard", err="Only an admin can change settings")
     form = await request.form()
     values = {field: (form.get(field) or "").strip() for field in _SETTINGS_FIELDS}
     # An unticked checkbox is simply absent from the form.
@@ -332,24 +402,37 @@ async def settings_submit(
     values["regimes"] = form.getlist("regimes")
     values["nis2_override_reason"] = (form.get("nis2_override_reason") or "").strip()
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
+    for field in REFERENCE_FLAGS:
+        values[field] = form.get(field) == "true"
+    # An empty box means no period (brief item H5).
+    values["retention_days"] = {
+        name: (form.get(f"retention_{name}") or "").strip() or None for name in RETENTION_TYPES
+    }
+    values["reason"] = (form.get("reason") or "").strip()
     try:
         validated = CustomerConfigIn(**values)
     except ValidationError as exc:
         errors = {str(err["loc"][0]): err["msg"].removeprefix("Value error, ") for err in exc.errors()}
-        return _render_settings(request, user, config, values, errors, status_code=422)
+        return _render_settings(request, db, user, config, values, errors, status_code=422)
     try:
-        changes = update_customer_config(db, config, validated.model_dump(), user)
+        update = update_customer_config(
+            db, config, validated.model_dump(exclude={"reason"}), user, reason=validated.reason
+        )
     except ConfigValidationError as exc:
-        return _render_settings(request, user, config, values, {exc.field: str(exc)}, status_code=422)
-    if not changes:
-        return _redirect("/settings", msg="No changes to save")
-    return _redirect("/settings", msg=f"Saved {len(changes)} change(s); recorded in the audit trail")
+        return _render_settings(request, db, user, config, values, {exc.field: str(exc)}, status_code=422)
+    except approval_service.ApprovalReasonError as exc:
+        return _render_settings(request, db, user, config, values, {"reason": str(exc)}, status_code=422)
+    saved = f"Saved {len(update.changes)} change(s); recorded in the audit trail" if update.changes else ""
+    if update.held is not None:
+        held = "The change that stops a regime applying is held for a second person's check"
+        return _redirect("/settings", msg=f"{saved}. {held}" if saved else held)
+    return _redirect("/settings", msg=saved or "No changes to save")
 
 
 @router.get("/incidents/new")
 def incident_new_page(
     request: Request,
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     return _render(request, "incident_new.html", user, config)
@@ -357,15 +440,21 @@ def incident_new_page(
 
 @router.post("/incidents/new")
 async def incident_new_submit(
-    request: Request, db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
 ):
     form = await request.form()
+    try:
+        facts = _validated_facts(form)
+    except FactsFormError as exc:
+        return _redirect("/incidents/new", err=str(exc))
     incident = incident_service.create_incident(
         db,
         title=form.get("title", "").strip() or "Untitled incident",
         description=form.get("description", ""),
         source=IncidentSource.MANUAL,
-        facts=IncidentFacts(**_facts_from_form(form)).to_engine_dict(),
+        facts=facts,
         detected_at=_parse_form_datetime(form.get("detected_at")),
         awareness_at=_parse_form_datetime(form.get("awareness_at")),
         created_by=user,
@@ -378,7 +467,7 @@ def incident_detail(
     incident_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.VIEW)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     incident = _incident_or_redirect(db, incident_id)
@@ -392,10 +481,25 @@ def incident_detail(
         if confirmed_run
         else set()
     )
+    # What people did. The records.committed events (keyed hashes of the
+    # incident's records, brief item H4) are in the export and on the Audit page.
     events = (
-        db.execute(select(AuditEvent).where(AuditEvent.incident_id == incident.id).order_by(AuditEvent.seq))
+        db.execute(
+            select(AuditEvent)
+            .where(AuditEvent.incident_id == incident.id, AuditEvent.event_type != records.COMMIT_EVENT)
+            .order_by(AuditEvent.seq)
+        )
         .scalars()
         .all()
+    )
+    major_at = clock_service.dora_classified_as_major_at(incident)
+    profile = profile_service.governing(db, incident)
+    # The newest run may be on the facts a repeat alert proposed, not yet
+    # the incident's own (brief item C3).
+    run_on_proposal = bool(
+        latest_run
+        and incident.fact_proposal
+        and latest_run.facts_snapshot == {**incident.facts, **incident.fact_proposal["facts"]}
     )
     return _render(
         request,
@@ -405,12 +509,166 @@ def incident_detail(
         incident=incident,
         latest_run=latest_run,
         confirmed_run=confirmed_run,
-        facts_changed_since_run=bool(latest_run and latest_run.facts_snapshot != incident.facts),
+        facts_changed_since_run=bool(
+            latest_run and latest_run.facts_snapshot != incident.facts and not run_on_proposal
+        ),
+        run_on_proposal=run_on_proposal,
+        review_comparison=_review_comparison(confirmed_run, latest_run) if incident.review_opened_at else [],
+        proposal_rows=_proposal_rows(incident),
+        review_owner=review_service.owner(incident, confirmed_run),
+        confirm_contested=(
+            approval_service.confirm_needs_check(incident, latest_run)
+            if latest_run and not latest_run.is_confirmed
+            else {}
+        ),
+        checks=_check_items(user, reversed(incident.approvals)),
+        # The Corvin exports an approved draft can have been sent as (brief item H1).
+        sent_choices={
+            d.id: draft_service.exported_files(db, d)
+            for d in incident.drafts
+            if d.status is DraftStatus.APPROVED
+        },
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
+        provisional=clock_service.provisional_deadlines(incident, profile),
+        provisional_note=(
+            clock_service.CHECK_PENDING_NOTE
+            if incident.classification_confirmed_at
+            else clock_service.PROVISIONAL_NOTE
+        ),
+        no_awareness_note=clock_service.NO_AWARENESS_NOTE,
+        missing_facts=({} if incident.classification_confirmed_at else _labelled_missing_facts(latest_run)),
+        open_obligations=incident_service.open_obligations(incident),
+        major_at=major_at,
+        awareness_to_major=(
+            _span(major_at - incident.awareness_at) if major_at and incident.awareness_at else None
+        ),
+        profile=profile,
+        profile_text=profile_service.describe(profile),
+        profile_stale=profile_service.run_is_behind(incident, confirmed_run),
+        entity_types=ENTITY_TYPES,
+        regime_labels=[(r, r.upper()) for r in REGIMES],
+        deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
+        anchor_labels=clock_service.ANCHOR_LABELS,
+        closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
+        erasure_bases=erasure_service.BASES,
+        # An erased incident can't be changed (brief item H5): offer nothing.
+        **({"can": lambda action: False} if incident.erased_at else {}),
+        erasure_waiting=any(
+            c.kind == approval_service.KIND_ERASURE and c.is_open for c in incident.approvals
+        ),
         met=clock_service.met_milestones(incident),
+        unchecked=clock_service.unchecked_milestones(incident),
         available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
         events=events,
+        reminders=(reminders := reminder_service.reminders_for(db, incident)),
+        open_reminders=[r for r in reminders if r.is_open],
+        escalation_steps=reminder_service.escalation_steps(get_settings()),
         now=datetime.now(UTC),
+    )
+
+
+def _labelled_missing_facts(run) -> dict[str, list[str]]:
+    """incident_service.missing_facts with the labels of the facts form."""
+    labels = {f.name: f.label for f in FACT_FIELDS}
+    return {
+        framework: [labels.get(name, name.replace("_", " ")) for name in names]
+        for framework, names in incident_service.missing_facts(run).items()
+    }
+
+
+def _proposal_rows(incident: Incident) -> list[tuple[str, str, str]]:
+    """(fact label, value now, value the repeat alert sent), in form order."""
+    if not incident.fact_proposal:
+        return []
+    proposed = incident.fact_proposal["facts"]
+    labels = {f.name: f.label for f in FACT_FIELDS}
+    order = [f.name for f in FACT_FIELDS] + sorted(k for k in proposed if k not in labels)
+    return [
+        (
+            labels.get(name, name.replace("_", " ")),
+            review_service.value_text(incident.facts.get(name)),
+            review_service.value_text(proposed[name]),
+        )
+        for name in order
+        if name in proposed
+    ]
+
+
+def _review_comparison(confirmed_run, latest_run) -> list[tuple[str, str, str]]:
+    """(regime, confirmed result, newest result) for each regime the
+    confirmed decision evaluated, while a review is open."""
+    if confirmed_run is None or latest_run is None:
+        return []
+    return [
+        (fw.upper(), before["result"], latest_run.results.get(fw, {}).get("result", before["result"]))
+        for fw, before in confirmed_run.results.items()
+        if before["result"] != "not_applicable"
+    ]
+
+
+def _span(delta) -> str:
+    """'2h 05m', '1d 3h'."""
+    minutes = max(0, int(delta.total_seconds() // 60))
+    days, minutes = divmod(minutes, 1440)
+    hours, minutes = divmod(minutes, 60)
+    return f"{days}d {hours}h" if days else f"{hours}h {minutes:02d}m"
+
+
+def _deadline_versions(events: list[AuditEvent]) -> list[dict[str, Any]]:
+    """Recorded deadline versions, newest first, with times parsed for display."""
+    versions = []
+    for event in reversed(events):
+        items = [
+            (framework, d["label"], datetime.fromisoformat(d["due_at"]), d["provisional"])
+            for framework, clock in event.payload.get("clocks", {}).items()
+            for d in clock["deadlines"]
+        ]
+        versions.append(
+            {
+                "version": event.payload.get("version"),
+                "trigger": event.payload.get("trigger"),
+                "at": event.created_at,
+                "actor": event.actor_label,
+                "items": sorted(items, key=lambda item: item[2]),
+            }
+        )
+    return versions
+
+
+@router.post("/incidents/{incident_id}/profile")
+async def incident_profile_submit(
+    incident_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CORRECT_PROFILE)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    form = await request.form()
+    changes = {
+        "entity_type": str(form.get("entity_type") or ""),
+        "member_state": str(form.get("member_state") or "").strip(),
+        "regimes": form.getlist("regimes"),
+        "nis2_identified_entity": form.get("nis2_identified_entity") == "true",
+        "nis2_override_reason": str(form.get("nis2_override_reason") or "").strip(),
+    }
+    try:
+        held = profile_service.correct(
+            db, incident, actor=user, changes=changes, reason=str(form.get("reason") or "")
+        )
+    except profile_service.ProfileCorrectionError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    if held is not None:
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg="Correction held for a second person's check: it would move a deadline later or drop "
+            "a regime",
+        )
+    db.refresh(incident)
+    return _redirect(
+        f"/incidents/{incident.id}",
+        msg=f"Regulatory profile corrected to version {incident.regulatory_profile['version']}",
     )
 
 
@@ -419,26 +677,98 @@ async def incident_facts_submit(
     incident_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.EDIT_FACTS)),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
     form = await request.form()
-    incident_service.update_facts(
-        db,
-        incident,
-        facts=IncidentFacts(**_facts_from_form(form)).to_engine_dict(),
-        detected_at=_parse_form_datetime(form.get("detected_at")),
-        awareness_at=_parse_form_datetime(form.get("awareness_at")),
-        actor=user,
-    )
+    try:
+        facts = _validated_facts(form)
+    except FactsFormError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    try:
+        held = incident_service.update_facts(
+            db,
+            incident,
+            facts=facts,
+            detected_at=_parse_form_datetime(form.get("detected_at")),
+            awareness_at=_parse_form_datetime(form.get("awareness_at")),
+            actor=user,
+            reason=str(form.get("change_reason") or ""),
+        )
+    except approval_service.ApprovalReasonError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}")
+    if held is not None:
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg="Facts updated. The new time would move a deadline later, so it is held for a second "
+            "person's check",
+        )
+    if incident.review_opened_at is not None:
+        return _redirect(
+            f"/incidents/{incident.id}", msg="Facts updated. They change the classification: review it below"
+        )
     return _redirect(f"/incidents/{incident.id}", msg="Facts updated. Re-run classification")
+
+
+@router.post("/incidents/{incident_id}/awareness")
+def incident_awareness_submit(
+    incident_id: str,
+    awareness_at: str = Form(""),
+    use: str = Form(""),
+    change_reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.EDIT_FACTS)),
+):
+    """Confirm the awareness time as shown, give another one, or take the
+    sending system's claim (brief item H2)."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        target = incident.claimed_awareness_at if use == "claim" else _parse_form_datetime(awareness_at)
+    except ValueError:
+        return _redirect(
+            f"/incidents/{incident.id}", err="Nothing saved. Give the time as date and time (UTC)"
+        )
+    try:
+        held = incident_service.confirm_awareness(
+            db, incident, awareness_at=target, actor=user, reason=change_reason
+        )
+    except (incident_service.AwarenessError, approval_service.ApprovalReasonError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}")
+    if held is not None:
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg="The new awareness time would move a deadline later, so it is held for a second "
+            "person's check",
+        )
+    return _redirect(f"/incidents/{incident.id}", msg=f"Awareness time confirmed by {user.display_label()}")
+
+
+@router.post("/incidents/{incident_id}/reminders/acknowledge")
+def incident_reminders_acknowledge(
+    incident_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.ACKNOWLEDGE_REMINDERS)),
+):
+    """Someone is on it: the open reminders stop escalating (brief item H3)."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    count = reminder_service.acknowledge(db, incident, actor=user)
+    if not count:
+        return _redirect(f"/incidents/{incident.id}", msg="No reminder was waiting for acknowledgement")
+    noun = "reminder" if count == 1 else "reminders"
+    return _redirect(
+        f"/incidents/{incident.id}", msg=f"{count} {noun} acknowledged by {user.display_label()}"
+    )
 
 
 @router.post("/incidents/{incident_id}/classify")
 def incident_classify_submit(
-    incident_id: str, db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)
+    incident_id: str, db: Session = Depends(get_db), user: User = Depends(page_permission(Action.CLASSIFY))
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
@@ -451,27 +781,266 @@ def incident_classify_submit(
 def incident_confirm_submit(
     incident_id: str,
     run_id: str = Form(...),
+    reason: str = Form(""),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.CONFIRM_CLASSIFICATION)),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
     try:
-        incident_service.confirm_classification(db, incident, run_id, user)
-    except incident_service.StaleClassificationError as exc:
+        incident_service.confirm_classification(db, incident, run_id, user, reason=reason)
+    except (
+        incident_service.StaleClassificationError,
+        incident_service.ProposalPendingError,
+        approval_service.ApprovalReasonError,
+    ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    if approval_service.blocking(incident):
+        return _redirect(
+            f"/incidents/{incident.id}",
+            msg=f"Classification confirmed by {user.display_label()}. A second person must check it",
+        )
     return _redirect(f"/incidents/{incident.id}", msg=f"Classification confirmed by {user.display_label()}")
 
 
-@router.post("/incidents/{incident_id}/close")
-def incident_close_submit(
-    incident_id: str, db: Session = Depends(get_db), user: User = Depends(get_dashboard_user)
+def _check_or_redirect(
+    db: Session, incident_id: str | None, approval_id: str, back: str, kinds: frozenset[str] | None
+) -> Approval | RedirectResponse:
+    """The check, if it belongs where the form was: an incident, or a page
+    for checks on no incident (Settings, the Audit page's erasures), which
+    names the kinds it shows."""
+    check = db.get(Approval, approval_id)
+    if check is None or check.incident_id != incident_id or (kinds is not None and check.kind not in kinds):
+        return _redirect(back, err="Check not found")
+    return check
+
+
+def _approved_text(check: Approval) -> str:
+    if check.kind == approval_service.KIND_ERASURE:
+        return "Checked: the incident was erased"
+    if check.kind == approval_service.KIND_PAYLOAD_ERASURE:
+        return f"Checked: {check.payload.get('count', 0)} quarantined payload(s) were erased"
+    if check.kind in approval_service.HELD_KINDS:
+        return "Reviewed: the change stays" if check.emergency_at else "Change checked and applied"
+    return "Decision checked"
+
+
+def _rejected_text(check: Approval) -> str:
+    if check.kind in approval_service.ERASURE_KINDS:
+        return "You disagreed: nothing was erased"
+    if check.kind in approval_service.HELD_KINDS:
+        return "You disagreed: the change was " + ("undone" if check.emergency_at else "not applied")
+    if check.kind == approval_service.KIND_SUBMISSION:
+        return "You disagreed: the submission no longer counts and the milestone is open again"
+    return "You disagreed: the classification is back under review"
+
+
+def _alone_text(check: Approval) -> str:
+    done = "Applied" if check.kind in approval_service.HELD_KINDS else "Settled"
+    return f"{done} alone on the emergency path. Someone else must review it afterwards"
+
+
+_STEPS = {
+    "approve": (
+        lambda db, check, user, text: approval_service.approve(db, check, actor=user, note=text),
+        _approved_text,
+    ),
+    "reject": (
+        lambda db, check, user, text: approval_service.reject(db, check, actor=user, note=text),
+        _rejected_text,
+    ),
+    "emergency": (
+        lambda db, check, user, text: approval_service.settle_alone(db, check, actor=user, reason=text),
+        _alone_text,
+    ),
+}
+
+
+# Settings shows the checks on no incident except the erasures, which are
+# on the Audit page.
+_SETTINGS_KINDS = frozenset(approval_service.HELD_KINDS)
+
+
+def _decide_check(
+    db: Session,
+    incident_id: str | None,
+    approval_id: str,
+    verb: str,
+    user: User,
+    text: str,
+    *,
+    back: str | None = None,
+    kinds: frozenset[str] | None = None,
+):
+    back = back or f"/incidents/{incident_id}"
+    check = _check_or_redirect(db, incident_id, approval_id, back, kinds)
+    if isinstance(check, RedirectResponse):
+        return check
+    step, done = _STEPS[verb]
+    try:
+        step(db, check, user, text)
+    except (
+        approval_service.ApprovalNotAllowed,
+        approval_service.ApprovalReasonError,
+        approval_service.ApprovalClosedError,
+    ) as exc:
+        return _redirect(back, err=str(exc))
+    return _redirect(back, msg=done(check))
+
+
+@router.post("/incidents/{incident_id}/approvals/{approval_id}/approve")
+def incident_check_approve(
+    incident_id: str,
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, incident_id, approval_id, "approve", user, note)
+
+
+@router.post("/incidents/{incident_id}/approvals/{approval_id}/reject")
+def incident_check_reject(
+    incident_id: str,
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, incident_id, approval_id, "reject", user, note)
+
+
+@router.post("/incidents/{incident_id}/approvals/{approval_id}/emergency")
+def incident_check_settle_alone(
+    incident_id: str,
+    approval_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, incident_id, approval_id, "emergency", user, reason)
+
+
+@router.post("/settings/approvals/{approval_id}/approve")
+def settings_check_approve(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(
+        db, None, approval_id, "approve", user, note, back="/settings", kinds=_SETTINGS_KINDS
+    )
+
+
+@router.post("/settings/approvals/{approval_id}/reject")
+def settings_check_reject(
+    approval_id: str,
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(db, None, approval_id, "reject", user, note, back="/settings", kinds=_SETTINGS_KINDS)
+
+
+@router.post("/settings/approvals/{approval_id}/emergency")
+def settings_check_settle_alone(
+    approval_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.DECIDE_CHECK)),
+):
+    return _decide_check(
+        db, None, approval_id, "emergency", user, reason, back="/settings", kinds=_SETTINGS_KINDS
+    )
+
+
+@router.post("/incidents/{incident_id}/erasure")
+def incident_erasure_request(
+    incident_id: str,
+    basis: str = Form(""),
+    note: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.ERASE_PERSONAL_DATA)),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
-    incident_service.close_incident(db, incident, actor=user)
+    try:
+        erasure_service.request_incident_erasure(db, incident, actor=user, basis=basis, note=note)
+    except (erasure_service.ErasureError, erasure_service.ErasureInputError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident.id}",
+        msg="Erasure asked for. Nothing is erased until a second person agrees",
+    )
+
+
+@router.post("/incidents/{incident_id}/proposal/accept")
+def incident_proposal_accept(
+    incident_id: str, db: Session = Depends(get_db), user: User = Depends(page_permission(Action.EDIT_FACTS))
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        incident_service.accept_fact_proposal(db, incident, user)
+    except incident_service.NoProposalError as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident.id}", msg="Facts from the repeat alert accepted. Review and confirm below"
+    )
+
+
+@router.post("/incidents/{incident_id}/proposal/reject")
+def incident_proposal_reject(
+    incident_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CONFIRM_CLASSIFICATION)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        incident_service.reject_fact_proposal(db, incident, user, reason=reason)
+    except (incident_service.NoProposalError, incident_service.ProposalReasonError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    return _redirect(
+        f"/incidents/{incident.id}",
+        msg="Facts from the repeat alert rejected. Re-confirm the classification below",
+    )
+
+
+@router.post("/incidents/{incident_id}/close")
+async def incident_close_submit(
+    incident_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CLOSE_INCIDENT)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    form = await request.form()
+    try:
+        incident_service.close_incident(
+            db,
+            incident,
+            actor=user,
+            exception=str(form.get("exception") or "") or None,
+            justification=str(form.get("justification") or ""),
+        )
+    except (
+        incident_service.ClosureBlockedError,
+        incident_service.ClosureExceptionError,
+        incident_service.ReviewOpenError,
+        approval_service.ApprovalPendingError,
+    ) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+    if incident.closure_exception:
+        return _redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")
     return _redirect(f"/incidents/{incident.id}", msg="Incident closed")
 
 
@@ -491,7 +1060,7 @@ def incident_generate_draft_submit(
     framework: str = Form(...),
     stage: str = Form(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.GENERATE_DRAFT)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
     incident = _incident_or_redirect(db, incident_id)
@@ -520,7 +1089,7 @@ def incident_edit_draft_submit(
     draft_id: str,
     content: str = Form(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.EDIT_DRAFT)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
@@ -548,7 +1117,7 @@ def incident_accept_polish_submit(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.REVIEW_POLISH)),
 ):
     return _polish_action(
         db, incident_id, draft_id, user, draft_service.accept_polish, "Polished text accepted"
@@ -560,7 +1129,7 @@ def incident_discard_polish_submit(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.REVIEW_POLISH)),
 ):
     return _polish_action(
         db, incident_id, draft_id, user, draft_service.discard_polish, "Polish discarded; template text kept"
@@ -572,7 +1141,7 @@ def incident_start_correction_submit(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.START_CORRECTION)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
@@ -587,23 +1156,136 @@ def incident_start_correction_submit(
     )
 
 
-@router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
-def incident_mark_draft_submitted(
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/approve")
+def incident_approve_draft(
     incident_id: str,
     draft_id: str,
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.APPROVE_DRAFT)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
         return draft
     try:
-        draft_service.mark_draft_submitted(db, draft, actor=user)
+        draft_service.approve_draft(db, draft, actor=user)
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc))
     return _redirect(
-        f"/incidents/{incident_id}", msg="Recorded as submitted. Dependent clocks now run from this time"
+        f"/incidents/{incident_id}",
+        msg="Text approved. Export it, send that file to the authority, then record it as sent",
     )
+
+
+_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+async def _uploaded(item) -> tuple[str, str] | None:
+    """(sha256, file name) of a file chosen in a form, or None. Only the
+    hash is kept: Corvin stores no copy of what was sent (brief item H1)."""
+    if not isinstance(item, StarletteUploadFile) or not item.filename:
+        return None
+    digest, size = hashlib.sha256(), 0
+    while chunk := await item.read(1024 * 1024):
+        size += len(chunk)
+        if size > _MAX_UPLOAD_BYTES:
+            raise ValueError("The file is larger than 50 MB")
+        digest.update(chunk)
+    return digest.hexdigest(), item.filename[:200]
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
+async def incident_mark_draft_submitted(
+    incident_id: str,
+    draft_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
+):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    # Closing the form removes the temporary files of the uploads.
+    async with request.form() as form:
+        try:
+            submitted_at = _parse_form_datetime(str(form.get("submitted_at") or ""))
+            choice = str(form.get("sent_file") or "upload")
+            sent_name = None
+            if choice == "upload":
+                upload = await _uploaded(form.get("sent_upload"))
+                if upload is None:
+                    raise ValueError("Choose the exported file you sent, or upload the file you sent")
+                choice, sent_name = upload
+            receipt = await _uploaded(form.get("receipt_upload"))
+        except ValueError as exc:
+            return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}")
+        reference = str(form.get("authority_reference") or "")
+    try:
+        draft = draft_service.mark_draft_submitted(
+            db,
+            draft,
+            actor=user,
+            submitted_at=submitted_at,
+            sent_file_sha256=choice,
+            sent_file_name=sent_name,
+            authority_reference=reference,
+            receipt_sha256=receipt[0] if receipt else None,
+        )
+    except draft_service.AlreadySubmittedError as exc:
+        return _redirect(f"/incidents/{incident_id}", msg=f"{exc}: nothing more was recorded")
+    except draft_service.DraftNotAllowedError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}")
+    if not draft.submission_verified:
+        return _redirect(
+            f"/incidents/{incident_id}",
+            msg=(
+                "Recorded as sent, but unverified: there is no reference or receipt for this time. "
+                "Add the authority's answer when it comes. A second person must check it"
+            ),
+        )
+    return _redirect(
+        f"/incidents/{incident_id}",
+        msg="Recorded as sent. Dependent clocks now run from this time; a second person must check it",
+    )
+
+
+_ANSWER_TEXT = {
+    "accepted": "Recorded: the authority accepted it",
+    "rejected": "Recorded: the authority rejected it. Its deadline is due again; start a correction",
+    "receipt": "Recorded the authority's receipt",
+}
+
+
+@router.post("/incidents/{incident_id}/drafts/{draft_id}/authority-answer")
+async def incident_authority_answer(
+    incident_id: str,
+    draft_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
+):
+    draft = _draft_or_redirect(db, incident_id, draft_id)
+    if isinstance(draft, RedirectResponse):
+        return draft
+    async with request.form() as form:
+        outcome = str(form.get("outcome") or "")
+        if outcome not in draft_service.ANSWERS:
+            return _redirect(
+                f"/incidents/{incident_id}", err="Nothing recorded. Choose the authority's answer"
+            )
+        try:
+            receipt = await _uploaded(form.get("receipt_upload"))
+            draft_service.record_authority_answer(
+                db,
+                draft,
+                outcome=outcome,
+                actor=user,
+                authority_reference=str(form.get("authority_reference") or ""),
+                receipt_sha256=receipt[0] if receipt else None,
+                note=str(form.get("note") or ""),
+            )
+        except (ValueError, draft_service.DraftNotAllowedError) as exc:
+            return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}")
+    return _redirect(f"/incidents/{incident_id}", msg=_ANSWER_TEXT[outcome])
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/export")
@@ -612,7 +1294,7 @@ def incident_export_draft_submit(
     draft_id: str,
     fmt: str = Form(...),
     db: Session = Depends(get_db),
-    user: User = Depends(get_dashboard_user),
+    user: User = Depends(page_permission(Action.EXPORT_DRAFT)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):

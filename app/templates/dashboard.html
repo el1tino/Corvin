@@ -14,7 +14,7 @@
 <div class="page-head">
   <div>
     <h1>Incidents</h1>
-    <p class="muted">Most urgent first: overdue, then the nearest statutory deadline, then anything waiting on a person.</p>
+    <p class="muted">Most urgent first: overdue, then the nearest deadline (statutory, or provisional before sign-off), then anything waiting on a person.</p>
   </div>
   {% if has_any %}
   <form class="search" method="get" action="/dashboard" role="search">
@@ -26,6 +26,30 @@
   </form>
   {% endif %}
 </div>
+
+{% set rh = reminder_health %}
+{% if rh.configured and (rh.stale or rh.failed or rh.unacknowledged) %}
+<div class="reminder-health">
+  {% if rh.stale %}
+  <p class="flash flash-error" role="alert">{% if rh.last_completed_at %}Deadline reminders have not run since {{ rh.last_completed_at|localtime(tz) }}.{% else %}Deadline reminders have not run yet.{% endif %}
+    Until they do, nobody is told about deadlines: check the reminder worker and the app's log.</p>
+  {% endif %}
+  {% if rh.failed %}
+  <p class="flash flash-error" role="alert">{% for d in rh.failed %}A reminder on incident <a href="/incidents/{{ d.reminder.incident_id }}">#{{ d.reminder.incident_id[:8] }}</a> could not be delivered by {{ d.channel }}{% if d.audience != 'team' %} to the {{ d.audience }} contact{% endif %}. {% endfor %}
+    Check the channel settings; the incident page shows the error.</p>
+  {% endif %}
+  {% if rh.unacknowledged %}
+  <p class="flash flash-warn" role="note">Reminders waiting for acknowledgement:
+    {% for i in rh.unacknowledged %}<a href="/incidents/{{ i.id }}">{{ i.title }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}
+    Open the incident and acknowledge them, or they go to the deputy and management contacts.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if held_settings %}
+  <p class="flash flash-warn" role="note">A change to Settings waits for a second person.
+    <a href="/settings#checks-heading">Review it in Settings</a>.</p>
+{% endif %}
 
 {% if not has_any %}
   <div class="card empty">
@@ -97,6 +121,11 @@
               <span class="deadline-rel {{ 'overdue' if row.is_overdue else ('soon' if row.is_due_soon) }}">{{ relative_due(due, now) }}</span>
               <span class="muted">{{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}
                 &middot; {{ due|localtime(tz) }}</span>
+            {% elif row.provisional %}
+              {% set due = row.provisional.deadline.due_at %}
+              <span class="deadline-rel provisional">{{ provisional_due(due, now) }}</span>
+              <span class="muted">{{ row.provisional.framework.upper() }} {{ row.provisional.deadline.label.lower() }}
+                <em>(provisional)</em> &middot; {{ due|localtime(tz) }}</span>
             {% else %}
               <span class="muted">none</span>
             {% endif %}

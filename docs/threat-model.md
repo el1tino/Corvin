@@ -1,0 +1,83 @@
+# Threat model
+
+This page covers what Corvin protects, from whom, how, and what it leaves
+open. Updated 20 December 2026.
+
+## What Corvin holds
+
+- **Details of live incidents.** This includes weaknesses that may not be
+  fixed yet: the most useful thing an attacker could read.
+- **Personal data about affected people.** It lives inside incident
+  descriptions, facts and drafts. From hash format 4 it is encrypted with a
+  key per incident.
+- **Decisions and evidence.** Classifications, who confirmed them,
+  deadlines, submitted notifications and authority receipts. Their value
+  depends on nobody being able to change them quietly.
+- **Secrets.** The JWT key, webhook secrets, the checkpoint signing key or
+  signer token, and any AI provider key.
+
+## Who might attack
+
+| Who | What they want |
+|---|---|
+| An outside attacker on the network | Sign in, read incidents, or fake alerts |
+| An alert source that was hijacked, or text an attacker put inside an alert | Run script in a user's browser, mislead the AI drafting, flood the intake |
+| A user with a role (analyst, compliance, admin) | Hide a late decision, backdate a time, or mark an incident "not reportable" alone |
+| Someone with database or host access | Rewrite or delete history, or read personal data |
+| The attacker already inside the bank | Learn what the bank knows about them |
+
+## Where the trust boundaries are
+
+- **Into Corvin:**
+  - alert sources post signed webhooks;
+  - browsers use a session cookie, and API clients use a bearer token.
+- **Out of Corvin:**
+  - the database;
+  - the optional AI provider (EU-only by default);
+  - email and Slack for reminders;
+  - the checkpoint signer and checkpoint stores.
+
+## Threats and what answers them
+
+| Threat | What Corvin does | What is still open |
+|---|---|---|
+| Forged, replayed or oversized alerts | A secret per source and a timestamped signature; replays are refused, and a duplicate alert returns the existing incident. The source comes from whichever secret verified, never from the payload. There is a size limit, invalid payloads are quarantined, and limits are set per source. | |
+| Hostile text inside an alert | Pages escape all text, and a strict Content Security Policy blocks inline script. Reportability is decided by rules, never by the AI. AI polish may only change prose (facts, numbers, dates and names are checked), and a person accepts the diff. | Spreadsheet formula escaping only matters if a CSV export is added. |
+| Password guessing or a stolen password | bcrypt hashes. An account locks after repeated failures, and attempts from one address are capped. Sessions last 8 hours and end at logout, at a password reset and when an account is deactivated. | No two-factor sign-in yet. |
+| Requests forged from another site | The cookie is SameSite=Lax, form posts get an origin check, and framing is blocked. | No CSRF tokens (the origin check covers form posts). |
+| One user deciding alone, or changing a decision quietly | Every action is a hash-chained audit event. The records behind decisions are committed to the chain. A borderline "not reportable", a recorded submission, a clock override, an applicability exclusion and an erasure each need a second person. | |
+| Someone with database access rewriting or deleting history | The verifier finds edits and broken links. Signed checkpoints kept elsewhere show deleted or rewritten events. A separate signer keeps the key off the app host and refuses to sign a changed past. On Postgres, triggers refuse UPDATE, DELETE and TRUNCATE. | The app's database role still owns the tables and could drop the triggers (M4). Whoever controls the signer and every checkpoint store could re-sign history; there are no outside timestamps yet (M3). |
+| Personal data kept too long | Content is encrypted per incident, and erasure with a second person destroys the keys. Records past their retention period are listed. | Backups keep the keys until they expire. Events written before format 4 keep their text (demo data only). |
+| Data leaving the EU through the AI | An EU check on the endpoint actually in use. A non-EU endpoint needs both the environment setting and an admin's confirmation. | |
+| A deadline missed because a reminder failed silently | Reminders retry, and failures are shown on the dashboard and logged. | |
+| A deployment left on default secrets | In production the app refuses placeholder and short secrets, and never creates the demo accounts. | |
+
+## If Corvin itself is breached
+
+Corvin knows which weaknesses a bank has not fixed yet, so it is a target in
+its own right.
+
+**What an attacker with the app host and database could do**
+
+- Read every open incident, including personal data, since the incidents'
+  keys are in the same database.
+- Add events.
+
+**What they could not do without the signer:** get a checkpoint for a
+changed or shortened past.
+
+**What to do**
+
+1. Treat the breach as an incident. It may itself be reportable under DORA
+   and GDPR.
+2. Rotate every secret: the JWT key, webhook secrets, the signer token and
+   key (see [audit-signer.md](audit-signer.md)), and any AI key.
+3. Verify the trail against checkpoints held outside the breached hosts.
+4. If you must restore, follow [backup-and-restore.md](backup-and-restore.md)
+   and check the restored trail against the same checkpoints.
+
+## Not covered here
+
+Physical security, the security of the hosting platform, and the AI
+provider's own handling of data. The planned work that closes the open
+points above is in [roadmap.md](roadmap.md).

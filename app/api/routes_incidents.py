@@ -6,14 +6,24 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from ..auth.deps import get_current_user, require_analyst
+from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import Incident, IncidentSource, IncidentStatus, User
-from ..schemas.incident import ClassificationConfirmIn, IncidentCreateManual, IncidentFactsUpdate
-from ..services import incident_service
+from ..schemas.incident import (
+    AwarenessIn,
+    ClassificationConfirmIn,
+    ErasureIn,
+    IncidentCloseIn,
+    IncidentCreateManual,
+    IncidentFactsUpdate,
+    ProfileCorrectionIn,
+    ProposalRejectIn,
+)
+from ..services import approval_service, erasure_service, incident_service, profile_service, reminder_service
 from ..services.dashboard_service import search_clause
+from ..services.permissions import Action
 from .deps import get_incident_or_404
-from .serializers import serialize_incident
+from .serializers import serialize_incident, serialize_reminder
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -26,7 +36,7 @@ def list_incidents(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(api_permission(Action.VIEW)),
 ) -> list[dict]:
     """Newest first. The total matching count is in the X-Total-Count header."""
     conditions = [search_clause(q)]
@@ -44,6 +54,7 @@ def list_incidents(
         .options(
             selectinload(Incident.classification_runs),
             selectinload(Incident.drafts),
+            selectinload(Incident.approvals),
             selectinload(Incident.confirmed_by),
         )
         .order_by(Incident.created_at.desc(), Incident.id.desc())
@@ -57,7 +68,7 @@ def list_incidents(
 def create_incident_manual(
     payload: IncidentCreateManual,
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.CREATE_INCIDENT)),
 ) -> dict:
     incident = incident_service.create_incident(
         db,
@@ -74,7 +85,7 @@ def create_incident_manual(
 
 @router.get("/{incident_id}")
 def get_incident(
-    incident: Incident = Depends(get_incident_or_404), user: User = Depends(get_current_user)
+    incident: Incident = Depends(get_incident_or_404), user: User = Depends(api_permission(Action.VIEW))
 ) -> dict:
     return serialize_incident(incident)
 
@@ -82,26 +93,84 @@ def get_incident(
 @router.patch("/{incident_id}/facts")
 def update_incident_facts(
     payload: IncidentFactsUpdate,
+    response: Response,
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
 ) -> dict:
-    incident_service.update_facts(
-        db,
-        incident,
-        facts=payload.facts.to_engine_dict(),
-        detected_at=payload.detected_at,
-        awareness_at=payload.awareness_at,
-        actor=user,
-    )
+    """Store new facts and times. A time that would move a deadline later
+    on a confirmed incident is held for a second person: 202, with the check
+    in `approvals`."""
+    try:
+        held = incident_service.update_facts(
+            db,
+            incident,
+            facts=payload.facts.to_engine_dict(),
+            detected_at=payload.detected_at,
+            awareness_at=payload.awareness_at,
+            actor=user,
+            reason=payload.reason,
+        )
+    except approval_service.ApprovalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
     return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/awareness")
+def confirm_awareness(
+    payload: AwarenessIn,
+    response: Response,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
+) -> dict:
+    """Confirm the awareness time as it stands, or give the right one (brief
+    item H2). The person is recorded by name. A time that would move a
+    deadline later on a confirmed incident is held for a second person: 202,
+    with the check in `approvals`."""
+    try:
+        held = incident_service.confirm_awareness(
+            db, incident, awareness_at=payload.awareness_at, actor=user, reason=payload.reason
+        )
+    except incident_service.AwarenessClosedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except incident_service.AwarenessError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except approval_service.ApprovalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return serialize_incident(incident)
+
+
+@router.get("/{incident_id}/reminders")
+def list_reminders(
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.VIEW)),
+) -> dict:
+    """The incident's reminders, newest first, with each delivery's state."""
+    return {"reminders": [serialize_reminder(r) for r in reminder_service.reminders_for(db, incident)]}
+
+
+@router.post("/{incident_id}/reminders/acknowledge")
+def acknowledge_reminders(
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.ACKNOWLEDGE_REMINDERS)),
+) -> dict:
+    """Someone is on it: stop the escalation of the open reminders (brief
+    item H3). Answers how many were acknowledged; 0 when none were open."""
+    return {"acknowledged": reminder_service.acknowledge(db, incident, actor=user)}
 
 
 @router.post("/{incident_id}/classify")
 def classify_incident(
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.CLASSIFY)),
 ) -> dict:
     incident_service.run_classification(db, incident, user)
     return serialize_incident(incident)
@@ -112,22 +181,130 @@ def confirm_incident_classification(
     payload: ClassificationConfirmIn,
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.CONFIRM_CLASSIFICATION)),
 ) -> dict:
     try:
-        incident_service.confirm_classification(db, incident, payload.classification_run_id, user)
-    except incident_service.StaleClassificationError as exc:
+        incident_service.confirm_classification(
+            db, incident, payload.classification_run_id, user, reason=payload.reason
+        )
+    except (incident_service.StaleClassificationError, incident_service.ProposalPendingError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except approval_service.ApprovalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return serialize_incident(incident)
 
 
-@router.post("/{incident_id}/close")
-def close_incident(
+@router.post("/{incident_id}/proposal/accept")
+def accept_fact_proposal(
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
-    user: User = Depends(require_analyst),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
 ) -> dict:
-    incident_service.close_incident(db, incident, actor=user)
+    """Accept the facts a repeat alert proposed as a new version of the
+    incident's facts. The classification review stays open until a run is
+    confirmed."""
+    try:
+        incident_service.accept_fact_proposal(db, incident, user)
+    except incident_service.NoProposalError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/proposal/reject")
+def reject_fact_proposal(
+    body: ProposalRejectIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.CONFIRM_CLASSIFICATION)),
+) -> dict:
+    """Keep the incident's facts and drop the ones a repeat alert proposed,
+    with a reason. The rules are re-run on the facts as they are, ready to be
+    re-confirmed."""
+    try:
+        incident_service.reject_fact_proposal(db, incident, user, reason=body.reason)
+    except incident_service.NoProposalError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except incident_service.ProposalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/close")
+def close_incident(
+    body: IncidentCloseIn | None = None,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.CLOSE_INCIDENT)),
+) -> dict:
+    body = body or IncidentCloseIn()
+    try:
+        incident_service.close_incident(
+            db, incident, actor=user, exception=body.exception, justification=body.justification
+        )
+    except incident_service.ClosureBlockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": str(exc),
+                "open_deadlines": [
+                    {
+                        "framework": o.framework,
+                        "milestone": o.deadline.label,
+                        "due_at": o.deadline.due_at.isoformat(),
+                    }
+                    for o in exc.open_deadlines
+                ],
+            },
+        ) from exc
+    except (incident_service.ReviewOpenError, approval_service.ApprovalPendingError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(exc)}) from exc
+    except incident_service.ClosureExceptionError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/profile")
+def correct_profile(
+    body: ProfileCorrectionIn,
+    response: Response,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.CORRECT_PROFILE)),
+) -> dict:
+    """Correct the profile frozen at confirmation. The deadlines follow the
+    new version at once; earlier versions stay in the deadline history. A
+    correction that would move a deadline later or drop a regime is held
+    for a second person: 202, with the check in `approvals`."""
+    try:
+        held = profile_service.correct(
+            db, incident, actor=user, changes=body.model_dump(exclude={"reason"}), reason=body.reason
+        )
+    except profile_service.ProfileCorrectionError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
+    db.refresh(incident)
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/erasure", status_code=status.HTTP_202_ACCEPTED)
+def request_erasure(
+    body: ErasureIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.ERASE_PERSONAL_DATA)),
+) -> dict:
+    """Ask for a closed incident to be erased (brief item H5): `basis` is one
+    of retention_ended, erasure_request or entered_by_mistake, and `note`
+    says why. Nothing is erased until a different person agrees: 202, with
+    the check in `approvals`."""
+    try:
+        erasure_service.request_incident_erasure(db, incident, actor=user, basis=body.basis, note=body.note)
+    except erasure_service.ErasureInputError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except erasure_service.ErasureError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    db.refresh(incident)
     return serialize_incident(incident)

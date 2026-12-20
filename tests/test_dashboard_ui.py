@@ -149,15 +149,44 @@ def test_full_walkthrough_through_the_html_forms(app_client):
     resp = app_client.post(f"{url}/drafts/{draft_id}/export", data={"fmt": "pdf"})
     assert resp.status_code == 200 and resp.content[:5] == b"%PDF-"
 
-    resp = app_client.post(f"{url}/drafts/{draft_id}/submitted", follow_redirects=False)
-    assert "Recorded%20as%20submitted" in resp.headers["location"]
-    assert "Record as submitted" not in app_client.get(url).text
+    resp = app_client.post(f"{url}/drafts/{draft_id}/approve", follow_redirects=False)
+    assert "Text%20approved" in resp.headers["location"]
+    sent_file = re.search(r'name="sent_file" value="([0-9a-f]{64})"', app_client.get(url).text).group(1)
+    resp = app_client.post(
+        f"{url}/drafts/{draft_id}/submitted",
+        data={"sent_file": sent_file, "authority_reference": "FIN-FSA-2026-0007"},
+        follow_redirects=False,
+    )
+    assert "Recorded%20as%20sent." in resp.headers["location"]
+    page = app_client.get(url).text
+    assert "Record as sent" not in page and "FIN-FSA-2026-0007" in page
+    # A second person checks that it reached the authority (C6).
+    assert "recorded, not checked" in page
+    check_id = re.search(r"/approvals/([0-9a-f-]+)/emergency", page).group(1)
+    login(app_client, "admin")
+    resp = app_client.post(f"{url}/approvals/{check_id}/approve", data={"note": ""}, follow_redirects=False)
+    assert "Decision%20checked" in resp.headers["location"]
+    assert "recorded, not checked" not in app_client.get(url).text
+    login(app_client, "compliance")
 
+    # Later DORA reports are still due, so a plain close is refused (C4) and
+    # only a compliance user's exception closes it.
     resp = app_client.post(f"{url}/close", follow_redirects=False)
-    assert "Incident%20closed" in resp.headers["location"]
-    # A closed incident leaves the default (open) view and lives under Closed.
+    assert "open%20statutory%20deadlines" in resp.headers["location"]
+    resp = app_client.post(
+        f"{url}/close",
+        data={
+            "exception": "reported_outside_corvin",
+            "justification": "Later reports go through the authority portal directly.",
+        },
+        follow_redirects=False,
+    )
+    assert "closed%20with%20an%20exception" in resp.headers["location"]
+    # A closed incident leaves the default (open) view and lives under Closed
+    # and, with its deadlines still live, on the exceptions register.
     assert "Ransomware on file server" not in app_client.get("/dashboard").text
     assert "Ransomware on file server" in app_client.get("/dashboard?view=closed").text
+    assert "Ransomware on file server" in app_client.get("/dashboard?view=exceptions").text
 
     resp = app_client.post("/logout", follow_redirects=False)
     assert resp.headers["location"] == "/login"

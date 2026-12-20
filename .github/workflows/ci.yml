@@ -17,6 +17,7 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
+      - run: node scripts/check_audit_vectors.mjs
       - run: pip-audit -r requirements.txt -r requirements-dev.txt
       - run: pytest --cov=app --cov-report=term-missing --cov-fail-under=95
 

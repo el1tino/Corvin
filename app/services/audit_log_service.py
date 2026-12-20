@@ -10,19 +10,23 @@ checked it, when, and what they found.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from ..audit import content
 from ..audit import service as audit_service
-from ..audit.checkpoint import key_id, load_signing_key, public_key_text, sign_checkpoint
+from ..audit.checkpoint import key_id
 from ..audit.hashing import GENESIS_HASH
 from ..audit.service import append_event, verify_full_trail
+from ..audit.signer import SignerError, public_keys, signer_for
 from ..audit.verify import VerificationResult
 from ..config import Settings
 from ..models import AuditEvent, User
+from . import permissions
+from .permissions import Action
 
 PAGE_SIZE = 100
 MAX_QUERY_LENGTH = 200
@@ -34,6 +38,9 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "accounts": ("Accounts", ("user.",)),
     "settings": ("Settings", ("config.",)),
     "verifications": ("Verifications", ("audit.",)),
+    # The keyed hashes committing incidents, classification runs, drafts
+    # and checks to the chain (brief item H4).
+    "records": ("Record commitments", ("records.",)),
 }
 DEFAULT_KIND = "all"
 
@@ -59,7 +66,7 @@ def normalize_kind(kind: str | None) -> str:
     return kind if kind in KINDS else DEFAULT_KIND
 
 
-def filter_clause(kind: str, query: str) -> ColumnElement[bool]:
+def filter_clause(db: Session, kind: str, query: str) -> ColumnElement[bool]:
     clauses = []
     prefixes = KINDS[normalize_kind(kind)][1]
     if prefixes:
@@ -68,7 +75,9 @@ def filter_clause(kind: str, query: str) -> ColumnElement[bool]:
     if term:
         clauses.append(
             or_(
-                AuditEvent.summary.icontains(term, autoescape=True),
+                AuditEvent.summary_text.icontains(term, autoescape=True),
+                # Summaries kept out of the chain are encrypted (brief item H5).
+                AuditEvent.seq.in_(content.matching_seqs(db, term)),
                 AuditEvent.actor_label.icontains(term, autoescape=True),
                 AuditEvent.event_type.icontains(term, autoescape=True),
                 AuditEvent.incident_id == term,
@@ -81,7 +90,7 @@ def filter_clause(kind: str, query: str) -> ColumnElement[bool]:
 
 
 def count_events(db: Session, kind: str = DEFAULT_KIND, query: str = "") -> int:
-    stmt = select(func.count()).select_from(AuditEvent).where(filter_clause(kind, query))
+    stmt = select(func.count()).select_from(AuditEvent).where(filter_clause(db, kind, query))
     return db.scalar(stmt) or 0
 
 
@@ -91,7 +100,7 @@ def list_events(
     """Newest first; only the requested slice is loaded."""
     stmt = (
         select(AuditEvent)
-        .where(filter_clause(kind, query))
+        .where(filter_clause(db, kind, query))
         .order_by(AuditEvent.seq.desc())
         .limit(limit)
         .offset(offset)
@@ -115,6 +124,7 @@ def last_verification(db: Session) -> AuditEvent | None:
 def verify_and_record(db: Session, actor: User) -> VerificationResult:
     """Check the entire chain, then append the outcome as an event, so the
     trail itself shows when it was last checked and by whom. Commits."""
+    permissions.require(actor, Action.VERIFY_AUDIT_TRAIL)
     result = verify_full_trail(db)
     if result.ok:
         outcome = f"intact, {result.events_checked} events checked"
@@ -141,8 +151,13 @@ serialize_event = audit_service.serialize_event
 
 
 class CheckpointRefused(Exception):
-    """No checkpoint was signed: checkpoints are off, or the chain does not
-    verify (a signature must never vouch for a broken chain)."""
+    """No checkpoint was signed: checkpoints are off, the chain does not
+    verify (a signature must never vouch for a broken chain), or the signer
+    refused or could not be trusted."""
+
+
+# Not part of a checkpoint: what its log entry adds when the key changed.
+KEY_CHANGE_FIELD = "previous_key_id"
 
 
 @dataclass(frozen=True)
@@ -151,6 +166,8 @@ class CheckpointStatus:
     public_key: str | None = None
     key_id: str | None = None
     last: dict[str, Any] | None = None
+    signer: str | None = None
+    previous_public_keys: tuple[str, ...] = ()
 
     @property
     def last_issued_at(self) -> datetime | None:
@@ -162,15 +179,25 @@ def latest_checkpoint(db: Session) -> dict[str, Any] | None:
         select(AuditEvent).where(AuditEvent.event_type == "audit.checkpoint").order_by(AuditEvent.seq.desc())
     )
     event = db.execute(stmt.limit(1)).scalar_one_or_none()
-    return event.payload if event else None
+    if event is None:
+        return None
+    return {k: v for k, v in event.payload.items() if k != KEY_CHANGE_FIELD}
 
 
 def checkpoint_status(db: Session, settings: Settings) -> CheckpointStatus:
-    if not settings.audit_signing_key:
-        return CheckpointStatus(on=False, last=latest_checkpoint(db))
-    public_key = public_key_text(load_signing_key(settings.audit_signing_key))
+    signer = signer_for(settings)
     last = latest_checkpoint(db)
-    return CheckpointStatus(on=True, public_key=public_key, key_id=key_id(public_key), last=last)
+    if signer is None:
+        return CheckpointStatus(on=False, last=last)
+    keys = public_keys(settings)
+    return CheckpointStatus(
+        on=True,
+        public_key=signer.public_key,
+        key_id=key_id(signer.public_key),
+        last=last,
+        signer=signer.description,
+        previous_public_keys=tuple(keys[1:]),
+    )
 
 
 def issue_checkpoint(
@@ -179,10 +206,11 @@ def issue_checkpoint(
     """Sign the current end of the chain, after checking the whole chain, and
     log that a checkpoint was issued. Commits. The caller stores the returned
     checkpoint outside the database; that copy is what catches tampering."""
-    if not settings.audit_signing_key:
+    signer = signer_for(settings)
+    if signer is None:
         raise CheckpointRefused(
             "Signed checkpoints are off: set AUDIT_SIGNING_KEY (make one with "
-            "python -m scripts.audit_checkpoint --generate-key)."
+            "python -m scripts.audit_checkpoint --generate-key) or AUDIT_SIGNER_URL."
         )
     result = verify_full_trail(db)
     if not result.ok:
@@ -190,19 +218,26 @@ def issue_checkpoint(
             f"The audit trail does not verify (event #{result.first_broken_seq}), so no checkpoint "
             f"was signed. {result.detail}"
         )
-    key = load_signing_key(settings.audit_signing_key)
     last = db.execute(
         select(AuditEvent.seq, AuditEvent.hash).order_by(AuditEvent.seq.desc()).limit(1)
     ).first()
     seq, digest = (last.seq, last.hash) if last else (0, GENESIS_HASH)
-    checkpoint = sign_checkpoint(
-        key, seq=seq, hash=digest, events=result.events_checked, issued_at=datetime.now(UTC)
-    )
+    previous = latest_checkpoint(db)
+    try:
+        checkpoint = signer.sign(seq=seq, hash=digest, events=result.events_checked)
+    except SignerError as exc:
+        raise CheckpointRefused(f"No checkpoint was signed: {exc}.") from exc
+    summary, logged = f"{actor_label} issued a signed checkpoint at event #{seq}", dict(checkpoint)
+    # A rotation shows in the trail: the first checkpoint under a new key
+    # names the one before (brief item M2).
+    if previous and previous.get("key_id") != checkpoint["key_id"]:
+        summary += f", with a new signing key ({checkpoint['key_id']}; before: {previous.get('key_id')})"
+        logged[KEY_CHANGE_FIELD] = previous.get("key_id")
     append_event(
         db,
         event_type="audit.checkpoint",
-        summary=f"{actor_label} issued a signed checkpoint at event #{seq}",
-        payload=checkpoint,
+        summary=summary,
+        payload=logged,
         actor_id=actor_id,
         actor_label=actor_label,
     )
@@ -212,7 +247,7 @@ def issue_checkpoint(
 
 def _signing_context(db: Session, settings: Settings) -> dict[str, Any]:
     status = checkpoint_status(db, settings)
-    return {"checkpoint": status.last, "public_key": status.public_key}
+    return {"checkpoint": status.last, "public_key": status.public_key, "public_keys": public_keys(settings)}
 
 
 def export_full_trail(db: Session, settings: Settings) -> dict[str, Any]:

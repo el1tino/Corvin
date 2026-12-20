@@ -8,16 +8,23 @@ DORA's intermediate and final clocks, and the NIS2 final report, run from
 an earlier report actually being sent, so they are anchored on the moment a
 human recorded a draft as submitted (Draft.submitted_at). Until that
 happens they are projected off the previous stage's due date and flagged as
-provisional. DORA's final report runs from the latest intermediate report,
-since an updated intermediate report restarts it.
+provisional. The time is the one the authority shows (brief item H1), and a
+report the authority rejected still anchors them, so a rejection never moves
+a follow-up deadline later; its own milestone is open again. DORA's final
+report runs from the latest intermediate report, since an updated
+intermediate report restarts it.
+
+Before anyone confirms a classification, provisional_deadlines() shows the
+earliest each first deadline can fall if the incident is reportable (brief
+item C8). They are labelled as provisional and never start a clock. A
+confirmed "not reportable" decision that waits for a second person's check
+(brief item C6) keeps them for the regimes in question.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
-
-from sqlalchemy.orm import object_session
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 
 from ..clocks import (
     Deadline,
@@ -28,11 +35,24 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
-from ..models import ClassificationRun, CustomerConfig, Incident
-from ..models.customer_config import SINGLETON_ID
-from .working_day_service import weekend_rule_for
+from ..models import ClassificationRun, DraftStatus, Incident, IncidentStatus
+from . import applicability_service, approval_service
+from .working_day_service import weekend_rule
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
+
+# The recorded event each clock runs from, and the rule that sets its limits.
+ANCHOR_LABELS = {
+    "classified_as_major": "classified as major",
+    "awareness": "awareness",
+    "detection": "detection",
+    "earliest": "the earlier of detection and awareness",
+}
+METHODS = {
+    "dora": "Delegated Regulation 2025/301 Article 5",
+    # NIS2's comes from the country's rule (app/clocks/nis2.py).
+    "gdpr": "GDPR Articles 33(1) and 34(1)",
+}
 
 FRAMEWORK_STAGES = {
     "dora": ["dora_initial", "dora_intermediate", "dora_final"],
@@ -69,8 +89,15 @@ class OpenDeadline:
     deadline: Deadline
 
 
+def _stands(incident: Incident, draft) -> bool:
+    """Recorded as submitted, and no second person disputed it (brief item
+    C6). A submission still waiting for its check counts for the clocks
+    that run from it, so they start at once."""
+    return draft.submitted_at is not None and approval_service.submission_state(incident, draft) != "rejected"
+
+
 def _submissions(incident: Incident, stage: str) -> list[datetime]:
-    return [d.submitted_at for d in incident.drafts if d.stage.value == stage and d.submitted_at is not None]
+    return [d.submitted_at for d in incident.drafts if d.stage.value == stage and _stands(incident, d)]
 
 
 def _earliest_submission(incident: Incident, stage: str) -> datetime | None:
@@ -87,56 +114,150 @@ def _latest_submission(incident: Incident, stage: str) -> datetime | None:
     return max(times) if times else None
 
 
+def dora_classified_as_major_at(incident: Incident) -> datetime | None:
+    """When a person first confirmed a classification that found the
+    incident a major ICT-related incident under DORA. The initial
+    notification runs from this moment (2025/301 Article 5(1)(a)), not from
+    the first confirmation of any kind: an incident first judged not
+    reportable and later found major gets its 4 hours from the later call.
+    If it was found major, then not, then major again, the earliest call
+    counts, which is the earlier and safer deadline."""
+    times = [
+        run.confirmed_at
+        for run in incident.classification_runs
+        if run.is_confirmed
+        and run.confirmed_at is not None
+        and run.results.get("dora", {}).get("result") == "reportable"
+    ]
+    return min(times) if times else None
+
+
+def clock_profile(incident: Incident, confirmed_run: ClassificationRun) -> dict:
+    """The regulatory profile deadlines are computed under: the one frozen on
+    the incident at its first confirmation, or failing that the one the
+    governing run used. Never today's settings (brief item C2)."""
+    return incident.regulatory_profile or confirmed_run.profile or {}
+
+
 def compute_incident_clocks(
-    incident: Incident, confirmed_run: ClassificationRun | None
+    incident: Incident,
+    confirmed_run: ClassificationRun | None,
+    *,
+    profile: dict | None = None,
+    times: dict[str, datetime] | None = None,
 ) -> dict[str, FrameworkClock]:
-    if confirmed_run is None or incident.awareness_at is None:
+    """The deadline clocks of the confirmed classification. `profile` and
+    `times` (detected_at, awareness_at) stand in for the incident's own, to
+    see what a change would do before it is made (brief item C6)."""
+    times = times or {}
+    awareness_at = times.get("awareness_at", incident.awareness_at)
+    detected_at = times.get("detected_at", incident.detected_at)
+    if confirmed_run is None or awareness_at is None:
         return {}
 
     def reportable(framework: str) -> bool:
         return confirmed_run.results.get(framework, {}).get("result") == "reportable"
 
+    profile = profile if profile is not None else clock_profile(incident, confirmed_run)
     clocks: dict[str, FrameworkClock] = {}
+    anchors: dict[str, tuple[str, datetime]] = {}
 
-    if reportable("dora") and incident.classification_confirmed_at:
-        # The weekend and holiday rule follows the current settings (member
-        # state, entity type), read through the incident's own session.
-        session = object_session(incident)
-        config = session.get(CustomerConfig, SINGLETON_ID) if session is not None else None
+    major_at = dora_classified_as_major_at(incident)
+    if reportable("dora") and major_at is not None:
         clocks["dora"] = compute_dora_clock(
-            awareness_at=incident.awareness_at,
-            classification_at=incident.classification_confirmed_at,
+            awareness_at=awareness_at,
+            classification_at=major_at,
             initial_notification_sent_at=_earliest_submission(incident, "dora_initial"),
             intermediate_report_sent_at=_latest_submission(incident, "dora_intermediate"),
-            weekend_rule=weekend_rule_for(config),
+            weekend_rule=weekend_rule(
+                profile.get("member_state") or "",
+                profile.get("entity_type") or "",
+                bool(profile.get("nis2_identified_entity")),
+            ),
         )
+        anchors["dora"] = ("classified_as_major", major_at)
     if reportable("nis2"):
+        # The anchor depends on the country's law (brief item C7), so the
+        # clock sets its own anchor and method.
         clocks["nis2"] = compute_nis2_clock(
-            awareness_at=incident.awareness_at,
+            awareness_at=awareness_at,
             incident_notification_sent_at=_earliest_submission(incident, "nis2_notification"),
+            detected_at=detected_at,
+            member_state=profile.get("member_state"),
         )
     if reportable("gdpr"):
+        # From the facts the confirmed decision was made on, not today's
+        # facts: an edit after confirmation changes nothing until it is
+        # re-classified and confirmed.
         clocks["gdpr"] = compute_gdpr_clock(
-            awareness_at=incident.awareness_at,
-            high_risk_to_individuals=bool(incident.facts.get("breach_likely_high_risk_to_individuals")),
+            awareness_at=awareness_at,
+            high_risk_to_individuals=bool(
+                confirmed_run.facts_snapshot.get("breach_likely_high_risk_to_individuals")
+            ),
         )
+        anchors["gdpr"] = ("awareness", awareness_at)
+
+    for framework, clock in clocks.items():
+        if framework in anchors:
+            clock.anchor_event, clock.anchor_at = anchors[framework]
+            clock.method = METHODS[framework]
+        version = (confirmed_run.ruleset_versions or {}).get(framework)
+        clock.rule_version = f"{framework}_v{version}" if version is not None else None
+        clock.profile_version = profile.get("version")
     return clocks
 
 
+def _milestone(draft) -> tuple[str, str]:
+    return (draft.framework, STAGE_DEADLINE_LABEL[draft.stage.value])
+
+
+def _answered_no(draft) -> bool:
+    """The authority rejected it (brief item H1): the report reached it, so
+    clocks that run from it keep running, but its milestone is open again."""
+    return draft.status is DraftStatus.REJECTED
+
+
 def met_milestones(incident: Incident) -> set[tuple[str, str]]:
-    """(framework, label) of every milestone a submitted draft has met."""
+    """(framework, label) of every milestone a submitted draft has met: one
+    a second person checked, or settled alone on the emergency path, or
+    recorded before checks existed (brief item C6), and that the authority
+    did not reject (H1)."""
     return {
-        (draft.framework, STAGE_DEADLINE_LABEL[draft.stage.value])
+        _milestone(draft)
         for draft in incident.drafts
         if draft.submitted_at is not None
+        and not _answered_no(draft)
+        and approval_service.submission_state(incident, draft) in (None, "settled")
     }
+
+
+def unchecked_milestones(incident: Incident) -> dict[tuple[str, str], object]:
+    """Milestones with a submission recorded but not yet checked by a
+    second person, each with that submission's check. They stay open."""
+    met = met_milestones(incident)
+    found = {}
+    for draft in incident.drafts:
+        key = _milestone(draft)
+        if (
+            draft.submitted_at is not None
+            and key not in met
+            and not _answered_no(draft)
+            and approval_service.submission_state(incident, draft) == "unchecked"
+        ):
+            found[key] = next(
+                a
+                for a in reversed(incident.approvals)
+                if a.kind == approval_service.KIND_SUBMISSION and a.subject_id == draft.id
+            )
+    return found
 
 
 def outstanding_deadlines(incident: Incident, clocks: dict[str, FrameworkClock]) -> list[OpenDeadline]:
     """Milestones still to meet, soonest first.
 
     A milestone whose notification was recorded as submitted is met and
-    drops out, so it can no longer be reported as due or overdue.
+    drops out, so it can no longer be reported as due or overdue; until a
+    second person checks the submission, it stays (brief item C6).
     """
     met = met_milestones(incident)
     open_deadlines = [
@@ -152,3 +273,147 @@ def nearest_deadline(incident: Incident, clocks: dict[str, FrameworkClock]) -> O
     """The soonest milestone not yet met, across all applicable frameworks."""
     outstanding = outstanding_deadlines(incident, clocks)
     return outstanding[0] if outstanding else None
+
+
+@dataclass(frozen=True)
+class DeadlineChange:
+    """How a deadline still to meet would move if a change were made."""
+
+    framework: str
+    text: str
+    # Later or no longer due: the change needs a second person (brief item C6).
+    looser: bool
+
+
+def _utc(when: datetime) -> str:
+    return when.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def deadline_changes(
+    incident: Incident,
+    confirmed_run: ClassificationRun | None,
+    *,
+    profile: dict | None = None,
+    times: dict[str, datetime] | None = None,
+) -> list[DeadlineChange]:
+    """What a new profile or new detection and awareness times would do to
+    the deadlines still to meet: 'DORA initial notification: due 2026-03-14
+    13:00 UTC, would be 2026-03-16 11:00 UTC'. Overdue ones count too."""
+    current = outstanding_deadlines(incident, compute_incident_clocks(incident, confirmed_run))
+    proposed = compute_incident_clocks(incident, confirmed_run, profile=profile, times=times)
+    new_due = {(fw, d.label): d.due_at for fw, clock in proposed.items() for d in clock.deadlines}
+    changes = []
+    for item in current:
+        key = (item.framework, item.deadline.label)
+        name = f"{item.framework.upper()} {item.deadline.label.lower()}"
+        due, after = item.deadline.due_at, new_due.pop(key, None)
+        if after is None:
+            changes.append(
+                DeadlineChange(item.framework, f"{name}: due {_utc(due)}, would no longer be due", True)
+            )
+        elif after != due:
+            text = f"{name}: due {_utc(due)}, would be {_utc(after)}"
+            changes.append(DeadlineChange(item.framework, text, after > due))
+    met = met_milestones(incident)
+    for (framework, label), after in new_due.items():
+        if (framework, label) not in met:
+            text = f"{framework.upper()} {label.lower()}: would be due {_utc(after)}"
+            changes.append(DeadlineChange(framework, text, False))
+    return changes
+
+
+# --- before sign-off (brief item C8) -------------------------------------------
+
+DORA_PROVISIONAL_BASIS = (
+    "No later than 24 hours from awareness, or 4 hours after classification as major if that is sooner "
+    "(Delegated Regulation 2025/301, Article 5(1)(a)). If it is first classified as major after 24 hours, "
+    "4 hours after that classification (Article 5(2))."
+)
+NO_AWARENESS_NOTE = (
+    "The awareness time is not recorded, so these run from detection, the earliest awareness can be."
+)
+PROVISIONAL_NOTE = (
+    "No one has confirmed the classification yet, so no deadline clock runs. These are the earliest the "
+    "deadlines can fall if the incident is reportable: provisional, not a confirmed legal deadline. "
+    "Confirming the classification replaces them with the real clocks."
+)
+CHECK_PENDING_NOTE = (
+    "The confirmed decision found these regimes not reportable, but a second person has not checked that "
+    "decision yet, or disagreed with it. Until it is settled, these are the earliest the deadlines can fall "
+    "if the regime is reportable after all: provisional, not a confirmed legal deadline."
+)
+# The deadlines the sign-off reminders escalate towards: the 24-hour ones.
+FIRST_REPORTS = {("dora", "Initial notification"), ("nis2", "Early warning")}
+
+
+@dataclass(frozen=True)
+class ProvisionalDeadline:
+    """The earliest a deadline can fall while no classification is confirmed."""
+
+    framework: str
+    deadline: Deadline
+    anchor_event: str
+    anchor_at: datetime
+    method: str
+    notice: str | None = None
+
+
+def provisional_deadlines(incident: Incident, profile: dict) -> list[ProvisionalDeadline]:
+    """Provisional deadlines for an open incident with no confirmed
+    classification, soonest first, for every regime the profile says
+    applies. What an unconfirmed run found does not hide a regime: only a
+    confirmed decision can settle that one is not reportable. Once a
+    decision is confirmed, only the regimes it found not reportable whose
+    second-person check is not settled keep theirs (brief item C6).
+
+    Only the deadlines that run from the incident itself are shown; the
+    later ones run from a report being sent. DORA's initial notification
+    runs from classification as major, which has not happened, so its outer
+    limit for an incident classified in time is shown: 24 hours from
+    awareness. Without an awareness time they run from detection.
+    """
+    if incident.status is IncidentStatus.CLOSED:
+        return []
+    anchor_at = incident.awareness_at or incident.detected_at
+    if anchor_at is None:
+        return []
+    anchor_event = "awareness" if incident.awareness_at else "detection"
+    if incident.classification_confirmed_at is not None:
+        contested = approval_service.contested_regimes(incident)
+        if not contested:
+            return []
+        profile = incident.regulatory_profile or profile
+        applies = contested.__contains__
+    else:
+        applies = applicability_service.assess(
+            profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
+        ).applies
+
+    found: list[ProvisionalDeadline] = []
+    if applies("dora"):
+        initial = Deadline("Initial notification", anchor_at + timedelta(hours=24), DORA_PROVISIONAL_BASIS)
+        found.append(ProvisionalDeadline("dora", initial, anchor_event, anchor_at, METHODS["dora"]))
+    if applies("nis2"):
+        clock = compute_nis2_clock(
+            anchor_at, detected_at=incident.detected_at, member_state=profile.get("member_state")
+        )
+        event = clock.anchor_event if incident.awareness_at else "detection"
+        found.extend(
+            ProvisionalDeadline("nis2", d, event, clock.anchor_at, clock.method, clock.notice)
+            for d in clock.deadlines
+            if not d.provisional  # the final report runs from the notification being sent
+        )
+    if applies("gdpr"):
+        found.extend(
+            ProvisionalDeadline("gdpr", d, anchor_event, anchor_at, METHODS["gdpr"])
+            for d in compute_gdpr_clock(anchor_at).deadlines
+        )
+    found = [replace(p, deadline=replace(p.deadline, provisional=True)) for p in found]
+    return sorted(found, key=lambda p: p.deadline.due_at)
+
+
+def first_report_due(provisional: list[ProvisionalDeadline]) -> ProvisionalDeadline | None:
+    """The soonest 24-hour first report (DORA initial notification, NIS2
+    early warning) among the provisional deadlines, which the sign-off
+    reminders count down to. None when neither DORA nor NIS2 applies."""
+    return next((p for p in provisional if (p.framework, p.deadline.label) in FIRST_REPORTS), None)

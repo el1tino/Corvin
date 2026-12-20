@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.audit.jcs import canonicalize
 
 
 class IncidentFacts(BaseModel):
@@ -22,7 +24,10 @@ class IncidentFacts(BaseModel):
     critical_services_affected: bool | None = None
     # Article 9(5)(b): successful, malicious and unauthorised access to network
     # and information systems that may result in data losses. Also meets the
-    # Article 6 gate on its own (Article 6(c)).
+    # Article 6 gate on its own (Article 6(c)). Access through an ICT
+    # third-party service provider counts (brief item M11, after ESA Q&A
+    # 2026_7779). One fact for both, by the owner's decision of 18 December
+    # 2026: "may result in data losses" is not asked separately.
     malicious_unauthorised_access: bool | None = None
     # Article 9(1)
     affected_clients_pct: float | None = Field(default=None, ge=0, le=100)
@@ -64,7 +69,18 @@ class IncidentFacts(BaseModel):
     breach_likely_risk_to_individuals: bool | None = None
     breach_likely_high_risk_to_individuals: bool | None = None
 
-    model_config = {"extra": "allow"}  # rule authors may add fields without a schema change
+    # Rule authors may add fields without a schema change. Infinity and NaN
+    # are refused, like anything else the audit trail's canonical JSON
+    # (RFC 8785, brief item M1) cannot record exactly.
+    model_config = {"extra": "allow", "allow_inf_nan": False}
+
+    @model_validator(mode="after")
+    def _fits_the_audit_trail(self) -> IncidentFacts:
+        try:
+            canonicalize(self.model_dump())
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"the audit trail cannot record these facts exactly: {exc}") from None
+        return self
 
     def to_engine_dict(self) -> dict:
         return self.model_dump(exclude_none=True)
@@ -94,7 +110,8 @@ FACT_FIELDS: tuple[FactField, ...] = (
     ),
     FactField(
         "malicious_unauthorised_access",
-        "Successful, malicious and unauthorised access that may result in data losses",
+        "Successful, malicious and unauthorised access that may result in data losses, "
+        "including through an ICT third-party service provider",
         "yesno",
         "DORA",
     ),

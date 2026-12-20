@@ -4,7 +4,7 @@ DORA's follow-up clocks, and closing an incident."""
 import re
 from datetime import UTC, datetime, timedelta
 
-from conftest import DORA_V2_NOT_MET
+from conftest import DORA_V2_NOT_MET, record_sent
 
 from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, IncidentStatus, Role, User
@@ -35,7 +35,7 @@ DORA_FACTS = {
 
 def _setup(db):
     user = User(email="c@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE)
-    config = CustomerConfig(id=SINGLETON_ID, entity_name="Acme")
+    config = db.get(CustomerConfig, SINGLETON_ID) or CustomerConfig(id=SINGLETON_ID, entity_name="Acme")
     db.add_all([user, config])
     db.commit()
     incident = incident_service.create_incident(
@@ -62,7 +62,7 @@ def test_recording_submission_replaces_provisional_dora_clock(db_session):
         db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
     sent_at = datetime(2026, 2, 1, 11, 30, tzinfo=UTC)
-    draft_service.mark_draft_submitted(db_session, draft, actor=user, submitted_at=sent_at)
+    record_sent(db_session, draft, user, submitted_at=sent_at)
     db_session.refresh(incident)
 
     after = clock_service.compute_incident_clocks(incident, run)["dora"]
@@ -77,9 +77,9 @@ def test_submission_cannot_be_recorded_twice(db_session):
     draft = draft_service.generate_incident_draft(
         db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
     )
-    draft_service.mark_draft_submitted(db_session, draft, actor=user)
+    record_sent(db_session, draft, user)
     try:
-        draft_service.mark_draft_submitted(db_session, draft, actor=user)
+        record_sent(db_session, draft, user)
     except draft_service.DraftNotAllowedError:
         pass
     else:
@@ -94,7 +94,15 @@ def test_confirmation_records_who_confirmed_on_the_incident(db_session):
 
 def test_close_incident_is_audited_and_idempotent(db_session):
     user, _, incident, _ = _setup(db_session)
-    incident_service.close_incident(db_session, incident, actor=user, reason="resolved")
+    # DORA deadlines are open, so it closes only with an exception (C4).
+    incident_service.close_incident(
+        db_session,
+        incident,
+        actor=user,
+        reason="resolved",
+        exception="tracked_on_another_incident",
+        justification="Reported under the parent incident for the same outage.",
+    )
     incident_service.close_incident(db_session, incident, actor=user)
     assert incident.status is IncidentStatus.CLOSED
 
@@ -136,7 +144,7 @@ def _submit(db, incident, run, config, user, stage, at):
     draft = draft_service.generate_incident_draft(
         db, incident, run, config, framework=framework, stage=stage, actor=user
     )
-    draft_service.mark_draft_submitted(db, draft, actor=user, submitted_at=at)
+    record_sent(db, draft, user, submitted_at=at)
     db.refresh(incident)
     return draft
 

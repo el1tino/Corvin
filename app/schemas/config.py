@@ -23,6 +23,17 @@ ENTITY_TYPES: dict[str, tuple[str, bool]] = {
     "other": ("Other organisation", False),
 }
 REGIMES: tuple[str, ...] = ("dora", "nis2", "gdpr")
+# Record types with a retention period (brief item H5, owner answer 15).
+# An incident's classification runs, drafts, checks, reminders, alert
+# deliveries and audit content are erased with it, since they share its
+# keys; quarantined webhook payloads belong to no incident.
+RETENTION_TYPES: dict[str, str] = {
+    "incidents": (
+        "Closed incidents, with their classification runs, drafts, checks, reminders and audit content"
+    ),
+    "webhook_payloads": "Quarantined webhook payloads (alerts that failed validation)",
+}
+MAX_RETENTION_DAYS = 36500
 
 
 class CustomerConfigIn(BaseModel):
@@ -47,6 +58,17 @@ class CustomerConfigIn(BaseModel):
     # Identified under NIS2 Article 3: no weekend relief for initial and
     # intermediate DORA reports (2025/301 Article 5(5)).
     nis2_identified_entity: bool = False
+    # Per authority: may a report be sent without a reference or receipt?
+    # Off, a submission recorded without one is unverified (brief item H1).
+    dora_reference_optional: bool = False
+    nis2_reference_optional: bool = False
+    gdpr_reference_optional: bool = False
+    # Days per record type; replaces every period at once. A type left out
+    # or null has no period: nothing of it is listed for erasure.
+    retention_days: dict[str, int | None] | None = None
+    # Not stored: why a change that stops a regime applying is made. Needed
+    # then, since a second person checks it before it applies (brief item C6).
+    reason: str | None = Field(default=None, max_length=5000)
 
     @field_validator("entity_type")
     @classmethod
@@ -68,6 +90,24 @@ class CustomerConfigIn(BaseModel):
     @classmethod
     def _strip(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("retention_days")
+    @classmethod
+    def _known_periods(cls, value: dict[str, int | None] | None) -> dict[str, int]:
+        periods: dict[str, int] = {}
+        for record_type, days in (value or {}).items():
+            if record_type not in RETENTION_TYPES:
+                raise ValueError(
+                    f"unknown record type {record_type!r}; choose from {', '.join(RETENTION_TYPES)}"
+                )
+            if days is None:
+                continue
+            if isinstance(days, bool) or not 1 <= days <= MAX_RETENTION_DAYS:
+                raise ValueError(
+                    f"a retention period is a whole number of days from 1 to {MAX_RETENTION_DAYS}"
+                )
+            periods[record_type] = days
+        return periods
 
     @field_validator("member_state", mode="before")
     @classmethod

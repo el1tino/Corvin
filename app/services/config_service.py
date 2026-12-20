@@ -3,13 +3,17 @@ admin settings page, so both validate and audit the change the same way."""
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, NamedTuple
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..models import CustomerConfig, User
-from . import applicability_service
+from ..models import Approval, ApprovalStatus, CustomerConfig, User
+from ..schemas.config import REGIMES
+from . import applicability_service, approval_service, permissions
+from .permissions import Action
 
 
 class ConfigValidationError(ValueError):
@@ -21,14 +25,31 @@ class ConfigValidationError(ValueError):
         self.field = field
 
 
-def update_customer_config(db: Session, config: CustomerConfig, values: dict[str, Any], actor: User) -> dict:
+# The fields that decide which regimes apply.
+APPLICABILITY_FIELDS = ("entity_type", "regimes", "nis2_override_reason")
+
+
+class ConfigUpdate(NamedTuple):
+    """What was applied, as {field: {"from": old, "to": new}}, and the
+    check holding any change that stops a regime applying."""
+
+    changes: dict
+    held: Approval | None = None
+
+
+def update_customer_config(
+    db: Session, config: CustomerConfig, values: dict[str, Any], actor: User, *, reason: str | None = None
+) -> ConfigUpdate:
     """Apply already-validated values; audit only what actually changed.
 
-    Returns the changes as {field: {"from": old, "to": new}}, empty when the
-    submission matched what was stored (no audit event is written then).
     Raises ConfigValidationError, changing nothing, when the entity type and
-    regimes would disagree.
+    regimes would disagree. Once applicability is set up, a change that
+    stops a regime applying is held for a second person's check (brief item
+    C6) and needs a reason, without which nothing is saved; the other
+    fields apply at once. Setting applicability up the first time is not
+    held: until then every regime is evaluated in case it applies.
     """
+    permissions.require(actor, Action.CHANGE_SETTINGS)
     error = applicability_service.validate(
         values.get("entity_type", config.entity_type), values.get("regimes", config.regimes or [])
     )
@@ -40,7 +61,73 @@ def update_customer_config(db: Session, config: CustomerConfig, values: dict[str
         if getattr(config, field) != value
     }
     if not changes:
-        return changes
+        return ConfigUpdate(changes)
+
+    before = applicability_service.for_config(config)
+    after = applicability_service.assess(
+        values.get("entity_type", config.entity_type),
+        values.get("regimes", config.regimes or []),
+        values.get("nis2_override_reason", config.nis2_override_reason),
+    )
+    dropped = [fw for fw in REGIMES if before.configured and before.applies(fw) and not after.applies(fw)]
+    held_values = {}
+    if dropped:
+        names = " and ".join(fw.upper() for fw in dropped)
+        reason = approval_service.required_reason(
+            {"settings": f"This would stop {names} applying"}, reason, held=True
+        )
+        held_values = {field: changes.pop(field) for field in APPLICABILITY_FIELDS if field in changes}
+
+    if changes:
+        _set(db, config, {field: change["to"] for field, change in changes.items()}, actor=actor)
+    check = None
+    if held_values:
+        check = approval_service.request_change(
+            db,
+            None,
+            kind=approval_service.KIND_SETTINGS,
+            subject_id=config.id,
+            summary="Settings change: "
+            + "; ".join(
+                f"{field.replace('_', ' ')} {_shown(field, change['from'])} to {_shown(field, change['to'])}"
+                for field, change in held_values.items()
+            ),
+            before={field: _plain(change["from"]) for field, change in held_values.items()},
+            after={field: _plain(change["to"]) for field, change in held_values.items()},
+            effects=[
+                f"{fw.upper()} would stop applying: new incidents, and incidents not yet confirmed, would no "
+                "longer be assessed under it. Confirmed incidents keep their frozen profile."
+                for fw in dropped
+            ],
+            frameworks=dropped,
+            actor=actor,
+            reason=reason,
+            now=datetime.now(UTC),
+        )
+    db.commit()
+    return ConfigUpdate(changes, check)
+
+
+def _plain(value: Any) -> Any:
+    return list(value) if isinstance(value, list | tuple) else (value or "")
+
+
+def _shown(field: str, value: Any) -> str:
+    if field == "entity_type":
+        return applicability_service.entity_type_label(value) or "none"
+    if isinstance(value, list | tuple):
+        return ", ".join(str(v).upper() for v in value) or "none"
+    return str(value) if value else "none"
+
+
+def _set(db: Session, config: CustomerConfig, values: dict[str, Any], *, actor: User, how: str = "") -> None:
+    changes = {
+        field: {"from": getattr(config, field), "to": value}
+        for field, value in values.items()
+        if getattr(config, field) != value
+    }
+    if not changes:
+        return
     for field, change in changes.items():
         setattr(config, field, change["to"])
     db.flush()
@@ -53,6 +140,8 @@ def update_customer_config(db: Session, config: CustomerConfig, values: dict[str
             if reason
             else ". NIS2 override removed, DORA applies instead of NIS2"
         )
+    if how:
+        summary += f" ({how})"
     append_event(
         db,
         event_type="config.updated",
@@ -61,5 +150,30 @@ def update_customer_config(db: Session, config: CustomerConfig, values: dict[str
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
-    db.commit()
-    return changes
+
+
+def _held_current(db: Session, check: Approval) -> dict[str, Any]:
+    config = db.get(CustomerConfig, check.subject_id)
+    return {field: _plain(getattr(config, field)) for field in check.payload["from"]}
+
+
+def _held_apply(db: Session, check: Approval, values: dict[str, Any], actor: User, how: str) -> None:
+    _set(db, db.get(CustomerConfig, check.subject_id), values, actor=actor, how=how)
+
+
+approval_service.register(approval_service.KIND_SETTINGS, current=_held_current, apply=_held_apply)
+
+
+def settings_checks(db: Session) -> list[Approval]:
+    """Settings changes waiting for a second person, or applied alone on the
+    emergency path and waiting for review."""
+    return list(
+        db.execute(
+            select(Approval)
+            .where(
+                Approval.kind == approval_service.KIND_SETTINGS,
+                Approval.status == ApprovalStatus.PENDING.value,
+            )
+            .order_by(Approval.requested_at)
+        ).scalars()
+    )
