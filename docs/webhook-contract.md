@@ -1,0 +1,127 @@
+# Webhook contract
+
+How a SIEM, EDR or scanner sends alerts to Corvin.
+
+```
+POST /webhook/incidents
+Content-Type: application/json
+webhook-id: msg_2KWPBgLlAfxdpx2AI54pPJ85f4W
+webhook-timestamp: 1773130500
+webhook-signature: v1,<base64 HMAC-SHA256>
+```
+```json
+{
+  "schema_version": 1,
+  "title": "Phishing-borne data exfiltration",
+  "source_reference": "alert-12345",
+  "detected_at": "2026-03-10T08:00:00Z",
+  "awareness_at": "2026-03-10T08:15:00Z",
+  "facts": {
+    "personal_data_involved": true,
+    "breach_likely_risk_to_individuals": true,
+    "critical_services_affected": true,
+    "malicious_unauthorised_access": true,
+    "affected_clients_pct": 12,
+    "downtime_minutes": 45
+  }
+}
+```
+
+Each sending system is listed in `WEBHOOK_SOURCES` with its own secret (two
+while one is being replaced) and calls-per-minute limit. A call is signed the
+[Standard Webhooks](https://www.standardwebhooks.com/) way: HMAC-SHA256, keyed
+with the base64 bytes after `whsec_`, over `{webhook-id}.{webhook-timestamp}.{body}`
+(the raw body as sent), base64 in `webhook-signature` after `v1,`; the
+reference libraries for most languages do this. The incident's source is the
+source whose secret verified. `source_system` may be left out; if given, it
+must name that source (`422` otherwise). A timestamp more than five minutes
+from the server's clock is refused (`401`), and the same `webhook-id` again
+answers `200` with the incident it led to and changes nothing, so a sender
+can retry safely. Bodies over `WEBHOOK_MAX_BODY_BYTES` (256 KiB) get `413`; a
+source over its limit gets `429` with `Retry-After: 60`, and the limit is
+counted in the database, so it holds across restarts and workers.
+
+`detected_at` and `awareness_at` are the sender's claims, kept as
+`claimed_detected_at` and `claimed_awareness_at` next to `received_at`. The
+incident's `awareness_at` starts at `received_at`; `detected_at` is the claim,
+never later than receipt, and a claim in the future is refused. A person
+confirms the awareness time with `POST /api/incidents/{id}/awareness` (no body:
+as it stands; or `awareness_at`, and a `reason` if it moves a deadline later on
+a confirmed incident, which then answers `202` and waits for a second person).
+The incident shows `awareness_confirmed_by` and `awareness_confirmed_at`.
+
+Every call is logged with its outcome (`accepted`, `duplicate`,
+`unauthorized`, `invalid`, `too_large`, `rate_limited`), the source that
+signed it (none when no secret verified), the time and the SHA-256 of the
+body. An invalid payload from a known source is kept for a person to look at;
+nothing else of a call is kept beyond its hash. Compliance and admins read the
+log on the Audit page and with `GET /api/webhook-deliveries` (`outcome`,
+`source`, `limit`).
+
+A new incident answers `201` with `"repeat_delivery": false`. Sending an alert
+with the same source and `source_reference` again answers `200` with
+the existing incident and `"repeat_delivery": true`; the repeat is in the audit
+trail with a hash of its payload and the names of any facts that differed, and
+the incident's facts are not changed. On a confirmed incident, a repeat whose
+facts would change the classification puts them in `fact_proposal` and opens a
+review (`review` in the response); accept them with
+`POST /api/incidents/{id}/proposal/accept` or reject them with
+`POST /api/incidents/{id}/proposal/reject` and a `reason`. An alert without
+`source_reference` always creates a new incident.
+
+Confirming a decision that needs a second person's check answers `422` until
+the request carries a `reason`; the open check is in `approvals` on the
+incident. Another person answers it with `POST /api/approvals/{id}/approve`
+or `POST /api/approvals/{id}/reject` (a `note`, required to disagree), and
+`POST /api/approvals/{id}/emergency` with a `reason` settles it alone.
+A profile correction, a facts update with a new detection or awareness time,
+or a Settings change that would loosen a deadline or stop a regime applying
+answers `422` until it carries a `reason`, and then `202`: the change is held
+(in `approvals` on the incident, or `held_changes` in `GET /api/config`), with
+`from`, `to` and its `effects` on the deadlines, until someone approves it.
+
+A draft is approved with `POST /api/incidents/{id}/drafts/{draft_id}/approve`
+(`409` while a placeholder is left). `POST .../submitted` records it as sent
+and takes `submitted_at` (the authority's time), `sent_file_sha256` (by
+default the latest export of the approved text), `authority_reference` and
+`receipt_sha256`; the draft comes back with `submission_verified`.
+`POST .../authority-answer` takes `outcome` (`accepted`, `rejected` with a
+`note`, or `receipt`), and optionally `authority_reference` and
+`receipt_sha256`.
+
+Only `schema_version` (`1`) and `title` are required. Every `facts` field is
+optional; what the sender doesn't know comes back as *needs human input*
+rather than a guess. The full field list is
+[`app/schemas/facts.py`](../app/schemas/facts.py) and the payload is
+[`app/schemas/webhook.py`](../app/schemas/webhook.py). The OpenAPI spec is at
+`/docs` when running.
+
+`GET /api/incidents` lists newest first and takes `q` (search), `status`
+(`open` or `closed`), `limit` (default 100, at most 500) and `offset`; the total
+number of matches is in the `X-Total-Count` header.
+
+Admins manage accounts with `GET`/`POST /api/users`, `PATCH /api/users/{id}`
+(any of `full_name`, `role`, `is_active`; all or nothing) and
+`POST /api/users/{id}/password`. Anyone can change their own password with
+`POST /auth/password`, which returns a fresh token, and `POST /auth/logout`
+ends every session of the caller. While a password set by an admin is still
+in use, `/auth/token` says `"must_change_password": true` and every other call
+answers 403 until `POST /auth/password`.
+
+Compliance and admins read the whole trail with `GET /api/audit` (`kind`:
+`incidents`, `accounts`, `settings` or `verifications`; `q`, `limit`, `offset`;
+total in `X-Total-Count`), check it with `POST /api/audit/verify` (recorded as
+an event) and download it with `GET /api/audit/export`.
+`POST /api/audit/checkpoint` signs and returns a checkpoint (409 when
+neither `AUDIT_SIGNING_KEY` nor `AUDIT_SIGNER_URL` is set, the chain does not
+verify or the signer refuses). Check any export offline (after a key
+rotation, pass `--public-key` once per key):
+
+```bash
+python scripts/verify_audit_export.py export.json --checkpoints corvin.jsonl --public-key <base64 key>
+# exit 0: verified · 1: a check failed (the first problem is printed) · 2: unreadable file
+```
+
+`GET /healthz` answers 200 with the schema's migration revision when the
+database responds and 503 when it doesn't; the Docker image uses it as its
+health check.

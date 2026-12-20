@@ -234,7 +234,8 @@ def main() -> None:
                 page.screenshot(path=str(OUT_DIR / "dashboard.png"))
 
                 page.goto(f"{base}/incidents/{incident_id}")
-                page.screenshot(path=str(OUT_DIR / "incident.png"), full_page=True)
+                # Screen-sized, like the other README shots, so they line up in a grid.
+                page.screenshot(path=str(OUT_DIR / "incident.png"))
                 cards = page.locator(".container > .card")
                 cards.filter(has_text="Run classification engine").screenshot(
                     path=str(OUT_DIR / "classification.png")
@@ -252,7 +253,7 @@ def main() -> None:
                 page.click("button[type=submit]")
                 page.wait_for_url(f"{base}/dashboard")
                 page.goto(f"{base}/settings")
-                page.screenshot(path=str(OUT_DIR / "settings.png"), full_page=True)
+                page.screenshot(path=str(OUT_DIR / "settings.png"))
 
                 page.goto(f"{base}/audit")
                 page.get_by_role("button", name="Verify trail").click()
