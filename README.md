@@ -7,10 +7,15 @@
 
 # Corvin
 
-**Compliance-aware incident-response orchestrator for EU financial entities.**
-Security incidents flow from detection (SIEM/EDR webhook or manual entry) into
-pre-classified, deadline-tracked DORA / NIS2 / GDPR notifications, backed by a
-hash-chained audit trail that keeps a tamper-evident record of decisions and actions.
+**The compliance system of record beside your security operations.** Corvin
+takes incidents from a SIEM, EDR or a manual form, works out whether DORA, NIS2
+or GDPR reporting applies, runs the legal deadline clocks, drafts the
+notifications, and keeps a tamper-evident record of decisions and actions. It
+does not contain or fix incidents: your incident-response tools keep doing that.
+
+> Corvin is decision support. A named person confirms every classification
+> before any clock or draft counts, and the shipped rules need sign-off from
+> your own legal team before real use.
 
 [![CI](https://github.com/el1tino/Corvin/actions/workflows/ci.yml/badge.svg)](https://github.com/el1tino/Corvin/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -19,6 +24,64 @@ hash-chained audit trail that keeps a tamper-evident record of decisions and act
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
 ![Corvin dashboard](docs/screenshots/dashboard.png)
+
+## At a glance
+
+- **Rules as data.** DORA (Delegated Regulation 2024/1772), NIS2 and GDPR rules
+  live in versioned YAML, each rule citing its article. Every result says which
+  rules fired and which facts are still missing.
+- **Deadline clocks that hold up.** Each clock runs from the right legal event,
+  keeps the rules in force when it started, is marked provisional until a
+  person signs off, and applies the DORA weekend and bank holiday rule and the
+  Finnish NIS2 law.
+- **A second person for the risky calls.** A borderline "not reportable", a
+  recorded submission, a clock override and an erasure each need someone else
+  to agree.
+- **Evidence, not just logs.**
+  - The audit trail is hash-chained in RFC 8785 canonical form.
+  - Signed checkpoints can come from a separate signer, with key rotation.
+  - The records behind each decision are committed to the chain.
+  - A standalone script lets anyone verify an export offline.
+- **Personal data that can be erased.** Incident content is encrypted with a
+  key per incident; erasing destroys the keys, and the chain still verifies.
+- **Tested.** Over 900 tests on SQLite and Postgres with 97% coverage, plus a
+  JavaScript cross-check of the hash format, all in CI.
+
+## Try it in five minutes
+
+```bash
+cp .env.example .env
+docker compose up --build
+CORVIN_URL=http://localhost:8000 python scripts/phishing_scanner_webhook_client.py
+```
+
+Open <http://localhost:8000> and log in as `compliance@corvin.demo` with the
+password `CorvinDemo!2026`. The bank (Korppi Bank Oyj) and all its data are
+synthetic. Confirm the awareness time, run classification, confirm it, and
+watch the deadline clocks appear. More: [Quick start](#quick-start) and the
+[ten-minute demo](#ten-minute-demo).
+
+## Known limits
+
+- **Decision support, not legal advice.** The thresholds are a starting point
+  and need legal sign-off.
+- **One organisation per deployment.** Sign-in is email and password, with no
+  two-factor or single sign-on yet.
+- **Tamper-evident, not tamper-proof.** Whoever controls the app, the database,
+  the signer and every checkpoint store could re-sign history. Outside
+  timestamps (RFC 3161) are planned.
+- **Some reporting flows are not built yet.** For example: DORA reclassification
+  and client notices, NIS2 progress reports, and a register of every GDPR
+  breach. See [docs/roadmap.md](docs/roadmap.md).
+
+The full list is under [Scope and honest limitations](#scope-and-honest-limitations).
+
+**Contents:** [The problem](#the-problem) · [What it does](#what-it-does) ·
+[Architecture](#architecture) · [Design decisions](#design-decisions-worth-a-look) ·
+[Quick start](#quick-start) · [Webhook contract](#webhook-contract) ·
+[Configuration](#configuration) · [Development](#development) ·
+[Limitations](#scope-and-honest-limitations) · [Security policy](SECURITY.md) ·
+[Threat model](docs/threat-model.md) · [Roadmap](docs/roadmap.md)
 
 ---
 

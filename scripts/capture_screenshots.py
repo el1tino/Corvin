@@ -30,6 +30,8 @@ from pathlib import Path
 import requests
 from playwright.sync_api import sync_playwright
 
+from app.audit.checkpoint import generate_signing_key
+
 OUT_DIR = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 PASSWORD = "CorvinDemo!2026"
 # One sending system per alert source in the demo, each with its own secret.
@@ -190,6 +192,8 @@ def _seed_demo_incident(base: str) -> str:
             json={"framework": framework, "stage": stage},
             timeout=10,
         )
+    # One signed checkpoint, so the Audit page shows them switched on.
+    requests.post(f"{base}/api/audit/checkpoint", headers=auth, timeout=10).raise_for_status()
     return incident_id
 
 
@@ -205,6 +209,8 @@ def main() -> None:
             "WEBHOOK_SOURCES": json.dumps({name: {"secrets": [secret]} for name, secret in SECRETS.items()}),
             "JWT_SECRET_KEY": "screenshot-only-jwt-secret-at-least-32-bytes",
             "DEFAULT_TIMEZONE": "Europe/Helsinki",
+            # A throwaway key: the screenshots show signed checkpoints switched on.
+            "AUDIT_SIGNING_KEY": generate_signing_key(),
         }
         subprocess.run([sys.executable, "-m", "scripts.demo_seed"], env=env, check=True, capture_output=True)
         server = subprocess.Popen(
@@ -234,7 +240,10 @@ def main() -> None:
                     path=str(OUT_DIR / "classification.png")
                 )
                 cards.filter(has_text="Deadline clocks").screenshot(path=str(OUT_DIR / "clocks.png"))
-                cards.filter(has_text="Audit trail").screenshot(path=str(OUT_DIR / "audit.png"))
+                # By heading: other cards mention the audit trail in their text.
+                cards.filter(has=page.get_by_role("heading", name="Audit trail", exact=True)).screenshot(
+                    path=str(OUT_DIR / "audit.png")
+                )
 
                 page.context.clear_cookies()
                 page.goto(f"{base}/login")

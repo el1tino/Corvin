@@ -135,8 +135,11 @@ Ground rule 8 and the earlier instruction ("check the legal points against the o
 ## Section 9 and the gaps, briefly
 
 - README: already says "tamper-evident, not tamper-proof". It still calls Corvin an "incident-response
-  orchestrator", which the brief wants changed.
-- LICENSE exists. There is no SECURITY.md, threat model or decision records.
+  orchestrator", which the brief wants changed. *Done 20 December 2026:* it now calls Corvin the
+  compliance system of record beside security operations and opens with the problem, a screenshot, a
+  five-minute start and the known limits.
+- LICENSE exists. There is no SECURITY.md, threat model or decision records. *Done 20 December 2026:*
+  `SECURITY.md` and `docs/threat-model.md`; decision records are still to do.
 - CI runs tests, lint, a coverage floor and pip-audit. It has no type checks and no secret scanning, and
   the verifier runs only inside tests.
 - Backups: done (`docs/backup-and-restore.md`, a tested restore including the checkpoint check).

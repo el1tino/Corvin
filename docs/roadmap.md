@@ -37,12 +37,16 @@ In the brief's order:
 
 The brief says to stop adding features here and make Corvin presentable.
 
-- **Polish (section 9).** Already in place: the README, licence, backup and
-  restore guide, CI with tests, lint and dependency audit, and the browser
-  security headers. Still to do:
-  - SECURITY.md;
-  - a one-page threat model, including what happens if Corvin itself is
-    breached;
+- **Polish (section 9).** Already in place:
+  - the README, with its new opening (positioning, five-minute start, known
+    limits);
+  - the licence, SECURITY.md and a one-page threat model
+    ([threat-model.md](threat-model.md));
+  - the backup and restore guide;
+  - CI with tests, lint and dependency audit;
+  - the browser security headers.
+
+  Still to do:
   - short decision records (anchors, crypto-shredding, no containment);
   - a table mapping each rule to its article and test;
   - type checks and secret scanning in CI;

@@ -335,7 +335,7 @@ select { background: white; }
 /* --- audit trail -------------------------------------------------------------- */
 
 .verify-card { display: flex; justify-content: space-between; align-items: center; gap: 16px 24px; flex-wrap: wrap; }
-.verify-card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.verify-card h2, .retention-card h2 { margin: 0 0 4px; font-size: 1.05rem; }
 .verify-card p { margin: 0; }
 .verify-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .verify-actions form { margin: 0; }
