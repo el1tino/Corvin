@@ -1,5 +1,7 @@
 # Phase 0 status: improvement brief of 18 December 2026
 
+What is done, what comes next and what is postponed: [`roadmap.md`](roadmap.md).
+
 Checked against `main` at 956a6d7 (the commit Review 3 used). Phase 0 changes no app behaviour: it adds
 `tests/test_phase0_baseline.py` and this file.
 
@@ -55,7 +57,7 @@ Baseline runs (same code as `main` plus these tests):
 | ID | Status | Notes |
 |---|---|---|
 | M1 | Fixed (Phase 3) | New events use hash format 3: SHA-256 over RFC 8785 canonical JSON, with the format named in what is hashed and the algorithm stored per event (`hash_alg`). Checkpoints are format 2 and name `sig_alg` and `hash_alg`; exports are `corvin-audit-export/3`. `tests/fixtures/audit_vectors.json` holds vectors that `scripts/check_audit_vectors.mjs` (JavaScript, run in CI) recomputes; the RFC's own vectors are checked too. Format 1 and 2 events and format 1 checkpoints are untouched and still verify (migration 0018 only adds a column). |
-| M2 | Partly solved | The key lives in an environment variable on the app host, not in the database. Checkpoints carry a `key_id`. There is no rotation procedure (the verifier takes one public key per file). Checkpoints come every 15 minutes or by hand, not after key events. The checkpoint webhook accepts `http://` and any destination. |
+| M2 | **Fixed (Phase 3)** | A separate signer (`scripts/audit_signer.py`, standard library only) can hold the key on another host: the app sends the chain's end with a bearer token, checks the answer against the pinned `AUDIT_SIGNER_PUBLIC_KEY`, and the signer keeps its own log and refuses a chain that moved back (events deleted) or a signed event whose hash changed. Key rotation: every checkpoint names its key, the trail records a key change (`previous_key_id`), `AUDIT_PREVIOUS_PUBLIC_KEYS` lists earlier keys in exports, the verifier takes one `--public-key` per key and picks by key ID; the procedure is in `docs/audit-signer.md`. A checkpoint is asked for right after a committed confirmation, submission or closure, and the loop wakes at once. Destinations: https only (plain http only to loopback), no link-local, multicast, unspecified or reserved addresses (also after a DNS lookup), no credentials in the URL, no redirects (`app/audit/delivery.py`). Phase 0 finding: the key was in an environment variable on the app host, checkpoints carried a `key_id` but had no rotation, came only every 15 minutes, and the webhook accepted any URL. | `test_checkpoint_signer.py` |
 | M3 | Not addressed | No RFC 3161 timestamping. |
 | M4 | Not addressed | One database URL; the app's role owns the tables and so could disable the triggers. |
 | M5 | Partly solved | An incident export carries the content-free chain, so the chain itself is checked, but nothing proves every event of that incident was included. There is no signed manifest. |

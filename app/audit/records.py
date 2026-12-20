@@ -48,7 +48,7 @@ from ..models.classification import ClassificationRun
 from ..models.draft import Draft
 from ..models.incident import Incident
 from ..models.incident_key import IncidentKey
-from .content import erased_incidents, key_row
+from . import content as _content  # a module import: content imports the models, which import this
 from .hashing import canonical_timestamp
 from .jcs import canonicalize
 
@@ -106,7 +106,7 @@ def field_mac(key: bytes, record_type: str, record_id: str, field: str, value: A
 
 
 def incident_key(db: Session, incident_id: str, *, create: bool = False) -> bytes | None:
-    row = key_row(db, incident_id, create=create)
+    row = _content.key_row(db, incident_id, create=create)
     return bytes.fromhex(row.hash_key) if row else None
 
 
@@ -287,7 +287,7 @@ def check_records(db: Session, events: list[Any]) -> list[str]:
     """Compare every committed record with the database. The records of an
     incident the trail records as erased are skipped: erasing it cleared
     their text and destroyed the key of their commitments (brief item H5)."""
-    erased = erased_incidents(events)
+    erased = _content.erased_incidents(events)
     try:
         stored = stored_records(db)
         rows = {ref: field_values(obj) for ref, obj in stored.items() if incident_of(obj) not in erased}

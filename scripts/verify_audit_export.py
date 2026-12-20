@@ -26,7 +26,10 @@ What it checks:
 3. Signed checkpoints (--checkpoints, plus the one inside the export): each
    signature, and that the chain still reaches the checkpoint with the same
    hash there. A chain that ends before a checkpoint means the newest events
-   were deleted; a different hash means history was rewritten.
+   were deleted; a different hash means history was rewritten. Each
+   checkpoint names its key (key_id, the first 16 hex digits of SHA-256 of
+   the raw public key); after a key rotation, pass --public-key once per
+   key and each checkpoint is checked with the key it names.
 
 4. The records behind the decisions (exports from format 4 on): the export
    carries each incident, classification run, draft and second-person check
@@ -52,7 +55,7 @@ that incident. The chain shows how many events exist, not which incident
 each belongs to.
 
 Usage:
-    python verify_audit_export.py EXPORT.json [--checkpoints FILE.jsonl] [--public-key BASE64]
+    python verify_audit_export.py EXPORT.json [--checkpoints FILE.jsonl] [--public-key BASE64 ...]
 
 Exit code 0: verified. 1: a check failed (the first problem is printed).
 2: the files could not be read.
@@ -471,12 +474,27 @@ def load_public_key(text: str):
         raise Failure("the public key is not a base64 Ed25519 public key") from exc
 
 
-def check_checkpoint(checkpoint: dict, links: list[dict], public_key) -> None:
+def key_id_of(text: str) -> str:
+    return hashlib.sha256(base64.b64decode(text)).hexdigest()[:16]
+
+
+def load_public_keys(texts: list[str]) -> dict:
+    """Each public key by its key ID."""
+    return {key_id_of(text): load_public_key(text) for text in texts}
+
+
+def check_checkpoint(checkpoint: dict, links: list[dict], keys: dict) -> None:
     from cryptography.exceptions import InvalidSignature
 
     fields = CHECKPOINT_SIGNED_FIELDS.get(checkpoint.get("format"))
     if fields is None:
         raise Failure(f"a checkpoint has an unknown format {checkpoint.get('format')!r}")
+    public_key = keys.get(checkpoint.get("key_id"))
+    if public_key is None:
+        raise Failure(
+            f"the checkpoint at event #{checkpoint.get('seq')} was signed by key {checkpoint.get('key_id')}, "
+            "which is not among the public keys given, so its signature cannot be checked"
+        )
     if checkpoint["format"].endswith("/2") and (
         checkpoint.get("sig_alg") != "ed25519" or checkpoint.get("hash_alg") not in HASH_ALGS
     ):
@@ -513,7 +531,7 @@ def read_checkpoints(path: str) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def verify(export: dict, checkpoints: list[dict], public_key_text: str | None) -> str:
+def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | str | None) -> str:
     if export.get("format") not in EXPORT_FORMATS:
         raise Failure(f"not a Corvin audit export (format {export.get('format')!r})")
     events = export["events"]
@@ -531,17 +549,18 @@ def verify(export: dict, checkpoints: list[dict], public_key_text: str | None) -
     checkpoints = list({json.dumps(cp, sort_keys=True): cp for cp in checkpoints}.values())
     notes = []
     if checkpoints:
-        key_text = public_key_text or export.get("public_key")
-        if not key_text:
+        given = [public_key_texts] if isinstance(public_key_texts, str) else list(public_key_texts or [])
+        own = export.get("public_keys") or ([export["public_key"]] if export.get("public_key") else [])
+        if not (given or own):
             raise Failure("checkpoints need a public key: pass --public-key")
-        if not public_key_text:
+        if not given:
             notes.append(
                 "the public key was taken from the export itself; pass --public-key with a copy you "
                 "hold separately for a stronger check"
             )
-        public_key = load_public_key(key_text)
+        keys = load_public_keys(given or own)
         for checkpoint in checkpoints:
-            check_checkpoint(checkpoint, links, public_key)
+            check_checkpoint(checkpoint, links, keys)
     else:
         notes.append(
             "no checkpoints were checked; without them, deleting the newest events cannot be detected"
@@ -569,7 +588,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify a Corvin audit export on its own.")
     parser.add_argument("export", help="the JSON file downloaded from Corvin")
     parser.add_argument("--checkpoints", help="a file of signed checkpoints, one JSON object per line")
-    parser.add_argument("--public-key", help="the Ed25519 public key (base64) that signs checkpoints")
+    parser.add_argument(
+        "--public-key",
+        action="append",
+        help="an Ed25519 public key (base64) that signs checkpoints; repeat it for each key after a rotation",
+    )
     args = parser.parse_args(argv)
 
     try:

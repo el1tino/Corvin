@@ -36,6 +36,8 @@ def _refusal(address: str | ipaddress.IPv4Address | ipaddress.IPv6Address) -> st
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
+    if ip.is_loopback:
+        return None  # this machine (Python counts ::1 as reserved)
     if ip.is_link_local:
         return "a link-local address (where cloud metadata services answer)"
     if ip.is_multicast:

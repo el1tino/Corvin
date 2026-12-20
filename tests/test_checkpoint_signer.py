@@ -29,6 +29,7 @@ from sqlalchemy import select
 from test_audit_export import new_key, run_verifier
 
 from app.audit.checkpoint import checkpoint_signature_valid, key_id
+from app.audit.hashing import HASH_ALG
 from app.audit.service import append_event
 from app.config import Settings
 from app.models import AuditEvent
@@ -146,13 +147,13 @@ def test_a_committed_closure_asks_for_a_checkpoint_and_a_rolled_back_one_does_no
 
 
 def test_confirming_submitting_and_closing_ask_for_a_checkpoint(app_client):
+    compliance = bearer(app_client, "compliance")
     checkpoint_job.take_wake()
     incident = post_webhook(app_client)
     assert checkpoint_job.take_wake() is False
-    classify_and_confirm(app_client, incident["id"], "compliance")
+    classify_and_confirm(app_client, incident["id"], compliance)
     assert checkpoint_job.take_wake() is True
 
-    compliance = bearer(app_client, "compliance")
     other = post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-0002", "facts": {}})
     checkpoint_job.take_wake()
     resp = app_client.post(f"/api/incidents/{other['id']}/close", json={}, headers=compliance)
@@ -252,12 +253,12 @@ def signer(tmp_path):
 
 
 def _signer_settings(signer, **overrides) -> Settings:
-    return Settings(
-        audit_signer_url=signer["url"],
-        audit_signer_token=signer["token"],
-        audit_signer_public_key=signer["public"],
-        **overrides,
-    )
+    values = {
+        "audit_signer_url": signer["url"],
+        "audit_signer_token": signer["token"],
+        "audit_signer_public_key": signer["public"],
+    }
+    return Settings(**{**values, **overrides})
 
 
 def _sign(signer, body, token=None):
@@ -292,7 +293,7 @@ def test_the_app_signs_through_the_signer_without_holding_the_key(db_session, si
 
 
 def test_the_signer_refuses_a_chain_that_moved_back_or_was_rewritten(signer):
-    body = {"seq": 5, "hash": "a" * 64, "events": 5, "hash_alg": "sha256"}
+    body = {"seq": 5, "hash": "a" * 64, "events": 5, "hash_alg": HASH_ALG}
     status, first = _sign(signer, body)
     assert status == 200 and checkpoint_signature_valid(first, signer["public"])
     assert _sign(signer, body) == (200, first)  # the same end again: the same checkpoint
@@ -323,7 +324,7 @@ def test_a_signer_that_refuses_is_reported(db_session, signer):
     note(db_session)
     audit_log_service.issue_checkpoint(db_session, settings, actor_label="t")
     # Someone deletes the newest events (here: the signer saw a longer chain).
-    _sign(signer, {"seq": 50, "hash": "d" * 64, "events": 50, "hash_alg": "sha256"})
+    _sign(signer, {"seq": 50, "hash": "d" * 64, "events": 50, "hash_alg": HASH_ALG})
     note(db_session, "later")
     with pytest.raises(CheckpointRefused, match="deleted"):
         audit_log_service.issue_checkpoint(db_session, settings, actor_label="t")
@@ -354,3 +355,46 @@ def test_signer_settings_are_checked_up_front(settings, message):
     values = {k: {"PUBLIC": public, "PRIVATE": private}.get(v, v) for k, v in settings.items()}
     with pytest.raises(CheckpointConfigError, match=message):
         build_checkpoint_sinks(Settings(**values))
+
+
+def test_the_audit_page_says_who_holds_the_key_and_lists_earlier_keys(app_client, signer, monkeypatch):
+    from app.config import get_settings
+
+    old_public = new_key()[1]
+    for name, value in (
+        ("AUDIT_SIGNER_URL", signer["url"]),
+        ("AUDIT_SIGNER_TOKEN", signer["token"]),
+        ("AUDIT_SIGNER_PUBLIC_KEY", signer["public"]),
+        ("AUDIT_PREVIOUS_PUBLIC_KEYS", old_public),
+    ):
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    page = app_client.get("/audit", headers=bearer(app_client, "compliance")).text
+    assert f"the signer at {signer['url']}" in page
+    assert signer["public"] in page and old_public in page and key_id(old_public) in page
+    assert "Earlier keys" in page
+
+
+@pytest.mark.parametrize(
+    "args, code, says",
+    [
+        (["-m", "scripts.audit_checkpoint", "--generate-key"], 0, "Public key"),
+        (["-m", "scripts.audit_signer"], 2, "SIGNER_KEY"),
+        (["-c", "import app.services.audit_log_service, app.services.erasure_service"], 0, ""),
+    ],
+)
+def test_the_commands_start_in_a_fresh_process(args, code, says):
+    """Cron and operators run these on their own, not after the app has
+    loaded its models: an import cycle would only show up there."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("SIGNER_", "AUDIT_"))}
+    done = subprocess.run(
+        [sys.executable, *args], cwd=root, env=env, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == code, done.stdout + done.stderr
+    assert says in done.stdout + done.stderr

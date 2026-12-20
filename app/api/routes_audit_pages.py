@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from ..audit.checkpoint import key_id
 from ..auth.deps import page_permission
 from ..config import get_settings
 from ..database import get_db
@@ -41,6 +42,7 @@ def audit_url(kind: str = audit_log_service.DEFAULT_KIND, q: str = "", page: int
 
 
 templates.env.globals["audit_url"] = audit_url
+templates.env.filters["key_id"] = key_id
 
 
 # Webhook calls shown under the trail; the API lists more (brief item H2).

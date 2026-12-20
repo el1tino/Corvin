@@ -385,7 +385,17 @@ Everything else is a thin layer around them.
     and logging an error when the trail does not verify or a copy cannot be
     stored ([`app/services/checkpoint_job.py`](app/services/checkpoint_job.py)).
     The Audit page's download and `python -m scripts.audit_checkpoint --out FILE`
-    (for cron) still work. Backups, restores and how to check a restored
+    (for cron) still work. A checkpoint is also signed right after a decision
+    is confirmed, a submission recorded or an incident closed. The key can
+    live on another host: a small signer ([`scripts/audit_signer.py`](scripts/audit_signer.py))
+    holds it, keeps its own log and refuses to sign a chain that moved back
+    or whose signed history changed, and the app checks each answer against
+    the signer's pinned public key. Every checkpoint names its key, the trail
+    records a key change, and the verifier takes one `--public-key` per key.
+    Checkpoints go only to https addresses (plain http only to this machine),
+    never to link-local, multicast or reserved addresses, and redirects are
+    not followed. Setup and key rotation: [`docs/audit-signer.md`](docs/audit-signer.md).
+    Backups, restores and how to check a restored
     trail against the checkpoints: [`docs/backup-and-restore.md`](docs/backup-and-restore.md).
   - *The database.* On Postgres, triggers raise an error on `UPDATE`,
     `DELETE` and `TRUNCATE` of the audit table (migration 0010). The rules
@@ -569,8 +579,9 @@ Compliance and admins read the whole trail with `GET /api/audit` (`kind`:
 total in `X-Total-Count`), check it with `POST /api/audit/verify` (recorded as
 an event) and download it with `GET /api/audit/export`.
 `POST /api/audit/checkpoint` signs and returns a checkpoint (409 when
-`AUDIT_SIGNING_KEY` is unset or the chain does not verify). Check any export
-offline:
+neither `AUDIT_SIGNING_KEY` nor `AUDIT_SIGNER_URL` is set, the chain does not
+verify or the signer refuses). Check any export offline (after a key
+rotation, pass `--public-key` once per key):
 
 ```bash
 python scripts/verify_audit_export.py export.json --checkpoints corvin.jsonl --public-key <base64 key>
@@ -609,6 +620,8 @@ health check.
 | `REMINDER_INCLUDE_TITLE`, `APP_BASE_URL` | Put the incident title in reminders; base for the link in each reminder | `false`, unset |
 | `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
 | `AUDIT_CHECKPOINT_FILE`, `AUDIT_CHECKPOINT_WEBHOOK_URL` | Where scheduled checkpoints go: a file appended one JSON line per checkpoint (the format `verify_audit_export.py --checkpoints` reads), and/or a URL each one is POSTed to as JSON (a secret if it carries a token). Either turns the schedule on and needs `AUDIT_SIGNING_KEY`; a file that cannot be opened stops startup | unset (no schedule) |
+| `AUDIT_SIGNER_URL`, `AUDIT_SIGNER_TOKEN`, `AUDIT_SIGNER_PUBLIC_KEY` | A separate signer instead of `AUDIT_SIGNING_KEY` ([`docs/audit-signer.md`](docs/audit-signer.md)): its https URL, the bearer token it expects (32 bytes or more; a secret) and its public key, which every answer is checked against. All three or none, and not with `AUDIT_SIGNING_KEY` | unset |
+| `AUDIT_PREVIOUS_PUBLIC_KEYS` | Earlier public keys after a rotation, comma separated; exports list them with the current one | unset |
 | `AUDIT_CHECKPOINT_INTERVAL_SECONDS` | How often the app signs a checkpoint (`0`: no in-app loop, run `python -m scripts.audit_checkpoint` from cron) | `900` |
 | `FORWARDED_ALLOW_IPS` | Read by uvicorn: behind a reverse proxy, set it to the proxy's address so the per-IP limit sees real client IPs | `127.0.0.1` |
 
@@ -640,6 +653,7 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_audit_content.py` | Format 4 events keeping no text in the chain while the Audit page still finds them by it; a changed, deleted or forged content row and a missing key named; content moved to another event caught; the export (format 5) checked by the standalone script, which catches an edited content; the transition record, signed with a checkpoint key, and a format 4 event without one refused |
 | `test_erasure.py` | Asking to erase a closed incident with a legal basis and a note; the asker unable to check it or settle it alone; agreeing destroying the keys and content and leaving no personal text anywhere in the database, with the erasure, its basis and the staff names in the trail; the chain, the other incidents and the export still verifying; disagreeing erasing nothing; an erased incident refusing changes; retention periods set, validated and cleared through the API and Settings; records past their period listed but kept; quarantined webhook payloads erased after a second person's check; the incident and Audit page forms |
 | `test_audit_export.py` | One incident's export verified by the standalone script without other incidents' content; edits, broken links, deleted events and rewritten history caught; signed checkpoints from the API, the Audit page and the command, forged signatures and wrong keys refused |
+| `test_checkpoint_signer.py` | Plain http, link-local (also after a DNS lookup), multicast, unspecified addresses, passwords in URLs and redirects refused for checkpoint destinations; a checkpoint asked for after a committed confirmation, submission or closure and not after a rollback; checkpoints from an old and a new key verifying after a rotation, with the change in the trail; the separate signer signing without the app holding the key, refusing a chain that moved back or was rewritten, a wrong token or a bad request; an answer not signed by the pinned key refused; signer settings checked at startup; the Audit page naming who holds the key |
 | `test_drafting.py`, `test_llm_fallbacks.py`, `test_llm_client.py` | Placeholder rendering, exporter output, the two-key gate, and every provider outcome (rate limit, outage, refusal, truncation, placeholder drift) degrading to the deterministic draft with the reason recorded |
 | `test_llm_residency.py` | EU status decided by the endpoint in use: a declared `LLM_PROVIDER_REGION=eu` needing both keys on the Claude API, Vertex AI `eu` counting as EU, other regions and base-URL overrides not; each call logged with provider, model and content hash but no content, and recorded in the draft's audit event |
 | `test_polish_guard.py`, `test_polish_review.py`, `test_draft_lock.py` | AI polish limited to prose (field lines, numbers, dates, names and negations kept); the diff and named acceptance before export; submitted drafts locked, corrections as new versions, and SHA-256 of every draft text and exported file in the audit trail |
@@ -676,6 +690,8 @@ Screenshots in `docs/screenshots/` are regenerated with
 
 ## Scope and honest limitations
 
+What is done and what is planned next: [`docs/roadmap.md`](docs/roadmap.md).
+
 - The shipped thresholds are a **starting point** modelled on the DORA
   classification RTS, NIS2 Art. 23 and GDPR Art. 33; each YAML file carries a
   disclaimer and must be reviewed against the primary texts and the customer's
@@ -704,8 +720,12 @@ Screenshots in `docs/screenshots/` are regenerated with
   authentication or single sign-on yet.
 - The audit trail is tamper-evident, not tamper-proof. Anyone holding the
   database and the signing key can rewrite events after the last checkpoint
-  stored elsewhere, so store checkpoints often and keep the key apart from
-  the database. The role that owns the audit table can drop its triggers:
+  stored elsewhere, so store checkpoints often and keep the key on a separate
+  signer ([`docs/audit-signer.md`](docs/audit-signer.md)). Whoever runs both
+  the signer and the checkpoint store can still re-sign history; an outside
+  timestamp authority (brief item M3) is not there yet. The `audit.transition`
+  record that starts hash format 4 is signed only by a key in the app's
+  environment, not through the signer. The role that owns the audit table can drop its triggers:
   run Corvin as a role that does not own the tables. The incidents' audit keys
   live in the same database, so a backup holds them until it expires, and
   erasing an incident does not reach backups taken before. Events written
