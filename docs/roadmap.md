@@ -39,7 +39,9 @@ The brief says to stop adding features here and make Corvin presentable.
 
 - **Polish (section 9).** Already in place:
   - the README, with its new opening (positioning, five-minute start, known
-    limits);
+    limits), cut to about 250 lines, with the detail on its own pages
+    (features, design decisions, webhook contract, configuration, tests,
+    limitations);
   - the licence, SECURITY.md and a one-page threat model
     ([threat-model.md](threat-model.md));
   - the backup and restore guide;

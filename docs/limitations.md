@@ -1,0 +1,53 @@
+# Scope and honest limitations
+
+What Corvin does not do, or does not do yet. The short list is in the [README](../README.md#known-limits).
+
+What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
+
+- The shipped thresholds are a **starting point** modelled on the DORA
+  classification RTS, NIS2 Art. 23 and GDPR Art. 33; each YAML file carries a
+  disclaimer and must be reviewed against the primary texts and the customer's
+  national transposition before live use. That review is a legal task, not a
+  code task, which is exactly why the rules are editable data.
+- Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
+  the DORA Register of Information (xBRL-CSV), and any direct submission to an
+  authority portal are out of scope.
+- Recurring incidents (2024/1772 Art. 8(2)) are not assessed together: each
+  incident is classified on its own facts.
+- NIS2 intermediate reports on request and progress reports for ongoing
+  incidents (Art. 23(4)(c) and (e)) are not tracked.
+- Deadline lengths (4h, 24h, 72h, one month) are in code
+  ([`app/clocks/`](../app/clocks)), not in the YAML rules, so changing one is a
+  code change with tests.
+- National rules may differ from the EU texts. Only Finland's NIS2 rule is
+  encoded (Cybersecurity Act 124/2025 runs both clocks from detection); any
+  other country follows the Directive text and the incident page says its
+  national law is not encoded. Finnish guidance on what counts as detection
+  has not been reviewed. The weekend rule uses national bank
+  holidays from the `holidays` package and the capital's time zone, so
+  regional holidays are not included.
+- Only Vertex AI's `eu` multi-region counts as an EU endpoint. Single EU
+  regions are not on the list yet, so they need both consent keys.
+- Sign-in is email and password only; there is no two-factor
+  authentication or single sign-on yet.
+- The audit trail is tamper-evident, not tamper-proof. Anyone holding the
+  database and the signing key can rewrite events after the last checkpoint
+  stored elsewhere, so store checkpoints often and keep the key on a separate
+  signer ([`docs/audit-signer.md`](audit-signer.md)). Whoever runs both
+  the signer and the checkpoint store can still re-sign history; an outside
+  timestamp authority (brief item M3) is not there yet. The `audit.transition`
+  record that starts hash format 4 is signed only by a key in the app's
+  environment, not through the signer. The role that owns the audit table can drop its triggers:
+  run Corvin as a role that does not own the tables. The incidents' audit keys
+  live in the same database, so a backup holds them until it expires, and
+  erasing an incident does not reach backups taken before. Events written
+  before hash format 4 keep their text in the chain and cannot be erased
+  (they are demo data only). An incident's export
+  cannot prove it includes all of that incident's events, and other
+  incidents' hash format 1 events are checked by linkage only.
+- Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens, which
+  is adequate for a single-instance MVP and called out in code.
+- The webhook's per-source limit counts in the database without a lock, so
+  a burst arriving at once on several workers can overshoot it slightly.
+  Calls that fail the signature check are logged but not limited: put a
+  reverse proxy limit in front of the endpoint if it faces the internet.
