@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hmac
 from collections.abc import Callable
 
 from fastapi import Cookie, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..database import get_db
 from ..models import User
 from ..services import permissions
@@ -85,6 +87,18 @@ def get_dashboard_user(request: Request, db: Session = Depends(get_db)) -> User:
     if user.must_change_password and request.url.path not in PASSWORD_CHANGE_PAGES:
         raise PasswordChangeRequired
     return user
+
+
+def verifier_only(token: str | None = Depends(_oauth2_scheme)) -> None:
+    """The daily audit check on another host (brief item M6), by its own
+    bearer token. It is not a user: the token opens one export and no more."""
+    expected = get_settings().audit_verifier_token
+    if not (expected and token and hmac.compare_digest(token.encode(), expected.encode())):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not the verifier's token, or AUDIT_VERIFIER_TOKEN is not set",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 def api_permission(action: Action) -> Callable[..., User]:

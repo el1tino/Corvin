@@ -281,6 +281,10 @@ class Settings(BaseSettings):
     audit_checkpoint_file: str = ""
     audit_checkpoint_webhook_url: str = ""  # a secret if it carries a token
     audit_checkpoint_interval_seconds: int = 900  # 0: no in-app loop (use the CLI from cron)
+    # The token of the daily check on another host (scripts/daily_verify.py,
+    # brief item M6). It opens the full audit export and nothing else; empty
+    # turns that off.
+    audit_verifier_token: str = ""
 
     @property
     def is_production(self) -> bool:
@@ -298,6 +302,8 @@ class Settings(BaseSettings):
                 found.append(f"WEBHOOK_SOURCES ({name}: a secret published in this repository)")
         if self.audit_signer_url and len(self.audit_signer_token.encode()) < MIN_JWT_SECRET_BYTES:
             found.append(f"AUDIT_SIGNER_TOKEN (shorter than {MIN_JWT_SECRET_BYTES} bytes)")
+        if self.audit_verifier_token and len(self.audit_verifier_token.encode()) < MIN_JWT_SECRET_BYTES:
+            found.append(f"AUDIT_VERIFIER_TOKEN (shorter than {MIN_JWT_SECRET_BYTES} bytes)")
         return found
 
 

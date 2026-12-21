@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from ..auth.deps import api_permission
+from ..auth.deps import api_permission, verifier_only
 from ..config import get_settings
 from ..database import get_db
 from ..models import CustomerConfig, Incident, User
@@ -20,13 +19,25 @@ from .serializers import serialize_approval
 router = APIRouter(prefix="/api/incidents/{incident_id}/audit", tags=["audit"])
 
 
+def _json_file(data: bytes, filename: str) -> Response:
+    return Response(
+        data,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.get("")
 def get_audit_trail(
     incident: Incident = Depends(get_incident_or_404),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.VIEW)),
-) -> dict:
-    return audit_log_service.export_incident_trail(db, get_settings(), incident.id)
+) -> Response:
+    """The same document as /export, to read rather than save. Logged too."""
+    return Response(
+        audit_log_service.export_file(db, get_settings(), actor=user, incident_id=incident.id),
+        media_type="application/json",
+    )
 
 
 @router.get("/export")
@@ -40,16 +51,11 @@ def download_audit_trail(
     machine-verifiable file. This endpoint serves both in one document,
     since the timeline is itself derived from the verifiable event list).
     It carries the whole chain without other incidents' content, so
-    scripts/verify_audit_export.py can check it on its own.
+    scripts/verify_audit_export.py can check it on its own. Each download
+    is logged.
     """
-    export = audit_log_service.export_incident_trail(db, get_settings(), incident.id)
-    body = json.dumps(export, indent=2, sort_keys=True)
-    filename = f"{incident.id}-audit-trail.json"
-    return Response(
-        content=body,
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    data = audit_log_service.export_file(db, get_settings(), actor=user, incident_id=incident.id)
+    return _json_file(data, f"{incident.id}-audit-trail.json")
 
 
 # --- the whole trail (compliance and admin) ----------------------------------------
@@ -93,14 +99,19 @@ def verify_audit_trail(
 def export_audit_trail(
     db: Session = Depends(get_db), user: User = Depends(api_permission(Action.EXPORT_AUDIT_TRAIL))
 ) -> Response:
-    """The complete chain as one JSON file anyone can re-verify offline."""
-    body = json.dumps(audit_log_service.export_full_trail(db, get_settings()), indent=2, sort_keys=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-    return Response(
-        content=body,
-        media_type="application/json",
-        headers={"Content-Disposition": f'attachment; filename="corvin-audit-trail-{stamp}.json"'},
-    )
+    """The complete chain as one JSON file anyone can re-verify offline.
+    Each download is logged."""
+    data = audit_log_service.export_file(db, get_settings(), actor=user)
+    return _json_file(data, f"corvin-audit-trail-{datetime.now(UTC):%Y%m%d-%H%M%S}.json")
+
+
+@trail_router.get("/verifier/export", dependencies=[Depends(verifier_only)])
+def export_for_verifier(db: Session = Depends(get_db)) -> Response:
+    """The same file for the daily check on another host
+    (scripts/daily_verify.py), which signs in with AUDIT_VERIFIER_TOKEN: a
+    token that opens this and nothing else. Logged like any export."""
+    data = audit_log_service.export_file(db, get_settings(), actor=None)
+    return Response(data, media_type="application/json")
 
 
 @trail_router.post("/checkpoint")

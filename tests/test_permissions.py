@@ -30,6 +30,7 @@ PUBLIC = {
     ("POST", "/logout"): "signing out works without a valid session",
     ("GET", "/"): "sends you to the dashboard or the sign-in page",
     ("GET", "/healthz"): "load balancer health check",
+    ("GET", "/api/audit/verifier/export"): "authenticated by the independent verifier's token, not a user",
 }
 JSON_PREFIXES = ("/api/", "/auth/", "/webhook/")
 

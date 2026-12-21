@@ -71,6 +71,7 @@ def audit_page(
         q=q,
         page=audit_log_service.load_page(db, kind, q, page),
         last_check=audit_log_service.last_verification(db),
+        last_collected=audit_log_service.last_verifier_export(db),
         signing=audit_log_service.checkpoint_status(db, get_settings()),
         deliveries=webhook_service.deliveries(db, limit=RECENT_DELIVERIES),
         # Listed for a person to erase; nothing goes by itself (brief item H5).

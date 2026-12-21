@@ -112,6 +112,13 @@ The choices behind Corvin, and why. What it does: [features.md](features.md).
     not followed. Setup and key rotation: [`docs/audit-signer.md`](audit-signer.md).
     Backups, restores and how to check a restored
     trail against the checkpoints: [`docs/backup-and-restore.md`](backup-and-restore.md).
+  - *Checked daily from outside.* A script on another host
+    ([`scripts/daily_verify.py`](../scripts/daily_verify.py)) collects the
+    trail with a token that opens nothing else, verifies it, and compares it
+    with what it saw the day before. It writes a report for non-engineers and
+    raises the alarm on a failure, and also when it could not check. Corvin
+    records every copy of the trail that leaves it: who, what and when, with
+    the file's hash ([`docs/routine-verification.md`](routine-verification.md)).
   - *The database.* On Postgres, triggers raise an error on `UPDATE`,
     `DELETE` and `TRUNCATE` of the audit table (migration 0010). The rules
     used before ignored the first two silently and never saw `TRUNCATE`,

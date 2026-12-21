@@ -48,8 +48,10 @@ CONTENT_FORMAT = "corvin-audit-content/1"
 ERASED_EVENT = "incident.erased"
 TRANSITION_EVENT = "audit.transition"
 COMMIT_EVENT = "records.committed"  # records.py; repeated so neither imports the other
-# Incident events that keep their content in the chain.
-CLEAR_EVENTS = frozenset({COMMIT_EVENT, ERASED_EVENT, TRANSITION_EVENT})
+EXPORT_EVENT = "audit.exported"
+# Incident events that keep their content in the chain. Who took a copy of an
+# incident's trail must outlast its erasure, and says nothing about the incident.
+CLEAR_EVENTS = frozenset({COMMIT_EVENT, ERASED_EVENT, TRANSITION_EVENT, EXPORT_EVENT})
 ERASED_SUMMARY = "(erased with the incident)"
 UNREADABLE_SUMMARY = "(this content cannot be read: it was changed outside Corvin; verify the trail)"
 
