@@ -115,7 +115,10 @@ The choices behind Corvin, and why. What it does: [features.md](features.md).
   - *The database.* On Postgres, triggers raise an error on `UPDATE`,
     `DELETE` and `TRUNCATE` of the audit table (migration 0010). The rules
     used before ignored the first two silently and never saw `TRUNCATE`,
-    which emptied the table.
+    which emptied the table. The app cannot switch the triggers off: it signs
+    in as a role that owns nothing and has only the privileges it needs, and
+    production refuses to start otherwise. Migrations run as the owner, in a
+    separate step ([`docs/database-roles.md`](database-roles.md)).
 - **Sign-in resists password guessing.** After 5 failed attempts an account is
   locked for 15 minutes, even for the right password; one IP is capped across
   all accounts too. Unknown email addresses lock the same way, so the response

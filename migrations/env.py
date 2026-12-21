@@ -24,7 +24,11 @@ if config.config_file_name is not None:
     # Keep the app's own loggers working when migrations run in-process.
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# The tables' owner when it has its own login (brief item M4), else the app's
+# role. A percent sign, as in a URL-encoded password, is doubled for configparser.
+_settings = get_settings()
+_url = _settings.migration_database_url or _settings.database_url
+config.set_main_option("sqlalchemy.url", _url.replace("%", "%%"))
 
 target_metadata = Base.metadata
 

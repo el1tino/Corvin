@@ -1,10 +1,13 @@
+# Two database roles (brief item M4, docs/database-roles.md): `corvin` owns the
+# tables and only the migrate service signs in as it; the app and the worker
+# sign in as `corvin_app`, which cannot switch off the audit trail's triggers.
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: corvin
-      POSTGRES_PASSWORD: corvin
+      POSTGRES_PASSWORD: ${CORVIN_DB_OWNER_PASSWORD:-corvin}
       POSTGRES_DB: corvin
     volumes:
       - corvin_pgdata:/var/lib/postgresql/data
@@ -14,18 +17,37 @@ services:
       timeout: 5s
       retries: 10
 
+  # Runs once per `docker compose up` and exits: migrates the schema as its
+  # owner, and creates corvin_app with the privileges the app needs.
+  migrate:
+    build: .
+    entrypoint: ["python", "-m", "scripts.migrate"]
+    env_file:
+      - .env
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://corvin:${CORVIN_DB_OWNER_PASSWORD:-corvin}@db:5432/corvin
+      DATABASE_URL: postgresql+psycopg://corvin_app:${CORVIN_DB_APP_PASSWORD:-corvin_app}@db:5432/corvin
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+
   web:
     build: .
     restart: unless-stopped
     env_file:
       - .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://corvin:corvin@db:5432/corvin
+    environment: &app_environment
+      DATABASE_URL: postgresql+psycopg://corvin_app:${CORVIN_DB_APP_PASSWORD:-corvin_app}@db:5432/corvin
+      # .env reaches this container whole, and the owner's login must not.
+      MIGRATION_DATABASE_URL: ""
+      CORVIN_DB_OWNER_PASSWORD: ""
     ports:
       - "8000:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   # Sends the deadline reminders in its own process (brief item H3), so they
   # keep going while the web app restarts. It shares the work with the web
@@ -36,13 +58,12 @@ services:
     command: ["python", "-m", "scripts.send_reminders", "--loop"]
     env_file:
       - .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://corvin:corvin@db:5432/corvin
+    environment: *app_environment
     healthcheck:
       disable: true  # no web server here; REMINDER_HEARTBEAT_URL watches it
     depends_on:
       web:
-        condition: service_healthy  # the web container has run the migrations
+        condition: service_healthy
 
 volumes:
   corvin_pgdata:

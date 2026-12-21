@@ -25,6 +25,9 @@ DEMO_WEBHOOK_SECRET = "whsec_Y29ydmluLWRlbW8tb25seS13ZWJob29rLXNlY3JldCE="
 PUBLISHED_PLACEHOLDERS = {
     "JWT_SECRET_KEY": {INSECURE_DEFAULT_JWT_SECRET, "change-me-to-a-long-random-value"},
     "WEBHOOK_SOURCES": {DEMO_WEBHOOK_SECRET},
+    # The password only. Checked by scripts/migrate.py, the one place that
+    # may hold the owner's login.
+    "MIGRATION_DATABASE_URL": {"corvin"},
 }
 
 # RFC 7518 section 3.2: an HS256 key must be at least as long as the hash
@@ -126,6 +129,9 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://corvin:corvin@localhost:5432/corvin"
+    # The role that owns the tables, for `python -m scripts.migrate` only
+    # (brief item M4). The running app must not have it: see app/db_roles.py.
+    migration_database_url: str = ""
 
     jwt_secret_key: str = INSECURE_DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"

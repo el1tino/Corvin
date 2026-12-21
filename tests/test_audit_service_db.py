@@ -1,3 +1,4 @@
+from conftest import tamper
 from sqlalchemy import text
 
 from app.audit.service import append_event, export_incident_trail, list_events_for_incident, verify_full_trail
@@ -60,10 +61,9 @@ def test_tampering_with_a_stored_event_is_detected(db_session):
     append_event(db_session, event_type="incident.updated", summary="Second event", incident_id=incident.id)
     db_session.commit()
 
-    # Simulate an attacker editing a row directly in the database, bypassing
-    # the ORM/service layer entirely.
-    db_session.execute(text("UPDATE audit_events SET summary = 'tampered!' WHERE seq = 1"))
-    db_session.commit()
+    # Simulate someone with the owner's login editing a row directly in the
+    # database, bypassing the ORM/service layer entirely.
+    tamper(db_session, text("UPDATE audit_events SET summary = 'tampered!' WHERE seq = 1"))
 
     result = verify_full_trail(db_session)
     assert not result.ok

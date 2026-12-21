@@ -58,7 +58,7 @@ def test_audit_section_matches_the_v2_trail():
         "hash format 1",
     ):
         assert phrase in EVERYTHING, phrase
-    for phrase in ("after the last checkpoint", "owns the audit table"):
+    for phrase in ("after the last checkpoint", "the role that owns the tables"):
         assert phrase in LIMITATIONS, phrase
 
 

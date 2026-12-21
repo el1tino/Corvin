@@ -14,6 +14,7 @@ import threading
 from datetime import UTC, datetime
 
 import pytest
+from conftest import tamper
 from sqlalchemy import delete, select, update
 
 from app.audit import GENESIS_HASH, AuditEventRecord, compute_event_hash, verify_chain
@@ -100,8 +101,7 @@ def test_actor_name_and_sequence_number_are_covered(db_session, column, value):
     db_session.commit()
     assert verify_full_trail(db_session).ok
 
-    db_session.execute(update(AuditEvent).where(AuditEvent.seq == 1).values({column: value}))
-    db_session.commit()
+    tamper(db_session, update(AuditEvent).where(AuditEvent.seq == 1).values({column: value}))
     result = verify_full_trail(db_session)
     assert not result.ok
 
@@ -155,8 +155,7 @@ def test_existing_format_1_events_still_verify_and_new_ones_chain_onto_them(db_s
     assert verify_full_trail(db_session).ok
 
     # Format 1 events are still checked the format 1 way.
-    db_session.execute(update(AuditEvent).where(AuditEvent.seq == 1).values(summary_text="rewritten"))
-    db_session.commit()
+    tamper(db_session, update(AuditEvent).where(AuditEvent.seq == 1).values(summary_text="rewritten"))
     result = verify_full_trail(db_session)
     assert not result.ok and result.first_broken_seq == 1
 
@@ -202,8 +201,7 @@ def test_deleting_the_newest_events_is_noticed(db_session):
     for n in range(3):
         append_event(db_session, event_type="incident.updated", summary=f"event {n}")
     db_session.commit()
-    db_session.execute(delete(AuditEvent).where(AuditEvent.seq == 3))
-    db_session.commit()
+    tamper(db_session, delete(AuditEvent).where(AuditEvent.seq == 3))
 
     result = verify_full_trail(db_session)
     assert not result.ok and result.first_broken_seq == 3
@@ -270,8 +268,7 @@ def test_a_chain_head_that_disagrees_with_the_events_is_reported(db_session):
 def test_a_missing_chain_head_row_is_rebuilt_from_the_newest_event(db_session):
     first = append_event(db_session, event_type="incident.updated", summary="one")
     db_session.commit()
-    db_session.execute(delete(AuditChainHead))
-    db_session.commit()
+    tamper(db_session, delete(AuditChainHead))
     assert verify_full_trail(db_session).ok  # nothing to compare against
 
     second = append_event(db_session, event_type="incident.updated", summary="two")

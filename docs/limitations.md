@@ -37,8 +37,9 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   the signer and the checkpoint store can still re-sign history; an outside
   timestamp authority (brief item M3) is not there yet. The `audit.transition`
   record that starts hash format 4 is signed only by a key in the app's
-  environment, not through the signer. The role that owns the audit table can drop its triggers:
-  run Corvin as a role that does not own the tables. The incidents' audit keys
+  environment, not through the signer. On Postgres the app's role cannot switch off the
+  audit triggers, but the role that owns the tables, and the database's
+  administrators, can ([`docs/database-roles.md`](database-roles.md)). The incidents' audit keys
   live in the same database, so a backup holds them until it expires, and
   erasing an incident does not reach backups taken before. Events written
   before hash format 4 keep their text in the chain and cannot be erased

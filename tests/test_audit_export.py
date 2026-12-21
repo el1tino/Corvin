@@ -14,9 +14,10 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import bearer, post_webhook
+from conftest import bearer, owner_engine, post_webhook, tamper
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat
+from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "verify_audit_export.py"
@@ -248,10 +249,12 @@ def _delete_from(seq: int) -> None:
 
     session = db()
     try:
-        session.execute(delete(AuditEvent).where(AuditEvent.seq >= seq))
         last_hash = session.scalar(select(AuditEvent.hash).where(AuditEvent.seq == seq - 1))
-        session.execute(update(AuditChainHead).values(seq=seq - 1, hash=last_hash))
-        session.commit()
+        tamper(
+            session,
+            delete(AuditEvent).where(AuditEvent.seq >= seq),
+            update(AuditChainHead).values(seq=seq - 1, hash=last_hash),
+        )
         assert verify_full_trail(session).ok
     finally:
         session.close()
@@ -285,7 +288,7 @@ def test_a_stored_checkpoint_catches_a_rewritten_chain(app_client, signing, tmp_
     stored = write_lines(tmp_path, checkpoint)
 
     # Rewrite the first event and recompute every hash after it.
-    session = db()
+    session = Session(owner_engine())
     try:
         prev = "0" * 64
         for event in session.scalars(select(AuditEvent).order_by(AuditEvent.seq)):
@@ -343,8 +346,7 @@ def test_no_checkpoint_is_signed_for_a_broken_chain(app_client, signing):
     two_incidents(app_client)
     session = db()
     try:
-        session.execute(update(AuditEvent).where(AuditEvent.seq == 1).values(summary_text="tampered"))
-        session.commit()
+        tamper(session, update(AuditEvent).where(AuditEvent.seq == 1).values(summary_text="tampered"))
     finally:
         session.close()
     resp = app_client.post("/api/audit/checkpoint", headers=bearer(app_client, "compliance"))

@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import PASSWORD, USERS, bearer, post_webhook, send_webhook
+from conftest import PASSWORD, USERS, bearer, owner_engine, post_webhook, send_webhook
 from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -35,9 +35,7 @@ DISAGREE = "The authority asked us to keep this one for an ongoing review."
 
 
 def _engine():
-    from app.database import get_engine
-
-    return get_engine()
+    return owner_engine()
 
 
 def _rows(statement: str, **params):

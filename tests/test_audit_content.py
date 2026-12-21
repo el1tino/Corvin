@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from conftest import bearer, post_webhook
+from conftest import bearer, owner_engine, post_webhook
 from sqlalchemy import select, text, update
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,9 +33,7 @@ PERSONAL = "Mailbox of Jane Example compromised"
 
 
 def _engine():
-    from app.database import get_engine
-
-    return get_engine()
+    return owner_engine()
 
 
 def _rows(statement: str, **params):

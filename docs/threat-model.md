@@ -1,7 +1,7 @@
 # Threat model
 
 This page covers what Corvin protects, from whom, how, and what it leaves
-open. Updated 20 December 2026.
+open. Updated 21 December 2026.
 
 ## What Corvin holds
 
@@ -46,7 +46,7 @@ open. Updated 20 December 2026.
 | Password guessing or a stolen password | bcrypt hashes. An account locks after repeated failures, and attempts from one address are capped. Sessions last 8 hours and end at logout, at a password reset and when an account is deactivated. | No two-factor sign-in yet. |
 | Requests forged from another site | The cookie is SameSite=Lax, form posts get an origin check, and framing is blocked. | No CSRF tokens (the origin check covers form posts). |
 | One user deciding alone, or changing a decision quietly | Every action is a hash-chained audit event. The records behind decisions are committed to the chain. A borderline "not reportable", a recorded submission, a clock override, an applicability exclusion and an erasure each need a second person. | |
-| Someone with database access rewriting or deleting history | The verifier finds edits and broken links. Signed checkpoints kept elsewhere show deleted or rewritten events. A separate signer keeps the key off the app host and refuses to sign a changed past. On Postgres, triggers refuse UPDATE, DELETE and TRUNCATE. | The app's database role still owns the tables and could drop the triggers (M4). Whoever controls the signer and every checkpoint store could re-sign history; there are no outside timestamps yet (M3). |
+| Someone with database access rewriting or deleting history | The verifier finds edits and broken links. Signed checkpoints kept elsewhere show deleted or rewritten events. A separate signer keeps the key off the app host and refuses to sign a changed past. On Postgres, triggers refuse UPDATE, DELETE and TRUNCATE, and the app signs in as a role that cannot switch them off ([database-roles.md](database-roles.md)). | The tables' owner and the database's administrators still can. Whoever controls the signer and every checkpoint store could re-sign history; there are no outside timestamps yet (M3). |
 | Personal data kept too long | Content is encrypted per incident, and erasure with a second person destroys the keys. Records past their retention period are listed. | Backups keep the keys until they expire. Events written before format 4 keep their text (demo data only). |
 | Data leaving the EU through the AI | An EU check on the endpoint actually in use. A non-EU endpoint needs both the environment setting and an admin's confirmation. | |
 | A deadline missed because a reminder failed silently | Reminders retry, and failures are shown on the dashboard and logged. | |
@@ -62,6 +62,12 @@ its own right.
 - Read every open incident, including personal data, since the incidents'
   keys are in the same database.
 - Add events.
+- Delete the encrypted text of an incident's events, which verification then
+  reports.
+
+**What they could not do with the app's database login:** change or delete an
+audit event, or switch off the triggers that refuse it. That takes the
+owner's login, which the app never has.
 
 **What they could not do without the signer:** get a checkpoint for a
 changed or shortened past.
@@ -70,7 +76,8 @@ changed or shortened past.
 
 1. Treat the breach as an incident. It may itself be reportable under DORA
    and GDPR.
-2. Rotate every secret: the JWT key, webhook secrets, the signer token and
+2. Rotate every secret: the JWT key, webhook secrets, both database
+   passwords, the signer token and
    key (see [audit-signer.md](audit-signer.md)), and any AI key.
 3. Verify the trail against checkpoints held outside the breached hosts.
 4. If you must restore, follow [backup-and-restore.md](backup-and-restore.md)

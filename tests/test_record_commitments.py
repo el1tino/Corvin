@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import CONFIRM_REASON, DEMO_WEBHOOK_PAYLOAD, bearer, post_webhook
+from conftest import CONFIRM_REASON, DEMO_WEBHOOK_PAYLOAD, bearer, owner_engine, post_webhook
 from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,9 +23,7 @@ SCRIPT = ROOT / "scripts" / "verify_audit_export.py"
 
 
 def _engine():
-    from app.database import get_engine
-
-    return get_engine()
+    return owner_engine()
 
 
 def _sql(statement: str, **params) -> None:

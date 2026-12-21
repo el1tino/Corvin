@@ -1,30 +1,15 @@
 #!/bin/sh
 set -e
 
-echo "Waiting for the database..."
-python -c "
-import time
-import sys
-from sqlalchemy import create_engine, text
-from app.config import get_settings
+# Waits for the database, then brings the schema up to date. When the role in
+# DATABASE_URL may not change the schema (docker-compose.yml's web and worker),
+# this only checks that the migrate service has done it.
+echo "Checking the database schema..."
+python -m scripts.migrate
 
-settings = get_settings()
-for attempt in range(30):
-    try:
-        engine = create_engine(settings.database_url)
-        with engine.connect() as conn:
-            conn.execute(text('SELECT 1'))
-        print('Database is up.')
-        sys.exit(0)
-    except Exception as exc:
-        print(f'Database not ready yet ({exc}); retrying...')
-        time.sleep(2)
-print('Database never became ready.', file=sys.stderr)
-sys.exit(1)
-"
-
-echo "Running database migrations..."
-alembic upgrade head
+# Everything below runs as the app, which must not hold the login of the
+# tables' owner (brief item M4).
+unset MIGRATION_DATABASE_URL
 
 # Demo accounts use a password published in the README, so they are never
 # created in production. The settings check reads APP_ENV from the

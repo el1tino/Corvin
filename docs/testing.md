@@ -11,6 +11,10 @@ ruff check . && ruff format --check .
 CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvin pytest
 ```
 
+On Postgres, that role owns the tables and must be able to create roles: the
+suite makes `corvin_test_app` and runs the app as it, with only the privileges
+a deployment gives it. Use a database you can lose; every test empties it.
+
 | Tests | Cover |
 |---|---|
 | `test_nis2_jurisdiction.py` | Finland's NIS2 clocks from detection (Act 124/2025 s. 11(2)) with the Finnish report names, the Directive from awareness elsewhere with a note, the earlier anchor and a warning when no country is set, fallbacks without a detection time or before the Act took effect, the page and API |
@@ -52,5 +56,6 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 | `test_tokens.py` | Only our own unexpired HS256 tokens are accepted: expired, foreign-key, wrong-algorithm, `alg: none`, tampered and malformed tokens all decode to "not logged in"; secure cookies in production |
 | `test_audit_page.py` | The Audit page and API for compliance and admins only; account and settings events shown alongside incident ones; filters, literal search and paging; verification recorded with who and what they found, tampering reported as broken at the right event; the export re-verified offline from the file alone, and a one-character edit caught |
 | `test_temporary_passwords.py` | Admin-set passwords lock the API (403) and every page (to Account) until the owner picks a different one; resets make it temporary again, except an admin's own; the command-line admin unaffected |
+| `test_database_roles.py` | On Postgres, the app's role refused every way to change, empty or drop the audit tables or switch off their triggers; each kind of excess power named; production refusing the owner's role, the owner's login in its environment or a role it cannot check, and development warning; `scripts.migrate` creating the role, working with an owner that may not, refusing an app role with too much power or a published owner password, and refusing to run the app on an old schema; every table with its privileges decided; Compose giving the owner's login to the migrate service only |
 | `test_health.py` | `/healthz` reports the migration revision after `alembic upgrade`, and 503 with the reason logged, not returned, when the database is unreachable |
 | `test_migrations.py`, `test_config_and_types.py` | Alembic up/down matches the ORM exactly, and existing data still works after the upgrades that change it; production refuses weak secrets, including every value in `.env.example`; UTC normalisation at the DB boundary |

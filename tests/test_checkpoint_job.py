@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from conftest import tamper
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 from test_audit_export import new_key, run_verifier
@@ -112,8 +113,7 @@ def test_a_failed_delivery_is_reported_and_retried(db_session, keys, tmp_path):
 def test_a_broken_trail_is_never_signed(db_session, keys, tmp_path):
     settings = Settings(audit_signing_key=keys[0])
     note(db_session, "original")
-    db_session.execute(update(AuditEvent).values(summary_text="rewritten"))
-    db_session.commit()
+    tamper(db_session, update(AuditEvent).values(summary_text="rewritten"))
     stored = tmp_path / "checkpoints.jsonl"
 
     with pytest.raises(CheckpointRefused, match="does not verify"):
