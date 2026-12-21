@@ -5,7 +5,7 @@ chain on demand (and recording that someone did); and the full export."""
 import re
 from datetime import datetime
 
-from conftest import PASSWORD, USERS, bearer, post_webhook
+from conftest import PASSWORD, USERS, bearer, post_webhook, tamper
 from sqlalchemy import text
 
 from app.audit.models import AuditEventRecord
@@ -186,8 +186,7 @@ def test_verifying_records_who_checked_and_what_they_found(app_client):
 def test_tampering_is_reported_and_recorded(app_client):
     seed_mixed_trail(app_client)
     db = session()
-    db.execute(text("UPDATE audit_events SET summary = 'nothing happened' WHERE seq = 2"))
-    db.commit()
+    tamper(db, text("UPDATE audit_events SET summary = 'nothing happened' WHERE seq = 2"))
     db.close()
 
     login(app_client, "admin")

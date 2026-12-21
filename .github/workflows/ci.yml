@@ -54,3 +54,18 @@ jobs:
       - run: docker build -t corvin:ci .
       - name: Image runs as a non-root user
         run: test "$(docker run --rm --entrypoint id corvin:ci -u)" = "10001"
+      - name: The stack runs, and the app cannot switch off the audit trail's protection
+        run: |
+          cp .env.example .env
+          docker compose up --build -d
+          curl --fail --silent --show-error http://127.0.0.1:8000/healthz
+          test -z "$(docker compose exec -T web printenv MIGRATION_DATABASE_URL CORVIN_DB_OWNER_PASSWORD)"
+          docker compose exec -T web python -c "
+          from app.database import get_engine
+          from app.db_roles import powers_over_audit_trail
+          with get_engine().connect() as conn:
+              assert powers_over_audit_trail(conn) == [], powers_over_audit_trail(conn)
+          "
+      - name: Container logs
+        if: failure()
+        run: docker compose logs

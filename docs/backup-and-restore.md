@@ -5,11 +5,11 @@ settings and the audit trail. This guide covers what to back up, how to
 restore, and how to prove a restored copy is complete and unaltered.
 
 The commands are written for the shipped `docker-compose.yml`, where the
-database service is `db` and the role and database are both `corvin`. The
-`pg_dump`, `pg_restore`, database rename and verification steps were tested
-directly against Postgres 16 with Corvin's migrations applied, including the
-audit table's triggers; the `docker compose exec` wrappers around them were
-not run.
+database service is `db`, and the database and the role that owns its tables
+are both `corvin`. The `pg_dump`, `pg_restore`, database rename, migrate and
+verification steps were tested directly against Postgres 16 with Corvin's
+migrations applied, including the audit table's triggers; the
+`docker compose` wrappers around them were not run.
 
 ## What to back up, and where
 
@@ -18,7 +18,7 @@ not run.
 | The database | All of Corvin's data | Encrypted (it holds personal data), off the database host |
 | The checkpoints (`AUDIT_CHECKPOINT_FILE`, or whatever receives `AUDIT_CHECKPOINT_WEBHOOK_URL`) | The only way to prove a live or restored trail has lost or changed nothing | Where the database's administrators cannot change it: write-once storage or another account |
 | The checkpoint public key(s) | Needed to check the checkpoints | With the checkpoints; it is not secret |
-| Secrets from `.env` (`JWT_SECRET_KEY`, the secrets in `WEBHOOK_SOURCES`, `AUDIT_SIGNING_KEY`, SMTP, the reminder and contact webhook URLs and the heartbeat URL) | Needed to run Corvin again | A secrets manager, never with the database dumps |
+| Secrets from `.env` (`JWT_SECRET_KEY`, the two database passwords, the secrets in `WEBHOOK_SOURCES`, `AUDIT_SIGNING_KEY`, SMTP, the reminder and contact webhook URLs and the heartbeat URL) | Needed to run Corvin again | A secrets manager, never with the database dumps |
 
 Never store `AUDIT_SIGNING_KEY` with the database or its dumps: anyone
 holding both could rewrite history and sign it again. Losing
@@ -48,16 +48,21 @@ table, loads its rows and only then creates the triggers, so the restored
 copy refuses `UPDATE`, `DELETE` and `TRUNCATE` on the audit table just like
 the original.
 
-If you run Corvin as a role that does not own the tables (see "Scope and
-honest limitations" in the README), restore as the owning role and do not
-pass `--no-owner` or `--no-acl`, so ownership and the app role's grants come
-back as they were.
+Restore as the role that owns the tables, never as the app's role. A dump
+does not contain roles, so `--no-acl` leaves out the app role's privileges
+(they would fail on a server where that role does not exist yet), and
+`python -m scripts.migrate` then sets them again and creates the role if it is
+missing ([database-roles.md](database-roles.md)).
 
 ### Restore drill (a copy beside production)
 
 ```sh
 docker compose exec -T db createdb -U corvin corvin_restored
-docker compose exec -T db pg_restore -U corvin --exit-on-error -d corvin_restored < corvin-20261217T0300Z.dump
+docker compose exec -T db pg_restore -U corvin --exit-on-error --no-acl -d corvin_restored < corvin-20261217T0300Z.dump
+docker compose run --rm \
+  -e MIGRATION_DATABASE_URL=postgresql+psycopg://corvin:<owner password>@db:5432/corvin_restored \
+  -e DATABASE_URL=postgresql+psycopg://corvin_app:<app password>@db:5432/corvin_restored \
+  migrate
 ```
 
 Start a second Corvin instance with `DATABASE_URL` pointing at
@@ -75,16 +80,16 @@ copy afterwards.
 Keep the damaged database instead of dropping it; it may be evidence.
 
 ```sh
-docker compose stop web
+docker compose stop web worker
 docker compose exec -T db psql -U corvin -d postgres -c 'ALTER DATABASE corvin RENAME TO corvin_damaged_20261217'
 docker compose exec -T db createdb -U corvin corvin
-docker compose exec -T db pg_restore -U corvin --exit-on-error -d corvin < corvin-20261217T0300Z.dump
+docker compose exec -T db pg_restore -U corvin --exit-on-error --no-acl -d corvin < corvin-20261217T0300Z.dump
 ```
 
-Before starting `web` again, point `AUDIT_CHECKPOINT_FILE` at a new file (see
-"After a real restore" below). On start, the entrypoint runs
-`alembic upgrade head`, so an older dump is brought up to the current schema;
-`/healthz` reports the migration revision.
+Before starting Corvin again, point `AUDIT_CHECKPOINT_FILE` at a new file (see
+"After a real restore" below). Then run `docker compose up -d`: its `migrate`
+service brings an older dump up to the current schema and sets the app role's
+privileges before `web` starts. `/healthz` reports the migration revision.
 
 ## Check a restored copy
 

@@ -33,8 +33,9 @@ from .audit.content import IncidentErased
 from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
-from .config import get_settings
-from .database import get_db, get_session_factory
+from .config import Settings, get_settings
+from .database import get_db, get_engine, get_session_factory
+from .db_roles import powers_over_audit_trail
 from .notifications import TEAM
 from .security_headers import apply_security_headers
 from .services import lease_service, reminder_service
@@ -88,6 +89,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if weak:
         logger.warning("Weak secrets in use (%s). Fine for a demo, not for real use.", "; ".join(weak))
 
+    _check_database_role(settings)
+
     if settings.audit_signing_key:
         try:
             load_signing_key(settings.audit_signing_key)
@@ -127,6 +130,29 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+
+
+def _check_database_role(settings: Settings) -> None:
+    """The app must not be able to switch off the audit trail's triggers
+    (brief item M4). Production refuses to start when it could, or when that
+    cannot be checked; anywhere else it is a warning."""
+    problems = []
+    if settings.migration_database_url:
+        problems.append("MIGRATION_DATABASE_URL, the login of the tables' owner, is in the app's environment")
+    try:
+        with get_engine().connect() as conn:
+            powers = powers_over_audit_trail(conn)
+    except SQLAlchemyError as exc:
+        problems.append(f"the role in DATABASE_URL could not be checked ({exc})")
+    else:
+        if powers:
+            problems.append(f"the role in DATABASE_URL {', '.join(powers)}")
+    if not problems:
+        return
+    message = f"The app's database access could undo the audit trail's protection: {'; '.join(problems)}"
+    if settings.is_production:
+        raise RuntimeError(f"Refusing to start in production. {message}. See docs/database-roles.md.")
+    logger.warning("%s. Fine for a demo; docs/database-roles.md shows how to separate the roles.", message)
 
 
 def _commit_existing_records() -> None:

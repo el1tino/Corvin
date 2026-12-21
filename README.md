@@ -157,7 +157,7 @@ Everything else is a thin layer around them.
 
 ```bash
 cp .env.example .env          # set JWT_SECRET_KEY / WEBHOOK_SOURCES for anything beyond a demo
-docker compose up --build     # Postgres, the app and the reminder worker; migrations and demo seed run on start
+docker compose up --build     # Postgres, migrations, the app and the reminder worker, with demo data
 ```
 
 Open <http://localhost:8000> and log in with one of the seeded demo accounts:
@@ -197,7 +197,8 @@ Copy `.env.example` to `.env`. The settings most deployments touch:
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `DATABASE_URL` | SQLAlchemy URL (Postgres in prod, SQLite works for local/tests) | compose-internal Postgres |
+| `CORVIN_DB_OWNER_PASSWORD`, `CORVIN_DB_APP_PASSWORD` | Docker Compose's two database logins: one owns the tables, and the app's cannot switch off the audit trail's protection ([docs/database-roles.md](docs/database-roles.md)) | published ones (the owner's is refused in production) |
+| `DATABASE_URL` | Without Compose: the SQLAlchemy URL the app signs in with (Postgres in prod, SQLite works for local/tests) | Postgres on `localhost` |
 | `JWT_SECRET_KEY` | Session signing (HS256, at least 32 bytes) | a placeholder (refused in production) |
 | `WEBHOOK_SOURCES` | The systems allowed to post alerts, as JSON: `{"name": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}`, one or two secrets each (24 to 64 random bytes, base64). A malformed entry stops startup | the demo `phishing-scanner` source with a published secret (refused in production) |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
@@ -219,8 +220,9 @@ CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvi
 ```
 
 CI runs lint, a `pip-audit` scan of every pinned dependency, the suite on SQLite
-with coverage (failing below 95%), the suite again on Postgres 16, and a Docker
-image build that must run as a non-root user. Dependabot proposes dependency,
+with coverage (failing below 95%), the suite again on Postgres 16 with the app's
+restricted database role, and a Docker image that must run as a non-root user and
+start under Docker Compose. Dependabot proposes dependency,
 GitHub Actions and base-image updates weekly.
 
 Screenshots in `docs/screenshots/` are regenerated with
@@ -239,6 +241,7 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | [Tests](docs/testing.md) | What each test file covers |
 | [Scope and honest limitations](docs/limitations.md) | What Corvin does not do, or not yet |
 | [Audit signer](docs/audit-signer.md) | Keeping the checkpoint key off the app host, and key rotation |
+| [Database roles](docs/database-roles.md) | Why the app does not own its tables, and how to set that up |
 | [Backup and restore](docs/backup-and-restore.md) | Tested backups, and checking a restored trail |
 | [Threat model](docs/threat-model.md) | What Corvin protects, from whom, and what is still open |
 | [Security policy](SECURITY.md) | How to report a vulnerability |

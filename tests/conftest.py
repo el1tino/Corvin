@@ -3,7 +3,10 @@
 Tests run on SQLite by default so `pytest` needs nothing installed. Set
 CORVIN_TEST_DATABASE_URL to a Postgres URL (CI does) to run the identical
 suite against the production database engine; the schema is created and
-dropped around every test.
+dropped around every test. There the app runs as its own role, with only the
+privileges scripts/migrate.py gives it (brief item M4), so a query the app is
+not allowed to make fails the suite. Tests that tamper use tamper() or
+owner_engine().
 """
 
 import base64
@@ -17,10 +20,12 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import Engine, create_engine, make_url
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.database import Base
+from app.db_roles import create_role_if_missing, grant_app_privileges
 from app.models import (  # noqa: F401  (import registers every model on Base's metadata)
     AuditEvent,
     ClassificationRun,
@@ -58,6 +63,39 @@ USERS = {
 }
 
 DB_OVERRIDE = os.environ.get("CORVIN_TEST_DATABASE_URL")
+ON_POSTGRES = bool(DB_OVERRIDE) and make_url(DB_OVERRIDE).get_backend_name() == "postgresql"
+APP_ROLE = "corvin_test_app"
+
+
+def owner_engine() -> Engine:
+    """The tables' owner: for tests that tamper with the database behind the
+    app's back. The app's own engine on SQLite, which has no roles."""
+    from app.database import get_engine
+
+    return create_engine(DB_OVERRIDE, poolclass=NullPool, future=True) if ON_POSTGRES else get_engine()
+
+
+def tamper(db: Session, *statements) -> None:
+    """Change the database `db` uses behind the app's back, as the tables'
+    owner: the app's own role may not (brief item M4)."""
+    db.commit()
+    with Session(db.info.get("owner") or owner_engine(), future=True) as owner:
+        for statement in statements:
+            owner.execute(statement)
+        owner.commit()
+    db.expire_all()
+
+
+def app_role_url() -> str:
+    """Set the app's role up on the current schema, as scripts/migrate.py
+    does; returns the URL it signs in with."""
+    engine = create_engine(DB_OVERRIDE)
+    with engine.begin() as conn:
+        create_role_if_missing(conn, APP_ROLE, APP_ROLE)
+        grant_app_privileges(conn, APP_ROLE)
+    engine.dispose()
+    url = make_url(DB_OVERRIDE).set(username=APP_ROLE, password=APP_ROLE)
+    return url.render_as_string(hide_password=False)
 
 
 def reset_runtime_caches() -> None:
@@ -94,17 +132,20 @@ def _no_llm_endpoint_overrides(monkeypatch):
 
 @pytest.fixture()
 def db_session():
-    """A bare SQLAlchemy session on a fresh schema, for service-level tests."""
-    engine = create_engine(DB_OVERRIDE or "sqlite:///:memory:", future=True)
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
-    session = sessionmaker(bind=engine, future=True)()
+    """A bare SQLAlchemy session on a fresh schema, for service-level tests.
+    Its info["owner"] is the owner's engine, which tamper() uses."""
+    owner = create_engine(DB_OVERRIDE or "sqlite:///:memory:", future=True)
+    Base.metadata.drop_all(owner)
+    Base.metadata.create_all(owner)
+    engine = create_engine(app_role_url(), future=True) if ON_POSTGRES else owner
+    session = sessionmaker(bind=engine, future=True)(info={"owner": owner})
     try:
         yield session
     finally:
         session.close()
-        Base.metadata.drop_all(engine)
         engine.dispose()
+        Base.metadata.drop_all(owner)
+        owner.dispose()
 
 
 @pytest.fixture()
@@ -121,14 +162,15 @@ def app_env(tmp_path, monkeypatch):
 
     Base.metadata.drop_all(get_engine())
     yield
-    engine = get_engine()
+    get_engine().dispose()
+    engine = owner_engine()
     Base.metadata.drop_all(engine)
     engine.dispose()
     reset_runtime_caches()
 
 
 @pytest.fixture()
-def app_client(app_env):
+def app_client(app_env, monkeypatch):
     """The FastAPI app on a fresh schema with one user per role seeded."""
     from app.auth.security import hash_password
     from app.auth.throttle import login_throttle
@@ -142,6 +184,9 @@ def app_client(app_env):
     session.commit()
     session.close()
     login_throttle.clear()
+    if ON_POSTGRES:
+        monkeypatch.setenv("DATABASE_URL", app_role_url())
+        reset_runtime_caches()
 
     with TestClient(app) as client:
         yield client

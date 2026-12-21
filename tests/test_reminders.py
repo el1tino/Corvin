@@ -9,7 +9,8 @@ from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from conftest import approve_checks, bearer, classify_and_confirm, post_webhook, send_draft
+from conftest import approve_checks, bearer, classify_and_confirm, post_webhook, send_draft, tamper
+from sqlalchemy import delete
 
 from app.config import Settings
 from app.notifications import EmailNotifier, NotificationFailed, WebhookNotifier, build_notifiers
@@ -199,9 +200,7 @@ def test_the_title_stays_out_of_reminders_unless_allowed(db, incident_id):
 
     from app.models import DeadlineReminder, NotificationDelivery
 
-    db.query(NotificationDelivery).delete()
-    db.query(DeadlineReminder).delete()
-    db.commit()
+    tamper(db, delete(NotificationDelivery), delete(DeadlineReminder))  # as if nothing was sent yet
     send(db, [public], now, reminder_include_title=True)
     assert f'"{title}"' in public.sent[0][1]
 

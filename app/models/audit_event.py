@@ -17,7 +17,8 @@ class AuditEvent(Base, UUIDPk, Timestamped):
 
     Rows here must never be updated or deleted; on Postgres, triggers from
     migration 0010 raise an error on UPDATE, DELETE and TRUNCATE, so this
-    holds at the database level, not just by application convention. Use
+    holds at the database level, not just by application convention, and the
+    app's role cannot switch them off (app/db_roles.py). Use
     app.audit.service to append events; do not construct/insert this model
     directly from route handlers.
     """

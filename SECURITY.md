@@ -62,17 +62,22 @@ The [threat model](docs/threat-model.md) explains each of these.
   the usual security headers are set.
 - **Tamper evidence.** The audit trail is hash-chained, with signed
   checkpoints, an optional separate signer and an offline verifier. On
-  Postgres, triggers refuse changes to the audit tables.
+  Postgres, triggers refuse changes to the audit tables, and the app signs
+  in as a role that cannot switch them off.
 - **Erasable personal data.** Incident content is encrypted with a key per
   incident, and erasure destroys the keys.
 - **Safe production start.** With `APP_ENV=production` the app refuses to
-  start on placeholder or short secrets, and the container runs as an
-  unprivileged user.
+  start on placeholder or short secrets, or with a database role that could
+  switch off the audit protection. The container runs as an unprivileged
+  user.
 
 ## Running it safely
 
 - **Secrets.** Set `APP_ENV=production` and generate every secret
   `.env.example` lists.
+- **The database.** Give the app its own role and keep the tables' owner for
+  migrations ([docs/database-roles.md](docs/database-roles.md)). Docker
+  Compose does this; set both passwords before real use.
 - **TLS.** Put the app behind TLS. In production the session cookie is
   marked Secure.
 - **The checkpoint key.** Keep it off the app host with the separate signer

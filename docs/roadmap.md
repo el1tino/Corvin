@@ -2,7 +2,7 @@
 
 This is where the improvement brief stands, item by item. Each item's details
 and the Phase 0 findings are in [`phase0-status.md`](phase0-status.md).
-Updated 20 December 2026.
+Updated 21 December 2026.
 
 ## Done
 
@@ -17,20 +17,20 @@ Updated 20 December 2026.
     periods.
   - M2: separate signer, key rotation, checkpoints after key events,
     https-only destinations.
+  - M4: the app's database role cannot switch off the audit triggers;
+    migrations run as a separate owner.
 
 ## Next: the rest of Phase 3
 
 In the brief's order:
 
-1. **M4, database roles.** The running app must not own the tables or be
-   able to turn off the audit triggers. Migrations run as a separate role.
-2. **M6, routine verification.** Run the verifier daily from another host,
+1. **M6, routine verification.** Run the verifier daily from another host,
    alert on failure, produce a report a non-engineer can read, and log who
    exported what and when.
-3. **M3, independent time proof.** Timestamp checkpoints through an RFC 3161
+2. **M3, independent time proof.** Timestamp checkpoints through an RFC 3161
    authority. *Needs the owner:* which authority to use, and network access
    to it from this environment.
-4. **M5, export completeness.** A signed manifest on exports with scope,
+3. **M5, export completeness.** A signed manifest on exports with scope,
    event count and highest sequence number.
 
 ## Then, up to the brief's cut line

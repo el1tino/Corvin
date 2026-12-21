@@ -4,7 +4,9 @@ Every setting Corvin reads from its environment. [`.env.example`](../.env.exampl
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `DATABASE_URL` | SQLAlchemy URL (Postgres in prod, SQLite works for local/tests) | compose-internal Postgres |
+| `DATABASE_URL` | SQLAlchemy URL the app signs in with (Postgres in prod, SQLite works for local/tests). Its role must not own the tables; production refuses to start if it could switch off the audit triggers ([`docs/database-roles.md`](database-roles.md)) | Postgres on `localhost`; Docker Compose sets it |
+| `MIGRATION_DATABASE_URL` | The login of the role that owns the tables (a secret), for `python -m scripts.migrate` only. Production refuses to start when the app has it | unset; Docker Compose sets it for the `migrate` service only |
+| `CORVIN_DB_OWNER_PASSWORD`, `CORVIN_DB_APP_PASSWORD` | Docker Compose only: the passwords of those two roles, from which it builds the URLs | published ones (the owner's is refused in production) |
 | `JWT_SECRET_KEY` | Session signing (HS256, at least 32 bytes) | a placeholder (refused in production) |
 | `WEBHOOK_SOURCES` | The systems allowed to post alerts, as JSON: `{"name": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}`, one or two secrets each (24 to 64 random bytes, base64). A malformed entry stops startup | the demo `phishing-scanner` source with a published secret (refused in production) |
 | `WEBHOOK_MAX_BODY_BYTES` | Largest webhook body read | `262144` |
