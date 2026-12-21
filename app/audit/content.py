@@ -52,7 +52,7 @@ EXPORT_EVENT = "audit.exported"
 # Incident events that keep their content in the chain. Who took a copy of an
 # incident's trail must outlast its erasure, and says nothing about the incident.
 CLEAR_EVENTS = frozenset({COMMIT_EVENT, ERASED_EVENT, TRANSITION_EVENT, EXPORT_EVENT})
-ERASED_SUMMARY = "(erased with the incident)"
+ERASED_SUMMARY = "(erased with the incident)"  # the standalone verifier expects these words
 UNREADABLE_SUMMARY = "(this content cannot be read: it was changed outside Corvin; verify the trail)"
 
 

@@ -12,6 +12,10 @@ database cannot get a checkpoint for a changed past. Its log is a copy of
 every checkpoint outside the database, ready for the standalone verifier:
     python scripts/verify_audit_export.py EXPORT.json --checkpoints SIGNER_LOG --public-key KEY
 
+It signs the manifests of audit exports (brief item M5) under the same rule.
+It cannot count an incident's events itself, so a manifest is Corvin's
+statement, not the signer's finding.
+
 Settings (environment):
     SIGNER_KEY        Ed25519 private key, base64 (python -m scripts.audit_checkpoint --generate-key)
     SIGNER_TOKEN      shared secret Corvin sends as a bearer token (AUDIT_SIGNER_TOKEN), 32+ bytes
@@ -21,7 +25,7 @@ Settings (environment):
     SIGNER_TLS_CERT,  certificate and key to serve https; needed to listen on anything but this
     SIGNER_TLS_KEY    machine (or listen on 127.0.0.1 behind a TLS reverse proxy)
 
-Endpoints: POST /sign, GET /public-key, GET /healthz. Run with
+Endpoints: POST /sign, POST /sign-manifest, GET /public-key, GET /healthz. Run with
     python -m scripts.audit_signer
 docs/audit-signer.md has the setup and the key rotation procedure.
 """
@@ -43,9 +47,11 @@ from typing import Any
 
 from app.audit.checkpoint import key_id, load_signing_key, public_key_text, sign_checkpoint
 from app.audit.hashing import HASH_ALG
+from app.audit.manifest import CLAIM_FIELDS, sign_manifest
 
 MIN_TOKEN_BYTES = 32
 MAX_BODY_BYTES = 4096
+MAX_ID_LENGTH = 100
 HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -78,20 +84,9 @@ class SignerState:
 
     def sign(self, seq: int, digest: str, events: int) -> dict[str, Any]:
         with self.lock:
-            last = self.last
-            if last is not None:
-                if seq < last["seq"]:
-                    raise SignerRefusal(
-                        409,
-                        f"the chain moved back from event #{last['seq']} to #{seq}: events were deleted",
-                    )
-                if seq == last["seq"]:
-                    if digest != last["hash"]:
-                        raise SignerRefusal(
-                            409,
-                            f"event #{seq} has a different hash from the one signed: history was rewritten",
-                        )
-                    return last
+            self._refuse_a_changed_past(seq, digest)
+            if self.last is not None and seq == self.last["seq"]:
+                return self.last
             checkpoint = sign_checkpoint(
                 self.key, seq=seq, hash=digest, events=events, issued_at=datetime.now(UTC)
             )
@@ -102,21 +97,61 @@ class SignerState:
             self.last = checkpoint
             return checkpoint
 
+    def _refuse_a_changed_past(self, seq: int, digest: str) -> None:
+        last = self.last
+        if last is None:
+            return
+        if seq < last["seq"]:
+            raise SignerRefusal(
+                409, f"the chain moved back from event #{last['seq']} to #{seq}: events were deleted"
+            )
+        if seq == last["seq"] and digest != last["hash"]:
+            raise SignerRefusal(
+                409, f"event #{seq} has a different hash from the one signed: history was rewritten"
+            )
 
-def _request(body: Any) -> tuple[int, str, int]:
+    def sign_manifest(self, claims: dict[str, Any]) -> dict[str, Any]:
+        """Not logged here: the log holds checkpoints only, and Corvin's
+        trail records every export."""
+        with self.lock:
+            self._refuse_a_changed_past(claims["chain_seq"], claims["chain_hash"])
+            return sign_manifest(self.key, claims, issued_at=datetime.now(UTC))
+
+
+def _check_types(body: Any, *, numbers: tuple[str, ...], digest: str) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise SignerRefusal(400, "send a JSON object")
-    seq, digest, events = body.get("seq"), body.get("hash"), body.get("events")
-    for name, value in (("seq", seq), ("events", events)):
+    for name in numbers:
+        value = body.get(name)
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise SignerRefusal(400, f"{name} must be a whole number")
-    if events != seq:
-        raise SignerRefusal(400, "events must equal seq")
-    if not isinstance(digest, str) or not HASH_PATTERN.match(digest):
-        raise SignerRefusal(400, "hash must be 64 lowercase hex digits")
+    if not isinstance(body.get(digest), str) or not HASH_PATTERN.match(body[digest]):
+        raise SignerRefusal(400, f"{digest} must be 64 lowercase hex digits")
     if body.get("hash_alg") != HASH_ALG:
         raise SignerRefusal(400, f"hash_alg must be {HASH_ALG}")
-    return seq, digest, events
+    return body
+
+
+def _checkpoint_request(body: Any) -> tuple[int, str, int]:
+    body = _check_types(body, numbers=("seq", "events"), digest="hash")
+    if body["events"] != body["seq"]:
+        raise SignerRefusal(400, "events must equal seq")
+    return body["seq"], body["hash"], body["events"]
+
+
+def _manifest_request(body: Any) -> dict[str, Any]:
+    body = _check_types(body, numbers=("events", "last_seq", "chain_seq"), digest="chain_hash")
+    if set(body) != set(CLAIM_FIELDS):
+        raise SignerRefusal(400, f"a manifest request holds {', '.join(CLAIM_FIELDS)}")
+    if not body["events"] <= body["last_seq"] <= body["chain_seq"]:
+        raise SignerRefusal(400, "events, last_seq and chain_seq do not fit together")
+    incident_id = body["incident_id"]
+    if body["scope"] == "incident":
+        if not isinstance(incident_id, str) or not 0 < len(incident_id) <= MAX_ID_LENGTH:
+            raise SignerRefusal(400, "an incident's manifest needs its incident_id")
+    elif body["scope"] != "full" or incident_id is not None or body["events"] != body["chain_seq"]:
+        raise SignerRefusal(400, "a full manifest covers every event and names no incident")
+    return body
 
 
 def make_handler(state: SignerState, token: str) -> type[BaseHTTPRequestHandler]:
@@ -143,7 +178,7 @@ def make_handler(state: SignerState, token: str) -> type[BaseHTTPRequestHandler]
 
         def do_POST(self) -> None:  # noqa: N802
             try:
-                if self.path != "/sign":
+                if self.path not in ("/sign", "/sign-manifest"):
                     raise SignerRefusal(404, "not found")
                 given = (self.headers.get("Authorization") or "").encode()
                 if not hmac.compare_digest(given, expected):
@@ -155,7 +190,10 @@ def make_handler(state: SignerState, token: str) -> type[BaseHTTPRequestHandler]
                     body = json.loads(self.rfile.read(length))
                 except ValueError:
                     raise SignerRefusal(400, "the body is not JSON") from None
-                self._answer(200, state.sign(*_request(body)))
+                if self.path == "/sign":
+                    self._answer(200, state.sign(*_checkpoint_request(body)))
+                else:
+                    self._answer(200, state.sign_manifest(_manifest_request(body)))
             except SignerRefusal as refusal:
                 self._answer(refusal.status, {"error": str(refusal)})
             except OSError as exc:

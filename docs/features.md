@@ -46,8 +46,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    trail, or one incident's, downloads as a JSON file an auditor can check
    without Corvin using `scripts/verify_audit_export.py`, and signed
    checkpoints kept outside the database show whether events were deleted.
-   Each download is recorded, and a daily check from another host verifies the
-   trail and writes a report for non-engineers.
+   A signed manifest in the file shows whether events were taken out of it
+   after the download. Each download is recorded, and a daily check from
+   another host verifies the trail and writes a report for non-engineers.
 7. **A dashboard that answers "what needs me?"** Summary tiles count what's
    overdue, due within 24 hours, awaiting sign-off and not yet classified, and
    each one filters the list. Incidents are ordered by urgency, each shows the

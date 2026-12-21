@@ -43,9 +43,12 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   live in the same database, so a backup holds them until it expires, and
   erasing an incident does not reach backups taken before. Events written
   before hash format 4 keep their text in the chain and cannot be erased
-  (they are demo data only). An incident's export
-  cannot prove it includes all of that incident's events, and other
-  incidents' hash format 1 events are checked by linkage only.
+  (they are demo data only). An incident's export carries a signed manifest,
+  which shows events taken out of the file after Corvin made it. It does not
+  prove that Corvin itself put every event in: that takes the full trail, or
+  proofs of inclusion, which are not built. With signed checkpoints off the
+  manifest is unsigned and shows accidents only. Other incidents' hash format 1
+  events are checked by linkage only.
 - Form posts rely on `SameSite=Lax` cookies rather than CSRF tokens, which
   is adequate for a single-instance MVP and called out in code.
 - The webhook's per-source limit counts in the database without a lock, so

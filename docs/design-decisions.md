@@ -110,6 +110,19 @@ The choices behind Corvin, and why. What it does: [features.md](features.md).
     Checkpoints go only to https addresses (plain http only to this machine),
     never to link-local, multicast or reserved addresses, and redirects are
     not followed. Setup and key rotation: [`docs/audit-signer.md`](audit-signer.md).
+  - *A manifest in every export.* A chain link does not say which incident its
+    event is about, so an event taken out of one incident's export used to go
+    unnoticed. Every export now states its scope, how many events it holds,
+    the highest sequence number among them and where the chain ended
+    ([`app/audit/manifest.py`](../app/audit/manifest.py)), signed with the
+    checkpoint key. The verifier checks that each event is in the chain, about
+    that incident and listed once, so the right number means none is missing.
+    An export is never refused for want of a signature: without a key, with
+    the signer down or with a trail that does not verify, the manifest is
+    unsigned and says why, and the verifier says what that leaves open. The
+    signature is Corvin's statement of what it handed over. It does not prove
+    that Corvin itself counted right; proofs of inclusion (a Merkle tree log)
+    are a later project.
     Backups, restores and how to check a restored
     trail against the checkpoints: [`docs/backup-and-restore.md`](backup-and-restore.md).
   - *Checked daily from outside.* A script on another host

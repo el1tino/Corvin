@@ -182,7 +182,7 @@ def test_exports_carry_the_content_and_the_script_checks_it(app_client, tmp_path
     incident_id = _incident(app_client)
     compliance = bearer(app_client, "compliance")
     export = app_client.get(f"/api/incidents/{incident_id}/audit/export", headers=compliance).json()
-    assert export["format"] == "corvin-audit-export/5"
+    assert export["format"] == "corvin-audit-export/6"
     created = next(e for e in export["events"] if e["event_type"] == "incident.created")
     assert created["summary"] == "" and created["payload"] == {} and len(created["content_mac"]) == 64
     assert "Jane Example" in created["content"]["summary"]
@@ -253,9 +253,10 @@ def test_the_first_format_4_event_after_older_ones_is_a_transition_record(db_ses
     assert "signature" not in transition  # no checkpoint key in this test
     assert verify_full_trail(db_session).ok
     # The standalone script checks the format 3 events and the transition too.
-    from app.audit.service import export_full_trail
+    from app.config import get_settings
+    from app.services.audit_log_service import export_full_trail
 
-    result = _run_script(tmp_path, export_full_trail(db_session))
+    result = _run_script(tmp_path, export_full_trail(db_session, get_settings()))
     assert result.returncode == 0, result.stdout
     # Only once.
     append_event(db_session, event_type="config.changed", summary="later")

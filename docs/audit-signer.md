@@ -31,8 +31,18 @@ It answers HTTP 409 and signs nothing when:
   rewritten.
 
 Someone who controls the app and its database, but not the signer, therefore
-cannot get a checkpoint for a changed past. The signer only sees sequence
-numbers and hashes, never incident content.
+cannot get a checkpoint for a changed past. The signer sees sequence
+numbers, hashes and incident IDs, never incident content.
+
+It also signs the manifest in each audit export: the scope, how many events the
+file holds, the highest sequence number among them and where the chain ended.
+The two refusals above apply here too. The signer cannot count an incident's
+events itself, so a signed manifest is Corvin's statement, not the signer's
+finding. Manifests are not written to the signer's log; Corvin's trail records
+every export.
+
+Update the signer host together with Corvin. A signer from before manifests
+answers 404, and exports then go out with an unsigned manifest.
 
 ## Setting it up
 
@@ -95,6 +105,7 @@ Incident work goes on. The scheduled checkpoint pass fails, logs an error,
 and tries again at the next pass. A checkpoint asked for after a
 confirmation, submission or closure fails the same way. The trail stays
 verifiable, and the gap between checkpoints is visible in their times.
+Exports still download, with a manifest that is unsigned and says so.
 
 ### Where checkpoints may be sent
 

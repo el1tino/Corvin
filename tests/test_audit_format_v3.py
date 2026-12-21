@@ -28,7 +28,9 @@ from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, WEBHOOK_SECRET, bear
 
 from app.audit import GENESIS_HASH, AuditEventRecord, verify_chain
 from app.audit.hashing import compute_body_hash_v2, compute_link_hash_v2
-from app.audit.service import append_event, export_full_trail, list_all_events, verify_full_trail
+from app.audit.service import append_event, list_all_events, verify_full_trail
+from app.config import get_settings
+from app.services.audit_log_service import export_full_trail
 
 ROOT = Path(__file__).resolve().parent.parent
 RFC = ROOT / "tests" / "fixtures" / "rfc8785"
@@ -223,8 +225,8 @@ def test_m1_an_unknown_algorithm_name_is_reported():
 def test_m1_exports_carry_the_format_and_algorithm_of_every_event(db_session):
     append_event(db_session, event_type="incident.updated", summary="one", payload=PAYLOAD)
     db_session.commit()
-    export = export_full_trail(db_session)
-    assert export["format"] == "corvin-audit-export/5"
+    export = export_full_trail(db_session, get_settings())
+    assert export["format"] == "corvin-audit-export/6"
     event = export["events"][0]
     assert (event["hash_version"], event["hash_alg"]) == (4, "sha-256")
 
@@ -233,7 +235,7 @@ def test_m1_the_standalone_verifier_checks_format_3(db_session, tmp_path):
     append_event(db_session, event_type="incident.created", summary="Pöytäkirja €", payload=PAYLOAD)
     append_event(db_session, event_type="incident.updated", summary="two", payload={"x": 1e21, "y": 1e-7})
     db_session.commit()
-    export = export_full_trail(db_session)
+    export = export_full_trail(db_session, get_settings())
     path = tmp_path / "export.json"
     path.write_text(json.dumps(export), encoding="utf-8")
     script = [sys.executable, str(ROOT / "scripts" / "verify_audit_export.py"), str(path)]
@@ -309,6 +311,11 @@ def test_m1_the_audit_vectors_match_the_python_implementation():
     assert checkpoint_signature_valid(
         vectors["checkpoint"]["checkpoint"], vectors["checkpoint"]["public_key"]
     )
+    from app.audit.manifest import manifest_signature_valid, signed_message
+
+    manifest = vectors["manifest"]
+    assert signed_message(manifest["manifest"]).decode() == manifest["signed_message"]
+    assert manifest_signature_valid(manifest["manifest"], manifest["public_key"])
 
 
 def _node() -> str:

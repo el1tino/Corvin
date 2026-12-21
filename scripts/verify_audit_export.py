@@ -3,8 +3,8 @@
 
 Works on both exports: one incident's (Incident page, "Download
 machine-verifiable JSON export") and the full trail (Audit page). Uses only
-the Python standard library, except for checking signed checkpoints, which
-needs the `cryptography` package.
+the Python standard library, except for checking signatures (checkpoints and
+the manifest), which needs the `cryptography` package.
 
 What it checks:
 
@@ -50,9 +50,23 @@ What it checks:
    erased has no key and no content left: its records and content are
    skipped, and its erasure record is shown.
 
-What it cannot check: that a single-incident export includes every event of
-that incident. The chain shows how many events exist, not which incident
-each belongs to.
+6. Completeness (exports from format 6 on): the manifest states the scope,
+   how many events the export holds, the highest sequence number among them,
+   and where the chain ended, signed with the checkpoint key:
+       Ed25519(key, JCS({"format": "corvin-export-manifest/1", "scope": ...,
+                         "incident_id": ..., "events": ..., "last_seq": ...,
+                         "chain_seq": ..., "chain_hash": ..., "hash_alg": ...,
+                         "issued_at": ..., "key_id": ..., "sig_alg": ...}))
+   Every event is checked to be in the chain, about that incident and listed
+   once, so when their number is right, none was left out of the file.
+
+7. The timeline of an incident's export, the part people read, says what
+   the events say: nothing changed, missing or added.
+
+What it cannot check: that Corvin itself counted right. A signed manifest is
+Corvin's statement of what it handed over; the full trail, checked by
+scripts/daily_verify.py, is what shows an event Corvin kept back. An export
+without a signed manifest passes with a note saying so.
 
 Usage:
     python verify_audit_export.py EXPORT.json [--checkpoints FILE.jsonl] [--public-key BASE64 ...]
@@ -80,11 +94,29 @@ EXPORT_FORMATS = (
     "corvin-audit-export/3",
     "corvin-audit-export/4",
     "corvin-audit-export/5",
+    "corvin-audit-export/6",
+)
+MANIFEST_FORMAT = "corvin-export-manifest/1"
+MANIFEST_SIGNED_FIELDS = (
+    "format",
+    "scope",
+    "incident_id",
+    "events",
+    "last_seq",
+    "chain_seq",
+    "chain_hash",
+    "hash_alg",
+    "issued_at",
+    "key_id",
+    "sig_alg",
 )
 CONTENT_FORMAT = "corvin-audit-content/1"
 TRANSITION_FORMAT = "corvin-audit-transition/1"
 TRANSITION_SIGNED_FIELDS = ("format", "from_format", "to_format", "previous_seq", "previous_hash")
 RECORD_FORMAT = "corvin-record/1"
+COMMIT_EVENT = "records.committed"
+# What Corvin shows in place of an erased event's summary.
+ERASED_SUMMARY = "(erased with the incident)"
 RECORD_LABELS = {
     "incident": "incident",
     "classification_run": "classification run",
@@ -410,7 +442,11 @@ def check_content(export: dict, events: list[dict]) -> int:
     checked = 0
     for event in events:
         mac, seq, incident = event.get("content_mac"), event["seq"], event["incident_id"]
-        if mac is None or incident in erased:
+        if mac is None:
+            continue
+        if incident in erased:
+            if event.get("content") is not None:
+                raise Failure(f"event #{seq} has content, but it was erased with its incident", seq)
             continue
         if event.get("content") is None:
             raise Failure(f"the content of event #{seq} is not in the export: it cannot be read", seq)
@@ -422,6 +458,31 @@ def check_content(export: dict, events: list[dict]) -> int:
     return checked
 
 
+def check_timeline(export: dict, events: list[dict]) -> None:
+    """The timeline is what people read, and no hash covers it: work it out
+    again from the events, whose hashes and content are checked by now."""
+    expected = {}
+    for event in events:
+        if event["event_type"] == COMMIT_EVENT:  # keyed hashes, not for people
+            continue
+        summary = event["summary"]
+        if event.get("content_mac") is not None:
+            summary = event["content"]["summary"] if event.get("content") else ERASED_SUMMARY
+        expected[event["seq"]] = {
+            "seq": event["seq"],
+            "timestamp": event["created_at"],
+            "actor": event["actor_label"],
+            "event_type": event["event_type"],
+            "summary": summary,
+        }
+    timeline = export["timeline"]
+    for entry in timeline:
+        if entry != expected.get(entry["seq"]):
+            raise Failure(f"the timeline's entry for event #{entry['seq']} is not what the event says")
+    if [entry["seq"] for entry in timeline] != list(expected):
+        raise Failure("the timeline does not list every event once, in order")
+
+
 def check_records(export: dict, events: list[dict]) -> int:
     """Recompute every record's field hashes and compare them with its newest
     commitment in the trail; return how many records were checked. Records
@@ -430,7 +491,7 @@ def check_records(export: dict, events: list[dict]) -> int:
     erased = erased_incidents(events)
     latest = {}
     for event in events:
-        if event["event_type"] == "records.committed" and event["incident_id"] not in erased:
+        if event["event_type"] == COMMIT_EVENT and event["incident_id"] not in erased:
             for entry in (event.get("payload") or {}).get("records", []):
                 latest[(entry["type"], entry["id"])] = (event["seq"], entry, event["incident_id"])
     rows = {(r["type"], r["id"]): r["fields"] for r in export["records"] if r["incident_id"] not in erased}
@@ -468,7 +529,7 @@ def load_public_key(text: str):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     except ImportError as exc:
         raise Failure(
-            "checking checkpoint signatures needs the cryptography package (pip install cryptography)"
+            "checking signatures needs the cryptography package (pip install cryptography)"
         ) from exc
     try:
         return Ed25519PublicKey.from_public_bytes(base64.b64decode(text))
@@ -528,6 +589,52 @@ def check_checkpoint(checkpoint: dict, links: list[dict], keys: dict) -> None:
         )
 
 
+def check_manifest(export: dict, links: list[dict], keys: dict | None) -> bool:
+    """Compare the export with what its manifest says it holds. Returns
+    whether the manifest is signed; `keys` is None when there are none."""
+    manifest = export.get("manifest")
+    if not isinstance(manifest, dict):
+        raise Failure("the export has no manifest, so events may have been left out")
+    if manifest.get("format") != MANIFEST_FORMAT:
+        raise Failure(f"the manifest has an unknown format {manifest.get('format')!r}")
+    signed = manifest.get("signature") is not None
+    if signed:
+        check_manifest_signature(manifest, keys or {})
+    events, end = export["events"], links[-1] if links else {"seq": 0, "hash": GENESIS_HASH}
+    if (manifest["scope"], manifest["incident_id"]) != (export.get("scope"), export.get("incident_id")):
+        raise Failure("the manifest is that of another export")
+    if manifest["events"] != len(events):
+        what = "events were left out" if len(events) < manifest["events"] else "events were added"
+        raise Failure(
+            f"the manifest counts {manifest['events']} event(s), but the export holds {len(events)}: {what}"
+        )
+    if manifest["last_seq"] != (events[-1]["seq"] if events else 0):
+        raise Failure(f"the manifest says the last event is #{manifest['last_seq']}, and the export's is not")
+    if (manifest["chain_seq"], manifest["chain_hash"]) != (end["seq"], end["hash"]):
+        raise Failure(
+            f"the manifest says the chain ended at #{manifest['chain_seq']}, and the export's does not"
+        )
+    return signed
+
+
+def check_manifest_signature(manifest: dict, keys: dict) -> None:
+    from cryptography.exceptions import InvalidSignature
+
+    public_key = keys.get(manifest.get("key_id"))
+    if public_key is None:
+        raise Failure(
+            f"the manifest was signed by key {manifest.get('key_id')}, which is not among the public keys "
+            "given, so its signature cannot be checked"
+        )
+    if manifest.get("sig_alg") != "ed25519" or manifest.get("hash_alg") not in HASH_ALGS:
+        raise Failure("the manifest names an unknown algorithm")
+    try:
+        message = jcs({field: manifest[field] for field in MANIFEST_SIGNED_FIELDS}).encode("utf-8")
+        public_key.verify(base64.b64decode(manifest["signature"]), message)
+    except (InvalidSignature, KeyError, TypeError, ValueError) as exc:
+        raise Failure("the manifest has an invalid signature: it was changed after it was signed") from exc
+
+
 def read_checkpoints(path: str) -> list[dict]:
     with open(path, encoding="utf-8") as handle:
         return [json.loads(line) for line in handle if line.strip()]
@@ -546,6 +653,7 @@ class Checked:
     contents: int | None
     erased: dict[str, int]
     linkage_only: int
+    complete_as_of: str | None = None  # when the signed manifest was made
     notes: list[str] = field(default_factory=list)
 
 
@@ -558,20 +666,19 @@ def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | s
     links = chain_of(export)
     linkage_only = check_chain(links, {e["seq"]: e for e in events})
     check_events(events, links, incident_id)
-    has_records = export["format"] in ("corvin-audit-export/4", "corvin-audit-export/5")
-    records = check_records(export, events) if has_records else None
-    contents = check_content(export, events) if export["format"] == "corvin-audit-export/5" else None
+    version = EXPORT_FORMATS.index(export["format"]) + 2
 
     if export.get("checkpoint"):
         checkpoints = [export["checkpoint"], *checkpoints]
     # The export's own checkpoint is usually in the stored file too: count each once.
     checkpoints = list({json.dumps(cp, sort_keys=True): cp for cp in checkpoints}.values())
-    notes = []
-    if checkpoints:
+    notes, keys = [], None
+    manifest = export["manifest"] if isinstance(export.get("manifest"), dict) else {}
+    if checkpoints or manifest.get("signature") is not None:
         given = [public_key_texts] if isinstance(public_key_texts, str) else list(public_key_texts or [])
         own = export.get("public_keys") or ([export["public_key"]] if export.get("public_key") else [])
         if not (given or own):
-            raise Failure("checkpoints need a public key: pass --public-key")
+            raise Failure("checking signatures needs a public key: pass --public-key")
         if not given:
             notes.append(
                 "the public key was taken from the export itself; pass --public-key with a copy you "
@@ -580,10 +687,30 @@ def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | s
         keys = load_public_keys(given or own)
         for checkpoint in checkpoints:
             check_checkpoint(checkpoint, links, keys)
-    else:
+    if not checkpoints:
         notes.append(
             "no checkpoints were checked; without them, deleting the newest events cannot be detected"
         )
+
+    # After the chain, and before the records: with an event missing, the
+    # first thing to say is that it is missing.
+    complete_as_of = None
+    if version >= 6 and check_manifest(export, links, keys):
+        complete_as_of = manifest["issued_at"]
+    elif incident_id and version >= 6:
+        notes.append(
+            f"the manifest is not signed ({manifest.get('unsigned_because') or 'no reason given'}), so an "
+            "event taken out of this file on purpose may not show"
+        )
+    elif incident_id:  # in a full export, the chain itself shows a gap
+        notes.append(
+            "this export has no manifest, so an event taken out of this file may not show; Corvin writes "
+            "one in every export from format 6 on"
+        )
+    records = check_records(export, events) if version >= 4 else None
+    contents = check_content(export, events) if version >= 5 else None
+    if incident_id:
+        check_timeline(export, events)
 
     return Checked(
         links=links,
@@ -594,6 +721,7 @@ def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | s
         contents=contents,
         erased=erased_incidents(events),
         linkage_only=linkage_only,
+        complete_as_of=complete_as_of,
         notes=notes,
     )
 
@@ -604,6 +732,11 @@ def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | 
         f"PASS: chain of {len(done.links)} events verified; {done.events_in_full} event(s) of {done.scope} "
         f"checked in full; {done.checkpoints} checkpoint(s) verified."
     )
+    if done.complete_as_of is not None:
+        summary += (
+            f" The signed manifest shows that nothing was taken out of this file since Corvin made it at "
+            f"{done.complete_as_of}."
+        )
     if done.records is not None:
         summary += f" {done.records} record(s) match what the trail committed."
     if done.contents is not None:

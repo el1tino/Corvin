@@ -158,6 +158,12 @@ def test_compliance_asks_a_second_person_checks_and_the_incident_is_erased(app_c
     assert result.returncode == 0 and f"Incident {incident_id} was erased" in result.stdout, result.stdout
     full = app_client.get("/api/audit/export", headers=compliance).json()
     assert _run_script(tmp_path, full).returncode == 0
+    # Nobody can write something back into an erased event afterwards.
+    invented = next(e for e in export["events"] if e.get("content_mac"))
+    assert invented["content"] is None
+    invented["content"] = {"summary": "Nothing happened", "payload": {}}
+    result = _run_script(tmp_path, export)
+    assert result.returncode == 1 and "erased with its incident" in result.stdout, result.stdout
 
 
 @pytest.mark.parametrize(

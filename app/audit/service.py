@@ -37,7 +37,7 @@ from .verify import TRANSITION_FORMAT, VerificationResult, transition_message, v
 # The JSON layout of both exports; scripts/verify_audit_export.py reads it.
 # /4 adds the committed records and their keys (brief item H4); /5 the
 # content of format 4 events, which the chain holds only as keyed hashes (H5).
-EXPORT_FORMAT = "corvin-audit-export/5"
+EXPORT_FORMAT = "corvin-audit-export/6"
 VERIFY_HINT = (
     "python scripts/verify_audit_export.py <this file> "
     "[--checkpoints <checkpoints.jsonl> --public-key <base64 key> (once per key)]"
@@ -381,6 +381,7 @@ def export_incident_trail(
     checked for linkage, since their hash needs their content; their number
     is given. `checkpoint` is the newest signed checkpoint, if any;
     `public_keys` the current checkpoint key and those before a rotation.
+    services/audit_log_service.py adds the manifest, which completes it.
     """
     all_events = list_all_events(db)
     verification = _verify(db, all_events)
@@ -424,7 +425,8 @@ def export_full_trail(
     public_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     """The complete chain, oldest first, with a verification result taken at
-    export time. Anyone can re-verify it offline from `events` alone."""
+    export time. Anyone can re-verify it offline from `events` alone.
+    services/audit_log_service.py adds the manifest, which completes it."""
     events = list_all_events(db)
     return {
         "format": EXPORT_FORMAT,

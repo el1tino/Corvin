@@ -1,4 +1,4 @@
-"""Who signs audit checkpoints (brief item M2).
+"""Who signs audit checkpoints (brief item M2) and export manifests (M5).
 
 Either a key in this app's environment (AUDIT_SIGNING_KEY), or a separate
 signer service on another host (AUDIT_SIGNER_URL, scripts/audit_signer.py)
@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -26,6 +27,7 @@ from ..config import Settings
 from .checkpoint import checkpoint_signature_valid, key_id, load_signing_key, public_key_text, sign_checkpoint
 from .delivery import DeliveryError, DestinationError, check_url, post_json
 from .hashing import HASH_ALG
+from .manifest import manifest_signature_valid, sign_manifest
 
 MIN_SIGNER_TOKEN_BYTES = 32
 
@@ -45,6 +47,8 @@ class Signer(Protocol):
 
     def sign(self, *, seq: int, hash: str, events: int) -> dict[str, Any]: ...
 
+    def sign_manifest(self, claims: dict[str, Any]) -> dict[str, Any]: ...
+
 
 @dataclass
 class LocalSigner:
@@ -57,6 +61,9 @@ class LocalSigner:
 
     def sign(self, *, seq: int, hash: str, events: int) -> dict[str, Any]:
         return sign_checkpoint(self.key, seq=seq, hash=hash, events=events, issued_at=datetime.now(UTC))
+
+    def sign_manifest(self, claims: dict[str, Any]) -> dict[str, Any]:
+        return sign_manifest(self.key, claims, issued_at=datetime.now(UTC))
 
 
 @dataclass
@@ -71,10 +78,21 @@ class RemoteSigner:
         return f"the signer at {self.url}"
 
     def sign(self, *, seq: int, hash: str, events: int) -> dict[str, Any]:
+        asked = {"seq": seq, "hash": hash, "events": events, "hash_alg": HASH_ALG}
+        return self._ask("/sign", asked, checkpoint_signature_valid)
+
+    def sign_manifest(self, claims: dict[str, Any]) -> dict[str, Any]:
+        return self._ask("/sign-manifest", claims, manifest_signature_valid)
+
+    def _ask(
+        self, path: str, asked: dict[str, Any], valid: Callable[[dict[str, Any], str], bool]
+    ) -> dict[str, Any]:
+        """The signer's answer, once it says what was asked and carries the
+        pinned key's signature."""
         try:
             status, body = post_json(
-                f"{self.url.rstrip('/')}/sign",
-                {"seq": seq, "hash": hash, "events": events, "hash_alg": HASH_ALG},
+                f"{self.url.rstrip('/')}{path}",
+                asked,
                 headers={"Authorization": f"Bearer {self.token}"},
                 timeout=self.timeout,
             )
@@ -87,15 +105,9 @@ class RemoteSigner:
         if status != 200:
             detail = answer.get("error", "") if isinstance(answer, dict) else ""
             raise SignerError(f"the signer refused (HTTP {status}): {detail}")
-        if not isinstance(answer, dict) or (answer.get("seq"), answer.get("hash"), answer.get("events")) != (
-            seq,
-            hash,
-            events,
-        ):
+        if not isinstance(answer, dict) or any(answer.get(name) != value for name, value in asked.items()):
             raise SignerError("the signer signed something other than what was asked")
-        if answer.get("key_id") != key_id(self.public_key) or not checkpoint_signature_valid(
-            answer, self.public_key
-        ):
+        if answer.get("key_id") != key_id(self.public_key) or not valid(answer, self.public_key):
             raise SignerError("the signer's answer is not signed by the pinned key (AUDIT_SIGNER_PUBLIC_KEY)")
         return answer
 
