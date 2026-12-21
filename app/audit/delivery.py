@@ -1,5 +1,5 @@
 """Where audit evidence may be sent: the checkpoint webhook and the signer
-(brief item M2).
+(brief item M2), and where the daily check collects it from (M6).
 
 - HTTPS only; plain HTTP only to this machine (localhost, 127.0.0.0/8, ::1),
   where nothing crosses a network.
@@ -104,13 +104,24 @@ def post_json(
     """POST `body` as JSON to a URL that passed check_url. Returns the HTTP
     status and the answer's body, error statuses included; DeliveryError
     when nothing was delivered."""
-    _check_resolved(urlsplit(url).hostname or "")
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(body, sort_keys=True).encode("utf-8"),
-        headers={"Content-Type": "application/json", **(headers or {})},
-        method="POST",
+    return _send(
+        urllib.request.Request(
+            url,
+            data=json.dumps(body, sort_keys=True).encode("utf-8"),
+            headers={"Content-Type": "application/json", **(headers or {})},
+            method="POST",
+        ),
+        timeout,
     )
+
+
+def get(url: str, *, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
+    """GET a URL that passed check_url, under the same rules."""
+    return _send(urllib.request.Request(url, headers=headers), timeout)
+
+
+def _send(request: urllib.request.Request, timeout: float) -> tuple[int, bytes]:
+    _check_resolved(urlsplit(request.full_url).hostname or "")
     try:
         with _OPENER.open(request, timeout=timeout) as response:  # noqa: S310 (scheme checked)
             return response.status, response.read()

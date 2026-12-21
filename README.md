@@ -241,6 +241,7 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | [Tests](docs/testing.md) | What each test file covers |
 | [Scope and honest limitations](docs/limitations.md) | What Corvin does not do, or not yet |
 | [Audit signer](docs/audit-signer.md) | Keeping the checkpoint key off the app host, and key rotation |
+| [Daily check](docs/routine-verification.md) | Verifying the trail every day from another host, with a readable report |
 | [Database roles](docs/database-roles.md) | Why the app does not own its tables, and how to set that up |
 | [Backup and restore](docs/backup-and-restore.md) | Tested backups, and checking a restored trail |
 | [Threat model](docs/threat-model.md) | What Corvin protects, from whom, and what is still open |

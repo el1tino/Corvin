@@ -3,12 +3,14 @@
 changes), verifying the full hash chain on demand, exporting it, and issuing
 signed checkpoints.
 
-Verification and checkpoints are themselves recorded, so the trail shows who
-checked it, when, and what they found.
+Verification, checkpoints and exports are themselves recorded, so the trail
+shows who checked it or took a copy, when, and what they found or took.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -19,6 +21,7 @@ from sqlalchemy.orm import Session
 from ..audit import content
 from ..audit import service as audit_service
 from ..audit.checkpoint import key_id
+from ..audit.content import EXPORT_EVENT
 from ..audit.hashing import GENESIS_HASH
 from ..audit.service import append_event, verify_full_trail
 from ..audit.signer import SignerError, public_keys, signer_for
@@ -37,12 +40,18 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "incidents": ("Incidents", ("incident.", "classification.", "draft.", "reminder.")),
     "accounts": ("Accounts", ("user.",)),
     "settings": ("Settings", ("config.",)),
-    "verifications": ("Verifications", ("audit.",)),
+    "verifications": ("Verifications", ("audit.verified", "audit.checkpoint", "audit.transition")),
+    # Who took a copy of what, and when (brief item M6).
+    "exports": ("Exports", ("audit.exported", "draft.exported")),
     # The keyed hashes committing incidents, classification runs, drafts
     # and checks to the chain (brief item H4).
     "records": ("Record commitments", ("records.",)),
 }
 DEFAULT_KIND = "all"
+
+# The daily check from another host (scripts/daily_verify.py). It has a token,
+# not an account.
+VERIFIER_LABEL = "independent verifier"
 
 
 @dataclass(frozen=True)
@@ -119,6 +128,15 @@ def load_page(db: Session, kind: str = DEFAULT_KIND, query: str = "", page: int 
 def last_verification(db: Session) -> AuditEvent | None:
     stmt = select(AuditEvent).where(AuditEvent.event_type == "audit.verified").order_by(AuditEvent.seq.desc())
     return db.execute(stmt.limit(1)).scalar_one_or_none()
+
+
+def last_verifier_export(db: Session) -> AuditEvent | None:
+    """When the independent verifier last collected the trail. Its result
+    stays on its own host: a page this app serves could not vouch for it."""
+    stmt = select(AuditEvent).where(
+        AuditEvent.event_type == EXPORT_EVENT, AuditEvent.actor_label == VERIFIER_LABEL
+    )
+    return db.execute(stmt.order_by(AuditEvent.seq.desc()).limit(1)).scalar_one_or_none()
 
 
 def verify_and_record(db: Session, actor: User) -> VerificationResult:
@@ -259,3 +277,38 @@ def export_full_trail(db: Session, settings: Settings) -> dict[str, Any]:
 def export_incident_trail(db: Session, settings: Settings, incident_id: str) -> dict[str, Any]:
     """One incident's trail with the content-free chain, verifiable alone."""
     return audit_service.export_incident_trail(db, incident_id, **_signing_context(db, settings))
+
+
+def export_file(
+    db: Session, settings: Settings, *, actor: User | None, incident_id: str | None = None
+) -> bytes:
+    """The full trail, or one incident's, as the JSON file handed over, after
+    logging who took it (brief item M6). `actor` is None for the independent
+    verifier. The logged SHA-256 ties a copy found later to its export. Commits."""
+    if actor is not None:
+        permissions.require(actor, Action.VIEW if incident_id else Action.EXPORT_AUDIT_TRAIL)
+    if incident_id:
+        export, what = export_incident_trail(db, settings, incident_id), "this incident's audit trail"
+        chain = export["chain"]
+    else:
+        export, what = export_full_trail(db, settings), "the full audit trail"
+        chain = export["events"]
+    data = json.dumps(export, indent=2, sort_keys=True).encode()
+    who = actor.display_label() if actor is not None else VERIFIER_LABEL
+    count = len(export["events"])
+    append_event(
+        db,
+        event_type=EXPORT_EVENT,
+        summary=f"{who} exported {what} ({count} events)",
+        payload={
+            "scope": export["scope"],
+            "events": count,
+            "last_seq": chain[-1]["seq"] if chain else 0,
+            "file_sha256": hashlib.sha256(data).hexdigest(),
+        },
+        incident_id=incident_id,
+        actor_id=actor.id if actor is not None else None,
+        actor_label=who,
+    )
+    db.commit()
+    return data

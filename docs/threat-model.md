@@ -14,7 +14,7 @@ open. Updated 21 December 2026.
   deadlines, submitted notifications and authority receipts. Their value
   depends on nobody being able to change them quietly.
 - **Secrets.** The JWT key, webhook secrets, the checkpoint signing key or
-  signer token, and any AI provider key.
+  signer token, the daily check's token, and any AI provider key.
 
 ## Who might attack
 
@@ -35,7 +35,8 @@ open. Updated 21 December 2026.
   - the database;
   - the optional AI provider (EU-only by default);
   - email and Slack for reminders;
-  - the checkpoint signer and checkpoint stores.
+  - the checkpoint signer and checkpoint stores;
+  - the daily check, which collects the whole trail with its own token.
 
 ## Threats and what answers them
 
@@ -46,7 +47,7 @@ open. Updated 21 December 2026.
 | Password guessing or a stolen password | bcrypt hashes. An account locks after repeated failures, and attempts from one address are capped. Sessions last 8 hours and end at logout, at a password reset and when an account is deactivated. | No two-factor sign-in yet. |
 | Requests forged from another site | The cookie is SameSite=Lax, form posts get an origin check, and framing is blocked. | No CSRF tokens (the origin check covers form posts). |
 | One user deciding alone, or changing a decision quietly | Every action is a hash-chained audit event. The records behind decisions are committed to the chain. A borderline "not reportable", a recorded submission, a clock override, an applicability exclusion and an erasure each need a second person. | |
-| Someone with database access rewriting or deleting history | The verifier finds edits and broken links. Signed checkpoints kept elsewhere show deleted or rewritten events. A separate signer keeps the key off the app host and refuses to sign a changed past. On Postgres, triggers refuse UPDATE, DELETE and TRUNCATE, and the app signs in as a role that cannot switch them off ([database-roles.md](database-roles.md)). | The tables' owner and the database's administrators still can. Whoever controls the signer and every checkpoint store could re-sign history; there are no outside timestamps yet (M3). |
+| Someone with database access rewriting or deleting history | The verifier finds edits and broken links. Signed checkpoints kept elsewhere show deleted or rewritten events. A daily check from another host remembers where the trail ended, and raises the alarm ([routine-verification.md](routine-verification.md)). A separate signer keeps the key off the app host and refuses to sign a changed past. On Postgres, triggers refuse UPDATE, DELETE and TRUNCATE, and the app signs in as a role that cannot switch them off ([database-roles.md](database-roles.md)). | The tables' owner and the database's administrators still can. Whoever controls the signer and every checkpoint store could re-sign history; there are no outside timestamps yet (M3). |
 | Personal data kept too long | Content is encrypted per incident, and erasure with a second person destroys the keys. Records past their retention period are listed. | Backups keep the keys until they expire. Events written before format 4 keep their text (demo data only). |
 | Data leaving the EU through the AI | An EU check on the endpoint actually in use. A non-EU endpoint needs both the environment setting and an admin's confirmation. | |
 | A deadline missed because a reminder failed silently | Reminders retry, and failures are shown on the dashboard and logged. | |

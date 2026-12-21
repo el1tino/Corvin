@@ -109,9 +109,10 @@ in use, `/auth/token` says `"must_change_password": true` and every other call
 answers 403 until `POST /auth/password`.
 
 Compliance and admins read the whole trail with `GET /api/audit` (`kind`:
-`incidents`, `accounts`, `settings` or `verifications`; `q`, `limit`, `offset`;
+`incidents`, `accounts`, `settings`, `verifications`, `exports` or `records`; `q`, `limit`, `offset`;
 total in `X-Total-Count`), check it with `POST /api/audit/verify` (recorded as
-an event) and download it with `GET /api/audit/export`.
+an event) and download it with `GET /api/audit/export` (recorded too, like
+`GET /api/incidents/{id}/audit` and `.../audit/export`).
 `POST /api/audit/checkpoint` signs and returns a checkpoint (409 when
 neither `AUDIT_SIGNING_KEY` nor `AUDIT_SIGNER_URL` is set, the chain does not
 verify or the signer refuses). Check any export offline (after a key

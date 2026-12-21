@@ -70,6 +70,7 @@ import hmac
 import json
 import math
 import sys
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 GENESIS_HASH = "0" * 64
@@ -450,7 +451,8 @@ def check_records(export: dict, events: list[dict]) -> int:
             or not hmac.compare_digest(record_mac(keys[incident], name, record_id, field, values[field]), mac)
         ]
         if differ:
-            raise Failure(f"{what}: {', '.join(differ)} differ from what event #{seq} committed", seq)
+            verb = "differs" if len(differ) == 1 else "differ"
+            raise Failure(f"{what}: {', '.join(differ)} {verb} from what event #{seq} committed", seq)
     for (name, record_id), (seq, entry, _) in latest.items():
         if (name, record_id) not in rows and not entry.get("deleted"):
             raise Failure(
@@ -531,7 +533,24 @@ def read_checkpoints(path: str) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | str | None) -> str:
+@dataclass
+class Checked:
+    """What was verified, for the summary here and the report of
+    scripts/daily_verify.py."""
+
+    links: list[dict]
+    scope: str
+    events_in_full: int
+    checkpoints: int
+    records: int | None  # None: the export is older than this check
+    contents: int | None
+    erased: dict[str, int]
+    linkage_only: int
+    notes: list[str] = field(default_factory=list)
+
+
+def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | str | None) -> Checked:
+    """Every check above; Failure at the first problem."""
     if export.get("format") not in EXPORT_FORMATS:
         raise Failure(f"not a Corvin audit export (format {export.get('format')!r})")
     events = export["events"]
@@ -566,22 +585,38 @@ def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | 
             "no checkpoints were checked; without them, deleting the newest events cannot be detected"
         )
 
-    scope = f"incident {incident_id}" if incident_id else "the full trail"
-    summary = (
-        f"PASS: chain of {len(links)} events verified; {len(events)} event(s) of {scope} checked in full; "
-        f"{len(checkpoints)} checkpoint(s) verified."
+    return Checked(
+        links=links,
+        scope=f"incident {incident_id}" if incident_id else "the full trail",
+        events_in_full=len(events),
+        checkpoints=len(checkpoints),
+        records=records,
+        contents=contents,
+        erased=erased_incidents(events),
+        linkage_only=linkage_only,
+        notes=notes,
     )
-    if records is not None:
-        summary += f" {records} record(s) match what the trail committed."
-    if contents is not None:
-        summary += f" The content of {contents} event(s) matches its keyed hash."
-    for incident, seq in sorted(erased_incidents(events).items(), key=lambda item: item[1]):
+
+
+def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | str | None) -> str:
+    done = check(export, checkpoints, public_key_texts)
+    summary = (
+        f"PASS: chain of {len(done.links)} events verified; {done.events_in_full} event(s) of {done.scope} "
+        f"checked in full; {done.checkpoints} checkpoint(s) verified."
+    )
+    if done.records is not None:
+        summary += f" {done.records} record(s) match what the trail committed."
+    if done.contents is not None:
+        summary += f" The content of {done.contents} event(s) matches its keyed hash."
+    for incident, seq in sorted(done.erased.items(), key=lambda item: item[1]):
         summary += (
             f" Incident {incident} was erased (event #{seq}): its content and records were not checked."
         )
-    if linkage_only:
-        summary += f" {linkage_only} older (format 1) event(s) of other incidents checked by linkage only."
-    return "\n".join([summary, *(f"Note: {note}." for note in notes)])
+    if done.linkage_only:
+        summary += (
+            f" {done.linkage_only} older (format 1) event(s) of other incidents checked by linkage only."
+        )
+    return "\n".join([summary, *(f"Note: {note}." for note in done.notes)])
 
 
 def main(argv: list[str] | None = None) -> int:

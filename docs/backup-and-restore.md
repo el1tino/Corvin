@@ -18,7 +18,7 @@ migrations applied, including the audit table's triggers; the
 | The database | All of Corvin's data | Encrypted (it holds personal data), off the database host |
 | The checkpoints (`AUDIT_CHECKPOINT_FILE`, or whatever receives `AUDIT_CHECKPOINT_WEBHOOK_URL`) | The only way to prove a live or restored trail has lost or changed nothing | Where the database's administrators cannot change it: write-once storage or another account |
 | The checkpoint public key(s) | Needed to check the checkpoints | With the checkpoints; it is not secret |
-| Secrets from `.env` (`JWT_SECRET_KEY`, the two database passwords, the secrets in `WEBHOOK_SOURCES`, `AUDIT_SIGNING_KEY`, SMTP, the reminder and contact webhook URLs and the heartbeat URL) | Needed to run Corvin again | A secrets manager, never with the database dumps |
+| Secrets from `.env` (`JWT_SECRET_KEY`, the two database passwords, the secrets in `WEBHOOK_SOURCES`, `AUDIT_SIGNING_KEY` or `AUDIT_SIGNER_TOKEN`, `AUDIT_VERIFIER_TOKEN`, SMTP, the reminder and contact webhook URLs and the heartbeat URL) | Needed to run Corvin again | A secrets manager, never with the database dumps |
 
 Never store `AUDIT_SIGNING_KEY` with the database or its dumps: anyone
 holding both could rewrite history and sign it again. Losing
@@ -148,3 +148,6 @@ privileges before `web` starts. `/healthz` reports the migration revision.
   ```
 
   The same applies to whatever receives `AUDIT_CHECKPOINT_WEBHOOK_URL`.
+- **Start the daily check afresh.** It fails after a restore, as it should.
+  [routine-verification.md](routine-verification.md#when-it-fails) says how to
+  go on.

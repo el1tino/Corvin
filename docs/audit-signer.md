@@ -83,6 +83,9 @@ requirements, because the signer uses the same checkpoint code as the app.
    python scripts/verify_audit_export.py export.json --checkpoints checkpoints.jsonl --public-key <public key>
    ```
 
+The [daily check](routine-verification.md) runs that verifier for you, and this
+host is a good place for it.
+
 `GET /healthz` reports the last sequence number signed, and
 `GET /public-key` shows the public key and key ID. Neither needs the token.
 

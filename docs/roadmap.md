@@ -19,18 +19,17 @@ Updated 21 December 2026.
     https-only destinations.
   - M4: the app's database role cannot switch off the audit triggers;
     migrations run as a separate owner.
+  - M6: a daily check of the trail from another host, with alerts and a
+    readable report; every export of the trail is logged.
 
 ## Next: the rest of Phase 3
 
 In the brief's order:
 
-1. **M6, routine verification.** Run the verifier daily from another host,
-   alert on failure, produce a report a non-engineer can read, and log who
-   exported what and when.
-2. **M3, independent time proof.** Timestamp checkpoints through an RFC 3161
+1. **M3, independent time proof.** Timestamp checkpoints through an RFC 3161
    authority. *Needs the owner:* which authority to use, and network access
    to it from this environment.
-3. **M5, export completeness.** A signed manifest on exports with scope,
+2. **M5, export completeness.** A signed manifest on exports with scope,
    event count and highest sequence number.
 
 ## Then, up to the brief's cut line
