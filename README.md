@@ -46,8 +46,12 @@ does not contain or fix incidents: your incident-response tools keep doing that.
   - A standalone script lets anyone verify an export offline.
 - **Personal data that can be erased.** Incident content is encrypted with a
   key per incident; erasing destroys the keys, and the chain still verifies.
-- **Tested.** Over 900 tests on SQLite and Postgres with 97% coverage, plus a
-  JavaScript cross-check of the hash format, all in CI.
+- **Ready for a bad day.** Blank report forms and the authority contacts can
+  be printed beforehand, and a dead alert channel or a stopped signer shows on
+  the page.
+- **Tested.** Over 1,000 tests on SQLite and Postgres with 97% coverage, plus a
+  JavaScript cross-check of the hash format, all in CI. A table ties
+  [each legal rule to its article and its test](docs/rules.md).
 
 ## Try it in five minutes
 
@@ -222,11 +226,12 @@ ruff check . && ruff format --check .
 CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvin pytest
 ```
 
-CI runs lint, a `pip-audit` scan of every pinned dependency, the suite on SQLite
-with coverage (failing below 95%), the suite again on Postgres 16 with the app's
-restricted database role, and a Docker image that must run as a non-root user and
-start under Docker Compose. Dependabot proposes dependency,
-GitHub Actions and base-image updates weekly.
+CI runs lint, type checks, a `pip-audit` scan of every dependency, a secret scan
+of the whole history, the suite on SQLite with coverage (failing below 95%), the
+suite again on Postgres 16 with the app's restricted database role, the export
+verifier on a frozen sample trail, and a Docker image that must run as a non-root
+user and start under Docker Compose. Dependabot proposes dependency, GitHub
+Actions and base-image updates weekly.
 
 Screenshots in `docs/screenshots/` are regenerated with
 `python -m scripts.capture_screenshots` (needs `playwright` and a Chromium).
