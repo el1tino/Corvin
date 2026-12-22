@@ -842,9 +842,9 @@
       keyed hashes of this incident's records, so a change made outside Corvin fails verification)</span></p>
   <ul class="timeline">
     {% for e in events %}
-    <li><span class="ts">{{ e.created_at|localtime(tz, '%Y-%m-%d %H:%M:%S') }}</span>
-      <strong>{{ e.actor_label }}</strong>: {{ e.summary.removeprefix(e.actor_label ~ ' ') }}
-      <span class="hash" title="{{ e.hash }}">{{ e.hash[:12] }}</span></li>
+    <li><span class="hash" title="{{ e.hash }}">{{ e.hash[:12] }}</span>
+      <span class="ts">{{ e.created_at|localtime(tz, '%Y-%m-%d %H:%M:%S') }}</span>
+      <strong>{{ e.actor_label }}</strong>: {{ e.summary.removeprefix(e.actor_label ~ ' ') }}</li>
     {% endfor %}
   </ul>
 </section>

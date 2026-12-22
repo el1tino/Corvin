@@ -230,6 +230,7 @@ textarea { min-height: 90px; font-family: ui-monospace, monospace; }
 .btn.secondary { background: #475569; }
 .btn.danger { background: var(--danger); }
 .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+h2 + form.inline .btn, h3 + .btn-row .btn { margin-top: 4px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
 
@@ -243,7 +244,7 @@ pre.draft { white-space: pre-wrap; background: #f8fafc; padding: 14px; border-ra
 .timeline { list-style: none; padding: 0; }
 .timeline li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
 .timeline .ts { color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 10px; }
-.timeline .hash { float: right; font-family: ui-monospace, monospace; color: #94a3b8; font-size: 0.75rem; }
+.timeline .hash { float: right; margin-left: 16px; font-family: ui-monospace, monospace; color: #94a3b8; font-size: 0.75rem; }
 
 .muted { color: var(--muted); font-size: 0.85rem; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; font-size: 0.9rem; }
@@ -553,5 +554,4 @@ section[id], div[id] { scroll-margin-top: 72px; }
   .fact-values { grid-template-columns: 1fr; }
   .kv { grid-template-columns: 1fr; gap: 0; }
   .kv dd { margin-bottom: 8px; }
-  .timeline .hash { float: none; display: block; }
 }
