@@ -22,6 +22,10 @@
   Its text, facts, drafts and audit content were destroyed with its keys and cannot be recovered. The audit trail
   keeps the erasure, its legal basis, the deadlines and who did what.</p>
 {% endif %}
+{% for w in rule_warnings %}
+<p class="flash flash-warn" role="note"><strong>Warning about the {{ w.regime|upper }} rules:</strong> {{ w.text }}
+  <span class="warned-by">Posted by {{ w.posted_by }}, {{ w.posted_at|from_iso|localtime(tz) }}.</span></p>
+{% endfor %}
 <div class="page-head incident-head">
   <div>
     <h1>{{ incident.title }}

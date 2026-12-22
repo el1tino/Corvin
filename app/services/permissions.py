@@ -48,6 +48,7 @@ class Action(enum.StrEnum):
     ERASE_PERSONAL_DATA = "erase_personal_data"
     MANAGE_USERS = "manage_users"
     CHANGE_SETTINGS = "change_settings"
+    CHECK_RULES = "check_rules"
     OWN_ACCOUNT = "own_account"
 
 
@@ -101,6 +102,9 @@ POLICY: dict[Action, Rule] = {
     ),
     Action.MANAGE_USERS: Rule(ADMIN, "manage users"),
     Action.CHANGE_SETTINGS: Rule(ADMIN, "change settings"),
+    # Saying Corvin's rules match the law, and warning about them when they
+    # may not (the Rules page).
+    Action.CHECK_RULES: Rule(COMPLIANCE, "check the rules or post a warning about them"),
     Action.OWN_ACCOUNT: Rule(ANYONE, "manage their own account"),
 }
 

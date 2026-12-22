@@ -49,6 +49,14 @@ class DoraLimits:
     def method(self) -> str:
         return f"{self.law} Article 5"
 
+    @property
+    def in_words(self) -> str:
+        return (
+            f"{self.after_classification_hours} hours after classification as major, at most "
+            f"{self.after_awareness_hours} hours from awareness; then {self.intermediate_hours} hours; "
+            f"then {months_text(self.final_months)}"
+        )
+
 
 # A change in the law is a new entry with its own start date.
 LIMITS = (

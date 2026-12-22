@@ -551,3 +551,14 @@ section[id], div[id] { scroll-margin-top: 72px; }
   .kv { grid-template-columns: 1fr; gap: 0; }
   .kv dd { margin-bottom: 8px; }
 }
+
+/* The Rules page */
+.law-table th[scope="row"] { font-size: 0.92rem; }
+.law-table td, .law-table th[scope="row"] { vertical-align: top; }
+.law-table th[scope="row"], .law-table .law-date { white-space: nowrap; }
+.law-table .not-current > * { color: var(--muted); }
+.law-warning p { margin: 0 0 10px; }
+.law-warning > :last-child { margin-bottom: 0; }
+.warned-by { display: block; font-size: 0.85rem; }
+.law-warn { margin-top: 14px; }
+.law-warn form { margin-top: 10px; }

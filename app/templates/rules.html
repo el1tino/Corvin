@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Rules{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Rules</h1>
+    <p class="muted">The laws Corvin works with, and from which day each version applies. An incident keeps the version in
+      force when you became aware of it, or detected it where the law counts from detection. Corvin does not look for
+      changes in the law itself: a person compares them every three months.</p>
+  </div>
+</div>
+
+{% for law in laws %}
+<section class="card law-card" aria-labelledby="{{ law.regime }}-heading">
+  <h2 id="{{ law.regime }}-heading">{{ law.name }}
+    {% if not law.applies %}<span class="badge badge-not_applicable">Does not apply here</span>
+    {% elif law.due %}<span class="badge badge-needs_human_input">Check due</span>{% endif %}</h2>
+  {% if law.warning %}
+  <div class="flash flash-warn law-warning" role="note">
+    <p><strong>Warning on every incident under {{ law.name }}:</strong> {{ law.warning.text }}
+      <span class="warned-by">Posted by {{ law.warning.posted_by }}, {{ law.warning.posted_at|from_iso|localtime(tz) }}.</span></p>
+    {% if can('check_rules') %}
+    <form method="post" action="/rules/warning/remove">
+      <input type="hidden" name="regime" value="{{ law.regime }}">
+      <button class="btn secondary btn-sm" type="submit">Remove warning</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <table class="stack-table law-table">
+    <thead><tr><th scope="col">What</th><th scope="col">Law</th><th scope="col">Version</th><th scope="col">Applies from</th><th scope="col">Status</th></tr></thead>
+    <tbody>
+      {% for v in law.versions %}
+      <tr{% if not v.current %} class="not-current"{% endif %}>
+        <th scope="row">{{ v.what }}</th>
+        <td data-label="Law">{{ v.law }}{% if v.detail %}<br><span class="muted">{{ v.detail }}</span>{% endif %}</td>
+        <td data-label="Version">{{ v.version }}</td>
+        <td data-label="Applies from" class="law-date">{{ v.applies_from.day }} {{ v.applies_from.strftime('%B %Y') }}</td>
+        <td data-label="Status">{{ v.state }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if law.note %}<p class="muted">{{ law.note }}</p>{% endif %}
+
+  {% if law.applies %}
+  <p>{% if law.checked_at %}Last compared with the law {{ law.checked_at|localtime(tz) }} by {{ law.checked_by }}{% if law.check_note %}: {{ law.check_note }}{% endif %}{{ '' if law.check_note and law.check_note[-1:] in '.!?' else '.' }}
+    {% if law.changed_since %}<strong>Corvin's {{ law.name }} rules have changed since.</strong>{% endif %}
+    {%- else %}Nobody has checked these yet.{% endif %}</p>
+  <p class="muted">Read the law:
+    {% for name, url in law.sources %}<a href="{{ url }}" rel="noopener noreferrer">{{ name }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}
+    Look for a newer version there too.</p>
+  {% if can('check_rules') %}
+  <form class="law-check" method="post" action="/rules/check">
+    <input type="hidden" name="regime" value="{{ law.regime }}">
+    <div class="field">
+      <label for="{{ law.regime }}-note">What you compared <span class="muted">(optional)</span></label>
+      <input type="text" id="{{ law.regime }}-note" name="note" maxlength="{{ max_note }}">
+    </div>
+    <button class="btn" type="submit">They match the law</button>
+  </form>
+  <details class="law-warn">
+    <summary>They don't match, or a change is coming: {{ 'replace the warning' if law.warning else 'post a warning' }}</summary>
+    <form method="post" action="/rules/warning">
+      <input type="hidden" name="regime" value="{{ law.regime }}">
+      <div class="field">
+        <label for="{{ law.regime }}-warning">Warning</label>
+        <textarea id="{{ law.regime }}-warning" name="text" rows="3" required minlength="{{ min_warning }}" maxlength="{{ max_warning }}"
+          aria-describedby="{{ law.regime }}-warning-help"></textarea>
+        <p class="field-msg" id="{{ law.regime }}-warning-help">Every incident under {{ law.name }} shows it until someone removes it.
+          Say what is wrong and what to do instead. It changes no deadline.</p>
+      </div>
+      <button class="btn secondary" type="submit">Post warning</button>
+    </form>
+  </details>
+  {% endif %}
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

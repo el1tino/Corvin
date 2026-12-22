@@ -60,6 +60,17 @@ class Nis2Jurisdiction:
     version: int = 1
     final_months: int = 1
 
+    @property
+    def law(self) -> str:
+        return self.legal_source
+
+    @property
+    def in_words(self) -> str:
+        return (
+            f"{self.early_warning_hours} and {self.notification_hours} hours from {self.anchor}; "
+            f"then {months_text(self.final_months)}"
+        )
+
 
 DIRECTIVE = Nis2Jurisdiction(
     code="",
@@ -97,6 +108,11 @@ JURISDICTIONS = {FINLAND.code: (FINLAND,)}
 
 def _country(member_state: str | None) -> str:
     return (member_state or "").strip().upper()
+
+
+def limits_in(member_state: str | None) -> tuple[Nis2Jurisdiction, ...]:
+    """Every version of the rule Corvin follows for a country."""
+    return JURISDICTIONS.get(_country(member_state), DIRECTIVE_VERSIONS)
 
 
 def decided_at(

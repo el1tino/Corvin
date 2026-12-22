@@ -38,10 +38,15 @@ it is known. It can be installed early and takes over on that day.
 - **A mistake in Corvin's own version of a rule** is corrected with a new
   version that keeps the old start date, so it takes over at once.
 
+Corvin does not look for changes itself. The **Rules** page shows what is
+installed and asks a compliance user or an admin to compare it with the law
+every three months. If the law changes first, a warning posted there shows on
+every incident it affects until the new version is in.
+
 | Rule | Source | Tests |
 |---|---|---|
 | No version applies before its law does | DORA Article 64, NIS2 Article 41(1), GDPR Article 99(2), Act 124/2025 section 47 | `test_start_dates.py::test_every_limit_says_when_it_starts_and_which_law_sets_it`, `test_start_dates.py::test_a_run_under_a_corrected_version_can_still_be_confirmed` |
-| An incident keeps the version in force when the organisation became aware of it. None of these laws has a transition rule for incidents; the owner chose the event their own time limits run from | 2025/301 Article 5(1)(a), NIS2 Article 23(4), GDPR Article 33(1) | `test_start_dates.py::test_new_rules_apply_to_new_incidents_only`, `test_start_dates.py::test_new_limits_switch_themselves_on`, `test_start_dates.py::test_nothing_about_older_incidents_changes` |
+| An incident keeps the version in force when the organisation became aware of it. None of these laws has a transition rule for incidents, so Corvin uses the event their own time limits run from | 2025/301 Article 5(1)(a), NIS2 Article 23(4), GDPR Article 33(1) | `test_start_dates.py::test_new_rules_apply_to_new_incidents_only`, `test_start_dates.py::test_new_limits_switch_themselves_on`, `test_start_dates.py::test_nothing_about_older_incidents_changes` |
 | Finland's NIS2 rules: in force when it was detected | Act 124/2025 section 11(2) | `test_start_dates.py::test_finlands_nis2_rules_follow_the_detection_time`, `test_start_dates.py::test_finlands_nis2_criteria_follow_the_detection_time` |
 
 **On the way.** The EU's Digital Omnibus proposal, COM(2025) 837, would have

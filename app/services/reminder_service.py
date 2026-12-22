@@ -74,7 +74,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..audit.service import append_event
-from ..clocks.utils import to_local
+from ..clocks.utils import add_calendar_month, to_local
 from ..config import ReminderStage, Settings, get_settings, parse_reminder_stages
 from ..database import get_session_factory, rows_changed
 from ..models import (
@@ -110,6 +110,7 @@ from . import (
     permissions,
     profile_service,
     review_service,
+    rules_service,
 )
 from .clock_service import OpenDeadline, ProvisionalDeadline
 from .dashboard_service import relative_due
@@ -882,6 +883,28 @@ def run_pass(
     return deliver_pending(db, audiences, now=now, settings=settings)
 
 
+def remind_rule_checks(
+    db: Session, notifiers: Sequence[Notifier], *, now: datetime, settings: Settings
+) -> None:
+    """Tell the team, at most once a month, that nobody has compared Corvin's
+    rules with the law for three months (rules_service). Tried again on the
+    next pass if no channel took it."""
+    due = rules_service.due_checks(db, db.get(CustomerConfig, SINGLETON_ID), now=now)
+    reminded_at = rules_service.last_reminded(db)
+    if not due or (reminded_at and add_calendar_month(reminded_at) > now):
+        return
+    names = " and ".join(law.name for law in due)
+    subject = f"Corvin: check the {names} rules against the law"
+    text = (
+        f"Someone in compliance should compare Corvin's {names} rules with the law in force. Nobody has "
+        "done that in the last three months, or the rules have changed since.\n"
+        f"What to compare, and where to say it is done: {settings.app_base_url.rstrip('/')}/rules"
+    )
+    told = [notifier.name for notifier in notifiers if _send(notifier, subject, text) is None]
+    if told:
+        rules_service.record_reminder(db, due, told, now=now)
+
+
 def send_due_reminders(
     db: Session,
     notifiers: Sequence[Notifier],
@@ -1057,7 +1080,9 @@ def run_once(now: datetime | None = None) -> int:
             return 0
         completed = False
         try:
-            sent = run_pass(db, audiences, now=now or datetime.now(UTC), settings=settings)
+            now = now or datetime.now(UTC)
+            sent = run_pass(db, audiences, now=now, settings=settings)
+            remind_rule_checks(db, audiences[TEAM], now=now, settings=settings)
             unreached = nobody_reached(db)
             completed = True
         finally:

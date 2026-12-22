@@ -27,6 +27,7 @@ from .api.routes_dashboard import router as dashboard_router
 from .api.routes_dashboard import templates
 from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
+from .api.routes_rules_page import router as rules_page_router
 from .api.routes_user_pages import router as user_pages_router
 from .api.routes_users import router as users_router
 from .api.routes_webhook import deliveries_router as webhook_deliveries_router
@@ -298,6 +299,7 @@ app.include_router(config_router)
 app.include_router(users_router)
 app.include_router(user_pages_router)
 app.include_router(audit_pages_router)
+app.include_router(rules_page_router)
 app.include_router(dashboard_router)
 
 

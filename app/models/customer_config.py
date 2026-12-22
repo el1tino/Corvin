@@ -63,3 +63,8 @@ class CustomerConfig(Base):
     # null entry is not set. Records past their period are listed on the
     # Audit page for a person to erase; nothing is erased automatically.
     retention_days: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+
+    # Warnings a person posted about Corvin's rules, at most one per regime
+    # (app/services/rules_service.py): {"gdpr": {"text": "...", "posted_by":
+    # "...", "posted_at": "..."}}. Earlier ones are in the audit trail.
+    rule_warnings: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")

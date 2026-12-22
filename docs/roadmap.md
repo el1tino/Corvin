@@ -41,7 +41,9 @@ rules in [`rules.md`](rules.md). Updated 22 December 2026.
 - **After the polish:** AI rewording removed; reopening a closed incident is
   its own recorded step; M10, part: a root cause required at closure;
   section 6, item 1: a monthly check for DORA repeat incidents; a start date
-  on every rule version and deadline length.
+  on every rule version and deadline length; a Rules page with a
+  three-monthly check against the law and warnings on affected incidents
+  (Phase 5, item 5).
 
 ## Next, up to the brief's cut line
 
@@ -96,5 +98,6 @@ date, a test and often an owner decision.
 2. **DORA template checker.**
 3. **Regulator inquiry pack.**
 4. **Impact simulator.**
-5. **Rule freshness check.**
+5. **Rule freshness check.** Done as the Rules page: a person does the
+   checking.
 6. **Post-incident review.**

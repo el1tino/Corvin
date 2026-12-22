@@ -6,7 +6,7 @@ from sqlalchemy.orm import object_session
 
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
 from ..models import Approval, ClassificationRun, DeadlineReminder, Draft, Incident, WebhookDelivery
-from ..services import clock_service, incident_service, profile_service
+from ..services import clock_service, incident_service, profile_service, rules_service
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
@@ -193,6 +193,8 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "description": incident.description,
         # Brief item H5: set once the incident was erased; nothing changes it after.
         "erased_at": iso(incident.erased_at),
+        # What a person warned about the rules of the laws that apply to it.
+        "rule_warnings": rules_service.warnings_for(db, incident),
         "source": incident.source.value,
         "source_system": incident.source_system,
         "source_reference": incident.source_reference,

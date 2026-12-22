@@ -222,6 +222,16 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     report the entity may owe, with what its deadline runs from. They hold
     nothing about any incident.
 
+23. **A Rules page.** Each law with its versions, the day each one applies
+    from, a link to the official text, and who last compared Corvin's rules
+    with it. A compliance user or an admin records that check, and the audit
+    trail keeps who, when and which versions. After three months without one,
+    or when Corvin's rules change, the dashboard says a check is due and the
+    reminder channels tell the team, at most once a month. When the rules no
+    longer match the law, or soon won't, the same people can post a warning:
+    every incident under that law shows it, with its author, until someone
+    removes it. A warning changes no deadline and no result.
+
 ## More screenshots
 
 <p align="center"><img src="screenshots/classification.png" width="80%" alt="Classification reasoning per framework"><br>

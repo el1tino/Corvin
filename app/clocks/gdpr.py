@@ -23,6 +23,11 @@ class GdprLimits:
     version: int
     applies_from: date
     hours: int  # from awareness
+    law: str = "GDPR Article 33(1)"
+
+    @property
+    def in_words(self) -> str:
+        return f"{self.hours} hours from awareness"
 
 
 # A change in the law is a new entry with its own start date.

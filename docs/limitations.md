@@ -26,6 +26,9 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   ([`app/clocks/`](../app/clocks)), not in the YAML rules. A new length is one
   entry with a start date; a law that works in a different way is a code
   change with tests.
+- Corvin does not notice by itself that a law changed. The Rules page asks a
+  person to compare every three months, and a warning posted there is only
+  text: deadlines follow the old rule until the new version is installed.
 - DORA leaves out some small entities, such as small insurance intermediaries
   (Art. 2(3)). Corvin does not ask about that: they choose "Other organisation".
 - National rules may differ from the EU texts. Only Finland's NIS2 rule is
