@@ -171,7 +171,8 @@ def test_the_dashboard_exception_form_and_the_register(app_client):
     _login(app_client, "compliance")
     page = app_client.get(f"/incidents/{incident_id}").text
     for code in incident_service.CLOSURE_EXCEPTIONS:
-        assert f'value="{code}"' in page
+        # One of them is only for a combined incident from the repeat check.
+        assert (f'value="{code}"' in page) is (code != incident_service.NOT_A_REPEAT)
 
     resp = app_client.post(f"/incidents/{incident_id}/close", data=EXCEPTION, follow_redirects=False)
     assert resp.status_code == 303 and "closed with an exception" in unquote(resp.headers["location"])

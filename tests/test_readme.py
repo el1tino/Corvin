@@ -28,7 +28,7 @@ def test_the_readme_states_the_known_limits_and_links_the_full_list():
 
 def test_limitations_are_stated():
     for phrase in (
-        "Recurring incidents",
+        "Repeat incidents",
         "progress reports for ongoing",
         "Deadline lengths",
         "Finnish guidance",

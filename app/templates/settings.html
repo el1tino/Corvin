@@ -84,6 +84,13 @@
         and holiday relief for initial notifications and intermediate reports (2025/301 Article 5(5)). Credit
         institutions, central counterparties and trading venues never get it. Final reports always do.</p>
     </div>
+    <div class="field field-check">
+      <input type="checkbox" id="repeats_exempt" name="repeats_exempt" value="true"
+             aria-describedby="repeats_exempt-help"{{ ' checked' if values.repeats_exempt }}>
+      <label for="repeats_exempt">We are a microenterprise, or under the simplified framework of DORA Article 16(1)</label>
+      <p class="field-msg" id="repeats_exempt-help">Those entities do not have to look for repeat incidents every
+        month (2024/1772 Article 8(2)), so Corvin stops looking. Ticking it waits for another admin's check.</p>
+    </div>
     <dl class="kv" id="applicability-result">
       {% for key, label in regime_labels %}
       {% set a = applicability.frameworks[key] %}
@@ -94,12 +101,12 @@
     </dl>
     {% if applicability_configured %}
     <div class="field{{ ' field-error' if 'reason' in errors }}">
-      <label for="reason">Reason for a change that stops a regime applying</label>
+      <label for="reason">Reason for a change that stops a regime or the repeat check</label>
       <textarea id="reason" name="reason" maxlength="5000" rows="2" aria-describedby="reason-help">{{ values.get('reason', '') }}</textarea>
       {% if 'reason' in errors %}
         <p class="field-msg error" id="reason-help">{{ errors.reason }}</p>
       {% else %}
-        <p class="field-msg" id="reason-help">Needed only when a regime would stop applying. That change waits for
+        <p class="field-msg" id="reason-help">Needed only when a regime or the monthly repeat check would stop. That change waits for
           another admin's check before it applies; the other settings save at once.</p>
       {% endif %}
     </div>

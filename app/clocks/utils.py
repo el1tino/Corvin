@@ -34,14 +34,14 @@ def add_hours(dt: datetime, hours: float) -> datetime:
     return ensure_utc(dt) + timedelta(hours=hours)
 
 
-def add_calendar_month(dt: datetime) -> datetime:
-    """Add one calendar month, handling month-length edge cases.
+def add_calendar_month(dt: datetime, months: int = 1) -> datetime:
+    """Add calendar months (one, unless told otherwise), handling month-length edge cases.
 
     E.g. 31 Jan + 1 month -> 28 Feb (or 29 Feb in a leap year), matching how
     "within one month" is understood in the regulatory texts, rather than a
     fixed 30-day offset that would silently drift.
     """
-    return ensure_utc(dt) + relativedelta(months=1)
+    return ensure_utc(dt) + relativedelta(months=months)
 
 
 def to_local(dt: datetime, tz_name: str) -> datetime:

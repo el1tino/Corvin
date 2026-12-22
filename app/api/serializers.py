@@ -224,6 +224,8 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "closure_exception": incident.closure_exception,
         "closure_justification": incident.closure_justification,
         "root_cause": incident.root_cause,
+        # On a combined incident from the repeat check: the incidents it counts together.
+        "combines": incident.combines,
         "review": (
             {
                 "opened_at": iso(incident.review_opened_at),

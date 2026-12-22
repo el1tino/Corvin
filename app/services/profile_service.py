@@ -19,6 +19,7 @@ current profile and its deadlines stay.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -83,7 +84,13 @@ def governing(db: Session, incident: Incident) -> dict[str, Any]:
 
 def applicability(profile: dict[str, Any]) -> Applicability:
     f = fields(profile)
-    return applicability_service.assess(f["entity_type"], f["regimes"], f["nis2_override_reason"])
+    result = applicability_service.assess(f["entity_type"], f["regimes"], f["nis2_override_reason"])
+    if profile.get("source") == "repeat_check":
+        # Left out by the repeat check, not by Settings.
+        reason = "Only DORA counts repeat incidents together. Each incident keeps its own GDPR decision."
+        gdpr = applicability_service.FrameworkApplicability(False, "Decided on each incident", reason)
+        return replace(result, frameworks={**result.frameworks, "gdpr": gdpr})
+    return result
 
 
 def run_is_behind(incident: Incident, run: ClassificationRun | None) -> bool:

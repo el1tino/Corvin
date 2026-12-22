@@ -25,8 +25,8 @@ class ConfigValidationError(ValueError):
         self.field = field
 
 
-# The fields that decide which regimes apply.
-APPLICABILITY_FIELDS = ("entity_type", "regimes", "nis2_override_reason")
+# The fields that decide which regimes apply, and whether repeats are checked.
+APPLICABILITY_FIELDS = ("entity_type", "regimes", "nis2_override_reason", "repeats_exempt")
 
 
 class ConfigUpdate(NamedTuple):
@@ -70,11 +70,19 @@ def update_customer_config(
         values.get("nis2_override_reason", config.nis2_override_reason),
     )
     dropped = [fw for fw in REGIMES if before.configured and before.applies(fw) and not after.applies(fw)]
+    effects = [
+        f"{fw.upper()} would stop applying: new incidents, and incidents not yet confirmed, would no "
+        "longer be assessed under it. Confirmed incidents keep their frozen profile."
+        for fw in dropped
+    ]
+    stops = " and ".join(fw.upper() for fw in dropped)
+    if before.configured and before.applies("dora") and changes.get("repeats_exempt", {}).get("to"):
+        effects.append("DORA's monthly check for repeat incidents (2024/1772 Article 8(2)) would stop.")
+        stops = stops or "DORA's repeat-incident check"
     held_values = {}
-    if dropped:
-        names = " and ".join(fw.upper() for fw in dropped)
+    if effects:
         reason = approval_service.required_reason(
-            {"settings": f"This would stop {names} applying"}, reason, held=True
+            {"settings": f"This would stop {stops} applying"}, reason, held=True
         )
         held_values = {field: changes.pop(field) for field in APPLICABILITY_FIELDS if field in changes}
 
@@ -94,12 +102,8 @@ def update_customer_config(
             ),
             before={field: _plain(change["from"]) for field, change in held_values.items()},
             after={field: _plain(change["to"]) for field, change in held_values.items()},
-            effects=[
-                f"{fw.upper()} would stop applying: new incidents, and incidents not yet confirmed, would no "
-                "longer be assessed under it. Confirmed incidents keep their frozen profile."
-                for fw in dropped
-            ],
-            frameworks=dropped,
+            effects=effects,
+            frameworks=dropped or ["dora"],
             actor=actor,
             reason=reason or "",
             now=datetime.now(UTC),
@@ -109,12 +113,16 @@ def update_customer_config(
 
 
 def _plain(value: Any) -> Any:
+    if isinstance(value, bool):
+        return value
     return list(value) if isinstance(value, list | tuple) else (value or "")
 
 
 def _shown(field: str, value: Any) -> str:
     if field == "entity_type":
         return applicability_service.entity_type_label(value) or "none"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
     if isinstance(value, list | tuple):
         return ", ".join(str(v).upper() for v in value) or "none"
     return str(value) if value else "none"

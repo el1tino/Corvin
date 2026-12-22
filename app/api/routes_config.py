@@ -36,6 +36,7 @@ def get_config(
         "regimes": list(config.regimes or []),
         "nis2_override_reason": config.nis2_override_reason,
         "nis2_identified_entity": config.nis2_identified_entity,
+        "repeats_exempt": config.repeats_exempt,
         "dora_reference_optional": config.dora_reference_optional,
         "nis2_reference_optional": config.nis2_reference_optional,
         "gdpr_reference_optional": config.gdpr_reference_optional,

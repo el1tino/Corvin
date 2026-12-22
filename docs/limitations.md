@@ -12,8 +12,13 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
   the DORA Register of Information (xBRL-CSV), and any direct submission to an
   authority portal are out of scope.
-- Recurring incidents (2024/1772 Art. 8(2)) are not assessed together: each
-  incident is classified on its own facts.
+- Repeat incidents (2024/1772 Art. 8(2)) are found by the root cause chosen at
+  closure, so an incident still open, without one or "not established" is not
+  compared. Their figures are added up, which counts a client hit twice twice;
+  a person corrects them before confirming. An incident counts in one combined
+  incident at a time. The texts read so far do not say when the deadline
+  starts for a combined incident: Corvin proposes the moment its check found
+  it, and a person confirms or changes that.
 - NIS2 intermediate reports on request and progress reports for ongoing
   incidents (Art. 23(4)(c) and (e)) are not tracked.
 - Deadline lengths (4h, 24h, 72h, one month) are in code

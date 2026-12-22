@@ -46,6 +46,8 @@ on malicious access.
 | `dora.geographical_spread`: two or more Member States | 2024/1772 Article 9(4) | `test_dora_v2.py::test_thresholds_are_strict` |
 | `dora.data_losses`: with an adverse impact | 2024/1772 Article 9(5)(a) | `test_dora_v2.py::test_data_losses_need_an_adverse_impact` |
 | `dora.economic_impact`: over EUR 100,000 | 2024/1772 Article 9(6) | `test_dora_v2.py::test_thresholds_are_strict` |
+| Two or more incidents that are not major on their own count as one major incident when they fall within six calendar months, share an apparent root cause and together meet the criteria | 2024/1772 Article 8(2) | `test_repeats.py::test_two_minor_incidents_with_one_cause_are_proposed_as_one_major`, `test_repeats.py::test_six_calendar_months_not_180_days`, `test_repeats.py::test_incidents_that_do_not_belong_together_are_left_alone`, `test_repeats.py::test_together_they_must_meet_the_criteria` |
+| That is checked every month, except by microenterprises and entities under DORA Article 16(1) | 2024/1772 Article 8(2) | `test_repeats.py::test_it_runs_once_in_each_calendar_month`, `test_repeats.py::test_who_it_does_not_apply_to` |
 | `nis2.severe_operational_or_financial`: severe disruption or financial loss | NIS2 Article 23(3)(a) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
 | `nis2.affects_other_persons`: considerable damage to others | NIS2 Article 23(3)(b) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
 | `gdpr.breach_occurred`: a personal data breach | GDPR Articles 4(12) and 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |

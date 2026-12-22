@@ -27,6 +27,7 @@ from ..models import JobLease
 
 REMINDERS = "reminders"
 AUDIT_CHECKPOINT = "audit_checkpoint"
+REPEAT_CHECK = "repeat_check"
 
 # This process, as a lease holder.
 HOLDER = f"{socket.gethostname()[:60]}:{os.getpid()}:{uuid.uuid4().hex[:8]}"

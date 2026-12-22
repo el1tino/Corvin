@@ -57,6 +57,9 @@ class CustomerConfigIn(BaseModel):
     # Identified under NIS2 Article 3: no weekend relief for initial and
     # intermediate DORA reports (2025/301 Article 5(5)).
     nis2_identified_entity: bool = False
+    # A microenterprise or a DORA Article 16(1) entity: no monthly check for
+    # repeat incidents (2024/1772 Article 8(2)).
+    repeats_exempt: bool = False
     # Per authority: may a report be sent without a reference or receipt?
     # Off, a submission recorded without one is unverified (brief item H1).
     dora_reference_optional: bool = False

@@ -59,6 +59,7 @@ from ..services import (
     permissions,
     profile_service,
     reminder_service,
+    repeat_service,
     review_service,
 )
 from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
@@ -293,7 +294,34 @@ def dashboard(
         now=now,
         held_settings=(len(settings_checks(db)) if permissions.allowed(user, Action.CHANGE_SETTINGS) else 0),
         reminder_health=reminder_service.health(db, get_settings(), now=now),
+        repeats=_repeats(db, config),
     )
+
+
+def _repeats(db: Session, config: CustomerConfig) -> dict[str, Any] | None:
+    """What the last check for DORA repeat incidents found; None where the
+    check does not apply."""
+    if not repeat_service.applies(config):
+        return None
+    last = repeat_service.last_check(db)
+    found = last.payload if last else {}
+    wanted = {i for group in found.get("undecided", []) for i in group["incidents"]}
+    titles = {i.id: i for i in db.scalars(select(Incident).where(Incident.id.in_(wanted)))} if wanted else {}
+    return {
+        "checked_at": last.created_at if last else None,
+        "compared": found.get("compared", 0),
+        "proposed": found.get("proposed", []),
+        "undecided": [
+            {
+                "cause": incident_service.ROOT_CAUSES.get(group["root_cause"], group["root_cause"]),
+                "incidents": [titles[i] for i in group["incidents"] if i in titles],
+                "missing": [
+                    next_step_service.fact_label(n) for n in next_step_service.in_form_order(group["missing"])
+                ],
+            }
+            for group in found.get("undecided", [])
+        ],
+    }
 
 
 # --- settings (admin) --------------------------------------------------------
@@ -346,6 +374,7 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["regimes"] = list(config.regimes or [])
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
+    values["repeats_exempt"] = bool(config.repeats_exempt)
     for field in REFERENCE_FLAGS:
         values[field] = bool(getattr(config, field))
     values["retention_days"] = dict(config.retention_days or {})
@@ -417,6 +446,7 @@ def settings_submit(
     values["nis2_override_reason"] = text(form, "nis2_override_reason").strip()
     # An unticked checkbox is simply absent from the form.
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
+    values["repeats_exempt"] = form.get("repeats_exempt") == "true"
     for field in REFERENCE_FLAGS:
         values[field] = form.get(field) == "true"
     # An empty box means no period (brief item H5).
@@ -607,6 +637,10 @@ def incident_detail(
         deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
         anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
+        allowed_exceptions=incident_service.allowed_exceptions(incident),
+        undecided_repeat=incident_service.is_undecided_repeat(incident),
+        combined_from=repeat_service.members(db, incident),
+        combined_into=repeat_service.combined_with(db, incident),
         root_causes=incident_service.ROOT_CAUSES,
         erasure_bases=erasure_service.BASES,
         # A closed incident takes no changes until it is reopened.
@@ -1127,6 +1161,26 @@ def incident_close_submit(
     if incident.closure_exception:
         return _redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")
     return _redirect(f"/incidents/{incident.id}", msg="Incident closed")
+
+
+@router.post("/repeat-check")
+def repeat_check_submit(
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CLASSIFY)),
+    config: CustomerConfig = Depends(get_customer_config),
+):
+    """Look for DORA repeat incidents now, besides the monthly check."""
+    if not repeat_service.applies(config):
+        return _redirect("/dashboard", err="The repeat check does not apply to this organisation")
+    result = repeat_service.run_now(db, actor=user)
+    if result is None:
+        return _redirect("/dashboard", err="A check for repeat incidents is already running")
+    if not result.proposed:
+        return _redirect("/dashboard", msg="No new repeat incidents found")
+    return _redirect(
+        f"/incidents/{result.proposed[0].id}",
+        msg="These incidents may count as one major incident. Check the figures, then confirm",
+    )
 
 
 @router.post("/incidents/{incident_id}/reopen")

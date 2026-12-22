@@ -92,6 +92,15 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     with a written reason, on the record. One permission policy
     (`app/services/permissions.py`) covers the API, the dashboard and the
     services, and a test walks every route for every role.
+    **Repeat incidents.** Once a month Corvin compares incidents that were
+    not major on their own. At least two with the same root cause within six
+    calendar months, whose figures together meet the DORA criteria, become
+    one proposed combined incident with links to its parts, waiting for a
+    named person like any other. A compliance user can close it as not a
+    repeat, with a written reason. The dashboard says when it last looked and
+    which incidents it could not judge because facts are missing. An admin
+    turns it off, with a second admin's check, for a microenterprise or a
+    DORA Article 16(1) entity.
 12. **Deadlines run from recorded events, under a frozen profile.** The DORA
     initial clock starts at the first confirmed run that called the incident
     major, not at whichever run is newest, and the page shows how long that

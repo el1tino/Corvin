@@ -46,6 +46,11 @@ class CustomerConfig(Base):
     # (Delegated Regulation 2025/301 Article 5(5)).
     nis2_identified_entity: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
+    # A microenterprise, or an entity under the simplified ICT risk framework
+    # (DORA Article 16(1)): Delegated Regulation 2024/1772 Article 8(2) then
+    # asks for no monthly check for repeat incidents.
+    repeats_exempt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
     # Whether the authority may leave a report without a reference or receipt
     # (brief item H1). Off: a submission recorded without one is unverified.
     # On: it is verified when recorded within a few minutes of the time given.

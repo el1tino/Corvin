@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 class IncidentSource(enum.StrEnum):
     MANUAL = "manual"
     WEBHOOK = "webhook"
+    REPEAT_CHECK = "repeat_check"  # a combined incident Corvin proposed (repeat_service)
 
 
 class IncidentStatus(enum.StrEnum):
@@ -111,6 +112,9 @@ class Incident(Base, UUIDPk, Timestamped):
     # One of incident_service.ROOT_CAUSES, given at closure. None: not closed
     # yet, or closed before Corvin asked for one.
     root_cause: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # On a combined incident only: the ids of the incidents it counts together
+    # (app/services/repeat_service.py), oldest first.
+    combines: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # Set when the incident was erased (brief item H5, app/services/erasure_service.py):
     # its personal text cleared and its audit keys destroyed. Nothing changes it after.
     erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

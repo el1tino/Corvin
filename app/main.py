@@ -43,7 +43,7 @@ from .database import get_db, get_engine, get_session_factory
 from .db_roles import powers_over_audit_trail
 from .notifications import TEAM
 from .security_headers import apply_security_headers
-from .services import lease_service, reminder_service
+from .services import lease_service, reminder_service, repeat_service
 from .services.audit_log_service import CheckpointRefused
 from .services.checkpoint_job import (
     CheckpointConfigError,
@@ -61,6 +61,8 @@ JSON_PREFIXES = ("/api/", "/auth/", "/webhook/")
 logger = logging.getLogger("corvin")
 
 CHECKPOINT_LEASE = timedelta(minutes=10)
+# How often to see whether this month's check for repeat incidents has run.
+REPEAT_CHECK_SECONDS = 3600
 
 
 def _configure_logging() -> None:
@@ -130,10 +132,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             else "",
         )
         checkpoints = asyncio.create_task(_checkpoint_loop(CheckpointJob(sinks), checkpoint_interval))
+    repeats = asyncio.create_task(_repeat_loop(REPEAT_CHECK_SECONDS))
     try:
         yield
     finally:
-        for task in (reminders, checkpoints):
+        for task in (reminders, checkpoints, repeats):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -193,6 +196,25 @@ async def _reminder_loop(interval_seconds: int) -> None:
             await asyncio.to_thread(reminder_service.run_once)
         except Exception:
             logger.exception("Deadline reminder pass failed")
+        await asyncio.sleep(interval_seconds)
+
+
+def _repeat_pass() -> None:
+    with get_session_factory()() as db:
+        result = repeat_service.run_due(db)
+    if result is not None:
+        logger.info("Checked for DORA repeat incidents: %s proposed", len(result.proposed))
+
+
+async def _repeat_loop(interval_seconds: float) -> None:
+    """The monthly check for DORA repeat incidents, first looked at a minute
+    after the start so it never slows one down."""
+    await asyncio.sleep(min(60, interval_seconds))
+    while True:
+        try:
+            await asyncio.to_thread(_repeat_pass)
+        except Exception:
+            logger.exception("The check for repeat incidents failed")
         await asyncio.sleep(interval_seconds)
 
 
