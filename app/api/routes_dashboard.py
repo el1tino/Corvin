@@ -30,7 +30,16 @@ from ..clocks.utils import to_local
 from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL
-from ..models import Approval, CustomerConfig, Draft, DraftStatus, Incident, IncidentSource, User
+from ..models import (
+    Approval,
+    CustomerConfig,
+    Draft,
+    DraftStatus,
+    Incident,
+    IncidentSource,
+    IncidentStatus,
+    User,
+)
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
@@ -599,6 +608,8 @@ def incident_detail(
         anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
         erasure_bases=erasure_service.BASES,
+        # A closed incident takes no changes until it is reopened.
+        locked=incident.status is IncidentStatus.CLOSED,
         # An erased incident can't be changed (brief item H5): offer nothing.
         **({"can": lambda action: False} if incident.erased_at else {}),
         erasure_waiting=any(
@@ -1113,6 +1124,23 @@ def incident_close_submit(
     if incident.closure_exception:
         return _redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")
     return _redirect(f"/incidents/{incident.id}", msg="Incident closed")
+
+
+@router.post("/incidents/{incident_id}/reopen")
+def incident_reopen_submit(
+    incident_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.REOPEN_INCIDENT)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        incident_service.reopen_incident(db, incident, actor=user, reason=reason)
+    except (incident_service.NotClosedError, approval_service.ApprovalReasonError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
+    return _redirect(f"/incidents/{incident.id}", msg="Incident reopened. It can be changed again")
 
 
 # --- drafts -----------------------------------------------------------------

@@ -63,7 +63,7 @@ from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
 from ..models import Approval, ApprovalStatus, ClassificationRun, Incident, IncidentStatus, User
-from . import permissions, review_service
+from . import incident_lock, permissions, review_service
 from .permissions import Action
 
 KIND_NOT_REPORTABLE = "not_reportable"
@@ -406,7 +406,10 @@ def _still(db: Session, check: Approval, values: dict) -> bool:
 
 def _apply_held(db: Session, check: Approval, *, actor: User, how: str) -> None:
     """Apply a held change, or lapse it (and raise) when what it starts from
-    changed since it was asked for."""
+    changed since it was asked for. Not on a closed incident: one held there
+    before closing locked an incident waits for it to be reopened."""
+    if check.incident is not None:
+        incident_lock.hold_open(db, check.incident)
     if not _still(db, check, check.payload["from"]):
         _lapse(db, check, actor=actor, now=_now(), why="the values it starts from changed since")
         db.commit()
@@ -669,7 +672,12 @@ def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
     # nor does an erasure, which is never carried out alone.
     changed_nothing = (check.kind in HELD_KINDS and check.emergency_at is None) or check.kind in ERASURE_KINDS
     if incident.status is IncidentStatus.CLOSED and not changed_nothing:
-        _reopen(db, incident, actor=actor)
+        reopen(
+            db,
+            incident,
+            actor=actor,
+            summary=f"Incident reopened: {actor.display_label()} disagreed with a decision it was closed on",
+        )
     run = next((r for r in incident.classification_runs if r.id == check.subject_id), None)
     if check.kind == KIND_NOT_REPORTABLE and run is not None:
         reasons = [
@@ -719,19 +727,24 @@ def _undo(db: Session, check: Approval, *, actor: User, note: str) -> None:
     )
 
 
-def _reopen(db: Session, incident: Incident, *, actor: User) -> None:
-    """Undo a closing that a disagreement makes premature. The closing
-    stays in the audit trail."""
+def reopen(
+    db: Session, incident: Incident, *, actor: User, summary: str, payload: dict | None = None
+) -> None:
+    """Undo a closing, back to the status the incident had. The closing stays
+    in the audit trail. An erasure still waiting lapses: only a closed
+    incident can be erased. Does not commit."""
     before = {
         "closed_at": incident.closed_at.isoformat() if incident.closed_at else None,
         "closed_by_id": incident.closed_by_id,
         "closure_exception": incident.closure_exception,
     }
-    incident.status = (
-        IncidentStatus.CONFIRMED
-        if incident.classification_confirmed_at
-        else IncidentStatus.PENDING_CONFIRMATION
-    )
+    runs = incident.classification_runs
+    if not runs:
+        incident.status = IncidentStatus.NEW
+    elif runs[-1].is_confirmed:
+        incident.status = IncidentStatus.CONFIRMED
+    else:
+        incident.status = IncidentStatus.PENDING_CONFIRMATION
     incident.closed_at = None
     incident.closed_by_id = None
     incident.closure_exception = None
@@ -739,12 +752,15 @@ def _reopen(db: Session, incident: Incident, *, actor: User) -> None:
     append_event(
         db,
         event_type="incident.reopened",
-        summary=f"Incident reopened: {actor.display_label()} disagreed with a decision it was closed on",
-        payload={"before": before},
+        summary=summary,
+        payload={**(payload or {}), "before": before},
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    for check in incident.approvals:
+        if check.kind == KIND_ERASURE and check.is_open:
+            _lapse(db, check, actor=actor, now=_now(), why="the incident was reopened")
 
 
 def settle_alone(db: Session, check: Approval, *, actor: User, reason: str) -> Approval:

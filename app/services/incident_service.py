@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..audit.content import IncidentErased
 from ..audit.service import append_event
 from ..models import (
     Approval,
@@ -345,6 +346,7 @@ def update_facts(
     is saved. The facts themselves apply at once.
     """
     permissions.require(actor, Action.EDIT_FACTS)
+    incident_lock.hold_open(db, incident)
     changed_times = {
         name: new_value
         for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
@@ -377,10 +379,6 @@ def update_facts(
     return check
 
 
-class AwarenessClosedError(IncidentInputError):
-    """The incident is closed; its times no longer change."""
-
-
 def confirm_awareness(
     db: Session,
     incident: Incident,
@@ -398,8 +396,7 @@ def confirm_awareness(
     reason. Whoever sets the time is recorded as having confirmed it.
     """
     permissions.require(actor, Action.EDIT_FACTS)
-    if incident.status is IncidentStatus.CLOSED:
-        raise AwarenessClosedError("The incident is closed")
+    incident_lock.hold_open(db, incident)
     target = awareness_at or incident.awareness_at
     if target is None:
         raise IncidentInputError("Give the time the organisation became aware of the incident")
@@ -636,6 +633,7 @@ def _store_run(
 
 def run_classification(db: Session, incident: Incident, actor: User) -> ClassificationRun:
     permissions.require(actor, Action.CLASSIFY)
+    incident_lock.hold_open(db, incident)
     run = _store_run(
         db,
         incident,
@@ -708,6 +706,7 @@ def accept_fact_proposal(db: Session, incident: Incident, actor: User) -> Incide
     """Make the facts a repeat alert sent a new version of the incident's
     facts. The review stays open until someone confirms a run."""
     permissions.require(actor, Action.EDIT_FACTS)
+    incident_lock.hold_open(db, incident)
     proposal = incident.fact_proposal
     if not proposal:
         raise NoProposalError("No facts from a repeat alert are waiting on this incident")
@@ -740,6 +739,7 @@ def reject_fact_proposal(db: Session, incident: Incident, actor: User, *, reason
     """Keep the incident's facts and drop what a repeat alert sent. The
     rules are re-run on the facts as they are, ready to be re-confirmed."""
     permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
+    incident_lock.hold_open(db, incident)
     proposal = incident.fact_proposal
     if not proposal:
         raise NoProposalError("No facts from a repeat alert are waiting on this incident")
@@ -785,7 +785,7 @@ def confirm_classification(
     second person's check (brief item C6). It takes effect at once all the
     same, so no clock waits for the check."""
     permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
-    incident_lock.hold(db, incident.id)
+    incident_lock.hold_open(db, incident)
     run = db.execute(
         select(ClassificationRun).where(
             ClassificationRun.id == run_id, ClassificationRun.incident_id == incident.id
@@ -989,6 +989,37 @@ def close_incident(
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
+    )
+    db.commit()
+    db.refresh(incident)
+    return incident
+
+
+class NotClosedError(Exception):
+    """Only a closed incident can be reopened."""
+
+
+def reopen_incident(db: Session, incident: Incident, *, actor: User, reason: str) -> Incident:
+    """Reopen a closed incident, so its facts, times and classification can
+    change again. A compliance user or an admin does it alone, with a written
+    reason. Deadlines still open when it was closed were never stopped."""
+    permissions.require(actor, Action.REOPEN_INCIDENT)
+    incident_lock.hold(db, incident.id)
+    if incident.erased_at is not None:
+        raise IncidentErased(f"Incident {incident.id} was erased")
+    if incident.status is not IncidentStatus.CLOSED:
+        raise NotClosedError("This incident is not closed")
+    reason = (reason or "").strip()
+    if len(reason) < approval_service.MIN_REASON_LENGTH:
+        raise approval_service.ApprovalReasonError(
+            f"Say why the incident is reopened, in at least {approval_service.MIN_REASON_LENGTH} characters"
+        )
+    approval_service.reopen(
+        db,
+        incident,
+        actor=actor,
+        summary=f"{actor.display_label()} reopened the incident: {reason}",
+        payload={"reason": reason},
     )
     db.commit()
     db.refresh(incident)

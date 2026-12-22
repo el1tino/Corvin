@@ -33,6 +33,7 @@ class Action(enum.StrEnum):
     CLOSE_INCIDENT = "close_incident"
     ACKNOWLEDGE_REMINDERS = "acknowledge_reminders"
     CLOSE_WITH_EXCEPTION = "close_with_exception"
+    REOPEN_INCIDENT = "reopen_incident"
     CORRECT_PROFILE = "correct_profile"
     GENERATE_DRAFT = "generate_draft"
     EDIT_DRAFT = "edit_draft"
@@ -75,6 +76,9 @@ POLICY: dict[Action, Rule] = {
     # Closing while statutory deadlines are open (brief item C4). The route
     # declares CLOSE_INCIDENT; the service asks for this one as well.
     Action.CLOSE_WITH_EXCEPTION: Rule(COMPLIANCE, "close an incident with open deadlines"),
+    # A closed incident takes no changes until it is reopened. The owner's
+    # choice: a compliance user or an admin, with no second person.
+    Action.REOPEN_INCIDENT: Rule(COMPLIANCE, "reopen a closed incident"),
     # Changing the profile frozen on a confirmed incident (brief item C2).
     Action.CORRECT_PROFILE: Rule(COMPLIANCE, "correct an incident's regulatory profile"),
     Action.GENERATE_DRAFT: Rule(COMPLIANCE, "generate notification drafts"),

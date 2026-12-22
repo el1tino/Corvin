@@ -11,7 +11,20 @@ from __future__ import annotations
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from ..models import Incident
+from ..audit.content import IncidentErased
+from ..models import Incident, IncidentStatus
+
+
+class IncidentClosed(Exception):
+    """A change to a closed incident. main.py answers it on every route: 409
+    in the API, back to the incident page in the dashboard."""
+
+    def __init__(self, incident_id: str):
+        self.incident_id = incident_id
+        super().__init__(
+            "This incident is closed, so nothing was changed. A compliance or admin user can reopen it "
+            "with a reason"
+        )
 
 
 def hold(db: Session, incident_id: str) -> None:
@@ -27,3 +40,13 @@ def hold(db: Session, incident_id: str) -> None:
     db.flush()
     db.execute(update(Incident).where(Incident.id == incident_id).values(created_at=Incident.created_at))
     db.expire_all()
+
+
+def hold_open(db: Session, incident: Incident) -> None:
+    """hold(), then refuse a closed or erased incident. For whatever changes
+    what an incident says: its facts, times, classification or profile."""
+    hold(db, incident.id)
+    if incident.erased_at is not None:
+        raise IncidentErased(f"Incident {incident.id} was erased")
+    if incident.status is IncidentStatus.CLOSED:
+        raise IncidentClosed(incident.id)

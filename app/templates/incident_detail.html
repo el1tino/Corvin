@@ -95,7 +95,7 @@
     <dd>{{ incident.closure_justification }}</dd>
     {% endif %}
   </dl>
-  {% if incident.status.value != 'closed' and can('edit_facts') %}
+  {% if not locked and can('edit_facts') %}
   {% set unconfirmed = not incident.awareness_confirmed_by %}
   {% set claim = incident.claimed_awareness_at %}
   <details class="awareness-form{{ ' flash flash-warn' if unconfirmed }}"{{ ' open' if unconfirmed }}>
@@ -220,7 +220,7 @@
   <p>No facts recorded yet. The engine will report every framework as "needs human input".</p>
   {% endif %}
 
-  {% if not incident.erased_at %}
+  {% if not locked %}
   <details>
     <summary class="spaced">Edit facts and times</summary>
     <form method="post" action="/incidents/{{ incident.id }}/facts">
@@ -248,14 +248,14 @@
 
 <section class="card" id="classification" aria-labelledby="classification-heading">
   <h2 id="classification-heading">Classification</h2>
-  {% if not incident.erased_at %}
+  {% if not locked %}
   <form method="post" action="/incidents/{{ incident.id }}/classify" class="inline">
     <button class="btn{{ ' secondary' if latest_run and latest_run.is_confirmed and not facts_changed_since_run }}" type="submit">Run classification engine</button>
   </form>
   {% endif %}
 
   {% if latest_run %}
-    {% if facts_changed_since_run %}
+    {% if facts_changed_since_run and not locked %}
       <p class="flash flash-error">Facts have changed since this run. Re-run classification before confirming.</p>
     {% endif %}
     {% if run_on_proposal %}
@@ -287,7 +287,9 @@
       {% endfor %}
     </div>
 
-    {% if not latest_run.is_confirmed %}
+    {% if not latest_run.is_confirmed and locked %}
+      <p class="mt-12">Nobody confirmed this run before the incident was closed.</p>
+    {% elif not latest_run.is_confirmed %}
     <form method="post" action="/incidents/{{ incident.id }}/confirm" class="mt-16">
       <input type="hidden" name="run_id" value="{{ latest_run.id }}">
       {% if confirm_contested %}
@@ -650,7 +652,7 @@
   <p class="flash flash-warn" role="note">The confirmed classification ran under an earlier profile version.
     Re-run the classification and confirm it to apply version {{ profile.version }} to which regimes are evaluated.</p>
   {% endif %}
-  {% if can('correct_profile') %}
+  {% if can('correct_profile') and not locked %}
   <details>
     <summary>Correct the profile</summary>
     <form method="post" action="/incidents/{{ incident.id }}/profile"
@@ -779,7 +781,24 @@
     <button class="btn secondary" type="submit">Close incident</button>
   </form>
   {% elif incident.status.value == 'closed' %}
-  <p>Closed {{ incident.closed_at|localtime(tz) }}{% if incident.closed_by %} by {{ incident.closed_by.display_label() }}{% endif %}.</p>
+  <p>Closed {{ incident.closed_at|localtime(tz) }}{% if incident.closed_by %} by {{ incident.closed_by.display_label() }}{% endif %}.
+    Its facts, times and classification can't change while it is closed.
+    {%- if not incident.erased_at and not can('reopen_incident') %} A compliance or admin user can reopen it.{% endif %}</p>
+  {% if can('reopen_incident') %}
+  <details>
+    <summary>Reopen this incident</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/reopen">
+      <div class="field">
+        <label for="reopen-reason">Why is it reopened?</label>
+        <textarea id="reopen-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}"
+                  aria-describedby="reopen-reason-help"></textarea>
+        <p class="field-msg" id="reopen-reason-help">At least {{ min_reason_length }} characters. It goes in the
+          audit trail with your name. Deadlines that are still open keep running either way.</p>
+      </div>
+      <button class="btn secondary" type="submit">Reopen incident</button>
+    </form>
+  </details>
+  {% endif %}
   {% endif %}
   {% if incident.status.value == 'closed' and not incident.erased_at and can('erase_personal_data') and not erasure_waiting %}
   <details class="erasure-form">

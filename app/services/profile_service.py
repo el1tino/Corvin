@@ -28,7 +28,14 @@ from ..audit.service import append_event
 from ..models import Approval, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
 from ..schemas.config import ENTITY_TYPES, REGIMES
-from . import applicability_service, approval_service, clock_service, deadline_service, permissions
+from . import (
+    applicability_service,
+    approval_service,
+    clock_service,
+    deadline_service,
+    incident_lock,
+    permissions,
+)
 from .applicability_service import Applicability
 from .permissions import Action
 
@@ -154,6 +161,7 @@ def correct(
     the deadline history. A correction that would loosen a deadline or drop
     a regime is held instead, and the check is returned."""
     permissions.require(actor, Action.CORRECT_PROFILE)
+    incident_lock.hold_open(db, incident)
     old = incident.regulatory_profile
     if not old:
         raise ProfileCorrectionError(

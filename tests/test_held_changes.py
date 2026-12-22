@@ -518,24 +518,29 @@ def test_a_change_edited_again_since_is_not_undone(app_client):
     assert "changed again" in kept["summary"]
 
 
-def test_disagreeing_with_a_change_never_applied_leaves_a_closed_incident_closed(app_client):
+def test_a_change_held_on_a_closed_incident_waits_for_it_to_be_reopened(app_client):
+    """Corvin once let a change be asked for on a closed incident. Agreeing
+    to one does not apply it there, and disagreeing leaves it closed."""
+    from app.database import get_session_factory
+    from app.models import Incident, IncidentStatus
+
     _setup_finnish_bank(app_client)
     incident_id = _confirmed(app_client)
-    compliance = bearer(app_client, "compliance")
-    closed = app_client.post(
-        f"/api/incidents/{incident_id}/close",
-        json={
-            "exception": "reported_outside_corvin",
-            "justification": "Reported by phone to the FIN-FSA desk.",
-        },
-        headers=compliance,
-    )
-    assert closed.status_code == 200, closed.text
     resp = app_client.post(
         f"/api/incidents/{incident_id}/profile",
         json={"regimes": ["dora"], "reason": REASON},
-        headers=compliance,
+        headers=bearer(app_client, "compliance"),
     )
     (check,) = _held(resp.json(), "profile_correction")
+    with get_session_factory()() as db:
+        db.get(Incident, incident_id).status = IncidentStatus.CLOSED
+        db.commit()
+
+    agreed = _act(app_client, check["id"], "approve", "admin")
+    assert agreed.status_code == 409 and "is closed" in agreed.json()["detail"]
+    body = _get(app_client, incident_id)
+    assert body["regulatory_profile"]["regimes"] != ["dora"]
+    assert _held(body, "profile_correction")  # still waiting
+
     assert _act(app_client, check["id"], "reject", "admin", DISAGREE).status_code == 200
     assert _get(app_client, incident_id)["status"] == "closed"

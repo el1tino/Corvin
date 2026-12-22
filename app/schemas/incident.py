@@ -123,6 +123,13 @@ class ProposalRejectIn(BaseModel):
     reason: str
 
 
+class IncidentReopenIn(BaseModel):
+    """Reopen a closed incident; `reason` says why and goes in the audit
+    trail."""
+
+    reason: str = Field(default="", max_length=5000)
+
+
 class IncidentCloseIn(BaseModel):
     """Optional body for closing. Needed only when statutory deadlines are
     still open: then a compliance user gives one of the fixed reasons in

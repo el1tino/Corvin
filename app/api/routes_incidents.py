@@ -16,6 +16,7 @@ from ..schemas.incident import (
     IncidentCloseIn,
     IncidentCreateManual,
     IncidentFactsUpdate,
+    IncidentReopenIn,
     ProfileCorrectionIn,
     ProposalRejectIn,
 )
@@ -137,8 +138,6 @@ def confirm_awareness(
         held = incident_service.confirm_awareness(
             db, incident, awareness_at=payload.awareness_at, actor=user, reason=payload.reason
         )
-    except incident_service.AwarenessClosedError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except (incident_service.IncidentInputError, approval_service.ApprovalReasonError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     if held is not None:
@@ -262,6 +261,24 @@ def close_incident(
     except (incident_service.ReviewOpenError, approval_service.ApprovalPendingError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(exc)}) from exc
     except incident_service.ClosureExceptionError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/reopen")
+def reopen_incident(
+    body: IncidentReopenIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.REOPEN_INCIDENT)),
+) -> dict:
+    """Reopen a closed incident, with a reason, so its facts, times and
+    classification can change again. Until then each of those answers 409."""
+    try:
+        incident_service.reopen_incident(db, incident, actor=user, reason=body.reason)
+    except incident_service.NotClosedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except approval_service.ApprovalReasonError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)
 
