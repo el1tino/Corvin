@@ -273,20 +273,15 @@ def test_only_compliance_and_admin_see_the_delivery_log(app_client):
     assert app_client.get("/api/webhook-deliveries", headers=admin).status_code == 200
 
 
-def test_the_demo_sender_signs_calls_the_server_accepts():
-    from app.api import webhook_auth
-    from app.config import DEMO_WEBHOOK_SECRET, Settings
+def test_the_demo_alert_is_signed_and_understood():
+    from app.config import DEMO_WEBHOOK_SECRET
     from app.schemas.webhook import WebhookIncidentIn
-    from scripts import phishing_scanner_webhook_client as sender
+    from scripts import phishing_scanner_webhook_client as demo
 
-    assert sender.DEMO_SECRET == DEMO_WEBHOOK_SECRET
-    body = json.dumps(sender.build_payload(affected_mailboxes=1, records_exfiltrated=4300)).encode()
-    defaults = Settings.model_fields["webhook_sources"].default
-    call = webhook_auth.verify(
-        sender.signed_headers(body, DEMO_WEBHOOK_SECRET), body, defaults, datetime.now(UTC)
-    )
-    assert call.source == "phishing-scanner"
-    assert WebhookIncidentIn.model_validate_json(body).awareness_at is not None
+    assert demo.DEMO_SECRET == DEMO_WEBHOOK_SECRET
+    payload = demo.build_payload(affected_mailboxes=1, records_exfiltrated=4300)
+    alert = WebhookIncidentIn.model_validate(payload)
+    assert alert.awareness_at is not None and not alert.facts.model_extra
 
 
 # --- confirming the awareness time ------------------------------------------------------

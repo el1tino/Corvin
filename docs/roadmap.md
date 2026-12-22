@@ -46,7 +46,8 @@ rules in [`rules.md`](rules.md). Updated 22 December 2026.
   (Phase 5, item 5); a GDPR breach register with every breach, reported or
   not (section 6, item 6, part); what DORA asks for besides the reports: the
   notice to clients, taking back "major", the updated intermediate report
-  and the notice of a delay (section 6, part).
+  and the notice of a delay (section 6, part); a sender script, a
+  connection test and a guide for connecting a SIEM.
 
 ## Next, up to the brief's cut line
 

@@ -1,6 +1,7 @@
 # Webhook contract
 
-How a SIEM, EDR or scanner sends alerts to Corvin.
+How a SIEM, EDR or scanner sends alerts to Corvin: the exact format. For the
+short way, with a ready script, see [Connect a SIEM](connect-a-siem.md).
 
 ```
 POST /webhook/incidents
@@ -51,7 +52,12 @@ as it stands; or `awareness_at`, and a `reason` if it moves a deadline later on
 a confirmed incident, which then answers `202` and waits for a second person).
 The incident shows `awareness_confirmed_by` and `awareness_confirmed_at`.
 
-Every call is logged with its outcome (`accepted`, `duplicate`,
+With `"test": true` a call is checked like any other and answers `200` with
+the `source` it was signed by, and no incident is opened. `unknown_facts` in
+an answer names the facts Corvin does not have, such as a misspelled one: they
+are kept, but decide nothing.
+
+Every call is logged with its outcome (`accepted`, `duplicate`, `test`,
 `unauthorized`, `invalid`, `too_large`, `rate_limited`), the source that
 signed it (none when no secret verified), the time and the SHA-256 of the
 body. An invalid payload from a known source is kept for a person to look at;

@@ -292,7 +292,7 @@ pre.draft { white-space: pre-wrap; background: #f8fafc; padding: 14px; border-ra
 .deliveries-card { margin-top: 18px; }
 .deliveries-card .card-pad { padding: 18px 20px 6px; }
 .deliveries-card .card-pad h2 { margin-top: 0; }
-.badge-delivery-accepted { background: var(--ok-soft); color: var(--ok); }
+.badge-delivery-accepted, .badge-delivery-test { background: var(--ok-soft); color: var(--ok); }
 .badge-delivery-duplicate { background: #f1f5f9; color: var(--muted); }
 .badge-delivery-unauthorized, .badge-delivery-invalid { background: var(--danger-soft); color: var(--danger); }
 .badge-delivery-too_large, .badge-delivery-rate_limited { background: var(--warn-soft); color: var(--warn); }
