@@ -1,7 +1,11 @@
 """What Corvin worked out for a spread of incidents before rules had start
 dates (tests/fixtures/deadlines-on-record.json, written from commit 7e865d7).
 test_start_dates.py checks that nothing in it changes. Not regenerated when
-a law changes: a new version gets a later start date instead."""
+a law changes: a new version gets a later start date instead.
+
+One correction since: a month was counted in UTC, so a final report whose
+month crosses a change of clocks was an hour off the entity's own time. Those
+14 values moved by that hour, and no other value changed."""
 
 import json
 from datetime import UTC, datetime, timedelta
