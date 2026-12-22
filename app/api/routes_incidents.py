@@ -241,7 +241,12 @@ def close_incident(
     body = body or IncidentCloseIn()
     try:
         incident_service.close_incident(
-            db, incident, actor=user, exception=body.exception, justification=body.justification
+            db,
+            incident,
+            actor=user,
+            root_cause=body.root_cause,
+            exception=body.exception,
+            justification=body.justification,
         )
     except incident_service.ClosureBlockedError as exc:
         raise HTTPException(
@@ -260,7 +265,7 @@ def close_incident(
         ) from exc
     except (incident_service.ReviewOpenError, approval_service.ApprovalPendingError) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(exc)}) from exc
-    except incident_service.ClosureExceptionError as exc:
+    except (incident_service.ClosureExceptionError, incident_service.RootCauseError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)
 

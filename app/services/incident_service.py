@@ -868,6 +868,25 @@ CLOSURE_EXCEPTIONS: dict[str, str] = {
 }
 MIN_JUSTIFICATION_LENGTH = 20
 
+NOT_ESTABLISHED = "not_established"
+
+# What caused the incident, asked at closure (brief item M10). Corvin's own
+# list, short on purpose: the check for repeat incidents groups by it. Keep
+# the keys, which are stored, and keep any one country's law out of the labels.
+ROOT_CAUSES: dict[str, str] = {
+    "outside_attack": "Attack from outside",
+    "inside_attack": "Deliberate act by someone inside",
+    "human_error": "Human error",
+    "failed_change": "Change or release that went wrong",
+    "software_fault": "Software fault",
+    "hardware_fault": "Hardware fault",
+    "capacity": "Not enough capacity",
+    "process_failure": "Process or control that failed or was missing",
+    "supplier_failure": "Failure at a supplier",
+    "outside_event": "Outside event, such as a power cut or fire",
+    NOT_ESTABLISHED: "Not established",
+}
+
 
 def describe_deadline(open_deadline: OpenDeadline) -> str:
     """'DORA initial notification, due 2026-03-10 12:15 UTC'."""
@@ -889,6 +908,10 @@ class ClosureBlockedError(Exception):
 
 class ClosureExceptionError(ValueError):
     """The exception reason or justification is missing or not allowed."""
+
+
+class RootCauseError(ValueError):
+    """Closing an incident needs one of ROOT_CAUSES."""
 
 
 def open_obligations(incident: Incident) -> list[OpenDeadline]:
@@ -916,11 +939,13 @@ def close_incident(
     incident: Incident,
     *,
     actor: User,
+    root_cause: str | None = None,
     reason: str = "",
     exception: str | None = None,
     justification: str = "",
 ) -> Incident:
     """Close the incident, unless that would drop an open statutory deadline.
+    Closing it takes a root cause, one of ROOT_CAUSES.
 
     With deadlines open, only a compliance user can close it, with one of
     CLOSURE_EXCEPTIONS and a written justification; the deadlines stay
@@ -950,6 +975,8 @@ def close_incident(
         exception, justification = _validated_exception(exception, justification)
     else:
         exception, justification = None, ""
+    if root_cause not in ROOT_CAUSES:
+        raise RootCauseError("Choose the root cause from the list before closing the incident")
 
     now = datetime.now(UTC)
     incident.status = IncidentStatus.CLOSED
@@ -957,14 +984,16 @@ def close_incident(
     incident.closed_by_id = actor.id
     incident.closure_exception = exception
     incident.closure_justification = justification or None
+    incident.root_cause = root_cause
     db.flush()
 
-    payload: dict[str, Any] = {"reason": reason}
+    payload: dict[str, Any] = {"reason": reason, "root_cause": root_cause}
     summary = f"{actor.display_label()} closed the incident"
     if exception:
         summary += f" with an exception ({CLOSURE_EXCEPTIONS[exception]})"
     if reason:
         summary += f": {reason}"
+    summary += f". Root cause: {ROOT_CAUSES[root_cause]}"
     if exception:
         summary += ". Deadlines still open: " + "; ".join(describe_deadline(o) for o in still_open)
         # The justification itself is kept on the incident; the trail holds

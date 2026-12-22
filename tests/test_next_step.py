@@ -133,7 +133,7 @@ def test_nothing_to_notify_leads_to_closing_the_incident(client):
     html, text = _panel(client, incident_id)
     assert "Nothing to notify" in text and 'href="#closing"' in html
     assert "No deadline is open" in text
-    client.post(f"/incidents/{incident_id}/close")
+    client.post(f"/incidents/{incident_id}/close", data={"root_cause": "software_fault"})
     html, text = _panel(client, incident_id)
     assert "Closed" in text and "Still missing" not in text
 

@@ -3,6 +3,17 @@
 {% block content %}
 {% from "_fact_fields.html" import fact_inputs %}
 {% from "_time_fields.html" import zone_choice, time_box %}
+{% macro root_cause_choice(id) %}
+        <div class="field">
+          <label for="{{ id }}">Root cause</label>
+          <select id="{{ id }}" name="root_cause" required>
+            <option value="">Choose what caused it</option>
+            {% for code, label in root_causes.items() %}
+            <option value="{{ code }}"{{ ' selected' if incident.root_cause == code }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+{% endmacro %}
 {% macro in_utc(at) %}{% if tz != 'UTC' %}
           <span class="deadline-note">{{ at|localtime('UTC') }}</span>{% endif %}{% endmacro %}
 
@@ -87,6 +98,9 @@
     {% if incident.status.value == 'closed' %}
     <dt>Closed</dt>
     <dd>{{ incident.closed_at|localtime(tz) }}{% if incident.closed_by %} by {{ incident.closed_by.display_label() }}{% endif %}</dd>
+    <dt>Root cause</dt>
+    <dd>{% if incident.root_cause %}{{ root_causes.get(incident.root_cause, incident.root_cause) }}
+      {%- else %}Not recorded <span class="muted">(closed before Corvin asked for one)</span>{% endif %}</dd>
     {% endif %}
     {% if incident.closure_exception %}
     <dt>Closure exception</dt>
@@ -743,6 +757,7 @@
       <summary>Close with an exception</summary>
       <form method="post" action="/incidents/{{ incident.id }}/close"
             data-confirm="Close this incident with open deadlines? They stay live and reminders keep running.">
+        {{ root_cause_choice("exception-root-cause") }}
         <div class="field">
           <label for="closure-exception">Reason</label>
           <select id="closure-exception" name="exception" required>
@@ -778,6 +793,7 @@
   {% endif %}
   <form method="post" action="/incidents/{{ incident.id }}/close"
         data-confirm="{{ 'Close this incident without a confirmed classification?' if not confirmed_run else 'Close this incident?' }} It leaves the list of open incidents and stays in the audit trail.">
+    {{ root_cause_choice("root-cause") }}
     <button class="btn secondary" type="submit">Close incident</button>
   </form>
   {% elif incident.status.value == 'closed' %}

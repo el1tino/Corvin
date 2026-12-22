@@ -737,6 +737,7 @@ def reopen(
         "closed_at": incident.closed_at.isoformat() if incident.closed_at else None,
         "closed_by_id": incident.closed_by_id,
         "closure_exception": incident.closure_exception,
+        "root_cause": incident.root_cause,
     }
     runs = incident.classification_runs
     if not runs:

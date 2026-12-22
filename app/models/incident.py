@@ -108,6 +108,9 @@ class Incident(Base, UUIDPk, Timestamped):
     closed_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     closure_exception: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     closure_justification: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # One of incident_service.ROOT_CAUSES, given at closure. None: not closed
+    # yet, or closed before Corvin asked for one.
+    root_cause: Mapped[str | None] = mapped_column(String(40), nullable=True)
     # Set when the incident was erased (brief item H5, app/services/erasure_service.py):
     # its personal text cleared and its audit keys destroyed. Nothing changes it after.
     erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

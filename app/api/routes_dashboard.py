@@ -607,6 +607,7 @@ def incident_detail(
         deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
         anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
+        root_causes=incident_service.ROOT_CAUSES,
         erasure_bases=erasure_service.BASES,
         # A closed incident takes no changes until it is reopened.
         locked=incident.status is IncidentStatus.CLOSED,
@@ -1111,12 +1112,14 @@ def incident_close_submit(
             db,
             incident,
             actor=user,
+            root_cause=text(form, "root_cause"),
             exception=text(form, "exception") or None,
             justification=text(form, "justification"),
         )
     except (
         incident_service.ClosureBlockedError,
         incident_service.ClosureExceptionError,
+        incident_service.RootCauseError,
         incident_service.ReviewOpenError,
         approval_service.ApprovalPendingError,
     ) as exc:

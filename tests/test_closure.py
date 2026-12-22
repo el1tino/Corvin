@@ -34,7 +34,8 @@ from app.services import incident_service, reminder_service
 
 ROOT = Path(__file__).resolve().parent.parent
 JUSTIFICATION = "Filed by phone with the FIN-FSA duty officer at 09:40, reference 2026-17."
-EXCEPTION = {"exception": "reported_outside_corvin", "justification": JUSTIFICATION}
+CAUSE = {"root_cause": "software_fault"}
+EXCEPTION = {**CAUSE, "exception": "reported_outside_corvin", "justification": JUSTIFICATION}
 NOTHING_REPORTABLE = {
     **DEMO_WEBHOOK_PAYLOAD["facts"],
     **DORA_V2_NOT_MET,
@@ -133,10 +134,10 @@ def test_an_analyst_cannot_close_with_an_exception(app_client):
     "body, message",
     [
         (
-            {"exception": "we_felt_like_it", "justification": JUSTIFICATION},
+            {**EXCEPTION, "exception": "we_felt_like_it"},
             "Choose one of the listed reasons",
         ),
-        ({"exception": "reported_outside_corvin", "justification": "  sent it  "}, "at least 20 characters"),
+        ({**EXCEPTION, "justification": "  sent it  "}, "at least 20 characters"),
     ],
 )
 def test_an_exception_needs_a_listed_reason_and_a_justification(app_client, body, message):
@@ -203,7 +204,7 @@ def test_reminders_keep_running_after_an_exception_closure(app_client, app_db):
     )["id"]
     classify_and_confirm(app_client, resolved, bearer(app_client, "compliance"))
     approve_checks(app_client, resolved)
-    assert _close_api(app_client, resolved, "analyst").status_code == 200
+    assert _close_api(app_client, resolved, "analyst", CAUSE).status_code == 200
 
     later = datetime.now(UTC) + timedelta(days=60)
     due = reminder_service.find_due_reminders(app_db, later)

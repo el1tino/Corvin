@@ -254,6 +254,7 @@ def test_a_held_change_blocks_closing_until_decided(app_client):
     resp = app_client.post(
         f"/api/incidents/{incident_id}/close",
         json={
+            "root_cause": "outside_attack",
             "exception": "reported_outside_corvin",
             "justification": "Reported by phone to the FIN-FSA duty desk.",
         },

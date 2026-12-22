@@ -223,6 +223,7 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "closed_by": incident.closed_by.display_label() if incident.closed_by else None,
         "closure_exception": incident.closure_exception,
         "closure_justification": incident.closure_justification,
+        "root_cause": incident.root_cause,
         "review": (
             {
                 "opened_at": iso(incident.review_opened_at),

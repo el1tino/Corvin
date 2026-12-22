@@ -229,10 +229,13 @@ def _login(client, role):
 
 
 def _close(client, incident_id, path):
+    cause = {"root_cause": "software_fault"}
     if path == "api":
-        return client.post(f"/api/incidents/{incident_id}/close", headers=bearer(client, "analyst"))
+        return client.post(
+            f"/api/incidents/{incident_id}/close", json=cause, headers=bearer(client, "analyst")
+        )
     _login(client, "analyst")
-    return client.post(f"/incidents/{incident_id}/close", follow_redirects=False)
+    return client.post(f"/incidents/{incident_id}/close", data=cause, follow_redirects=False)
 
 
 def _status(client, incident_id) -> str:

@@ -85,11 +85,13 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     deadlines can't be closed (the API answers 409 with the list). A compliance
     user can close it anyway with a reason from a fixed list and a written
     justification; it then appears under "Closed with exceptions" and its
-    deadline reminders keep running. While an incident is closed its facts,
-    times, classification and profile can't change (409); a compliance user or
-    an admin reopens it with a written reason, on the record. One permission
-    policy (`app/services/permissions.py`) covers the API, the dashboard and
-    the services, and a test walks every route for every role.
+    deadline reminders keep running. Closing takes a root cause from a short
+    fixed list; incidents closed before Corvin asked for one are shown as
+    having none. While an incident is closed its facts, times, classification
+    and profile can't change (409); a compliance user or an admin reopens it
+    with a written reason, on the record. One permission policy
+    (`app/services/permissions.py`) covers the API, the dashboard and the
+    services, and a test walks every route for every role.
 12. **Deadlines run from recorded events, under a frozen profile.** The DORA
     initial clock starts at the first confirmed run that called the incident
     major, not at whichever run is newest, and the page shows how long that

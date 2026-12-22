@@ -132,10 +132,14 @@ def test_confirming_the_same_run_again_records_nothing(app_client, factory):
 def test_closing_again_records_nothing(app_client, factory):
     incident_id = _closable(app_client)
     compliance = bearer(app_client, "compliance")
-    first = app_client.post(f"/api/incidents/{incident_id}/close", headers=compliance)
+    first = app_client.post(
+        f"/api/incidents/{incident_id}/close", json={"root_cause": "software_fault"}, headers=compliance
+    )
     assert first.status_code == 200
     before = _events(factory, incident_id)
-    again = app_client.post(f"/api/incidents/{incident_id}/close", headers=compliance)
+    again = app_client.post(
+        f"/api/incidents/{incident_id}/close", json={"root_cause": "software_fault"}, headers=compliance
+    )
     assert again.status_code == 200 and again.json()["closed_at"] == first.json()["closed_at"]
     assert _events(factory, incident_id) == before
 
@@ -212,8 +216,12 @@ def test_a_racing_close_records_one_closure(app_client, factory):
     with factory() as first, factory() as second:
         incident, late = first.get(Incident, incident_id), second.get(Incident, incident_id)
         assert late.status.value == "confirmed"
-        incident_service.close_incident(first, incident, actor=_user(first, "compliance"))
-        closed = incident_service.close_incident(second, late, actor=_user(second, "analyst"))
+        incident_service.close_incident(
+            first, incident, actor=_user(first, "compliance"), root_cause="software_fault"
+        )
+        closed = incident_service.close_incident(
+            second, late, actor=_user(second, "analyst"), root_cause="human_error"
+        )
         assert closed.status.value == "closed"
     assert _events(factory, incident_id).count("incident.closed") == 1
     with factory() as db:
@@ -248,7 +256,9 @@ def test_a_close_that_arrives_mid_way_waits_for_the_first(app_client, factory):
         try:
             with factory() as db:
                 late = db.get(Incident, incident_id)
-                incident_service.close_incident(db, late, actor=_user(db, "analyst"))
+                incident_service.close_incident(
+                    db, late, actor=_user(db, "analyst"), root_cause="human_error"
+                )
         except Exception as exc:  # reported below: a thread cannot fail the test itself
             failures.append(exc)
         finally:
@@ -260,7 +270,9 @@ def test_a_close_that_arrives_mid_way_waits_for_the_first(app_client, factory):
         thread = threading.Thread(target=second_request)
         thread.start()
         assert not finished.wait(0.5), "the second request did not wait for the first"
-        incident_service.close_incident(first, incident, actor=_user(first, "compliance"))
+        incident_service.close_incident(
+            first, incident, actor=_user(first, "compliance"), root_cause="software_fault"
+        )
     thread.join(10)
     assert finished.is_set() and not failures, failures
     assert _events(factory, incident_id).count("incident.closed") == 1

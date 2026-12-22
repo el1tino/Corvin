@@ -129,9 +129,17 @@ def test_open_incident_without_awareness_time_is_reminded_once(app_client, db):
     assert [s for s, _ in channel.sent] == [f"Corvin: incident #{incident_id[:8]} has no awareness time"]
     assert "no deadline clocks" in channel.sent[0][1]
 
-    app_client.post(f"/api/incidents/{incident_id}/close", headers=bearer(app_client, "compliance"))
+    app_client.post(
+        f"/api/incidents/{incident_id}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(app_client, "compliance"),
+    )
     closed_too = _without_awareness(app_client)
-    app_client.post(f"/api/incidents/{closed_too}/close", headers=bearer(app_client, "compliance"))
+    app_client.post(
+        f"/api/incidents/{closed_too}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(app_client, "compliance"),
+    )
     later = FakeChannel()
     send(db, [later], MARK + timedelta(days=2))
     assert later.sent == []

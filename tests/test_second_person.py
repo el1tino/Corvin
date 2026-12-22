@@ -244,7 +244,11 @@ def test_one_person_can_settle_it_alone_with_a_reason(app_client):
     assert body["provisional"] is None  # settled for now
     close = app_client.post(
         f"/api/incidents/{incident_id}/close",
-        json={"exception": "reported_outside_corvin", "justification": "GDPR filed by the DPO by phone."},
+        json={
+            "root_cause": "outside_attack",
+            "exception": "reported_outside_corvin",
+            "justification": "GDPR filed by the DPO by phone.",
+        },
         headers=bearer(app_client, "compliance"),
     )
     assert close.status_code == 200, close.text  # an emergency does not block closing
@@ -343,7 +347,11 @@ def test_disagreeing_after_a_lone_decision_reopens_a_closed_incident(app_client)
     _act(app_client, check["id"], "emergency", "compliance", "Only I am on duty tonight; it cannot wait.")
     closed = app_client.post(
         f"/api/incidents/{incident_id}/close",
-        json={"exception": "reported_outside_corvin", "justification": "GDPR filed by the DPO by phone."},
+        json={
+            "root_cause": "outside_attack",
+            "exception": "reported_outside_corvin",
+            "justification": "GDPR filed by the DPO by phone.",
+        },
         headers=bearer(app_client, "compliance"),
     )
     assert closed.json()["status"] == "closed"

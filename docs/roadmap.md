@@ -38,12 +38,13 @@ rules in [`rules.md`](rules.md). Updated 22 December 2026.
     what is missing;
   - printable fallback forms with the authority contacts.
 
+- **After the polish:** AI rewording removed; reopening a closed incident is
+  its own recorded step; M10, part: a root cause required at closure.
+
 ## Next, up to the brief's cut line
 
 The brief says to stop adding features here and make Corvin presentable.
 
-- **M10, part:** a root-cause category required at closure. The DORA
-  recurring-incident check depends on it.
 - **DORA recurring incidents (section 6, item 1):** a monthly check of two
   or more incidents in six calendar months with the same root cause.
 - **GDPR breach register (section 6, item 6, part):** every breach,

@@ -11,7 +11,7 @@ from urllib.parse import unquote
 
 import pytest
 from conftest import DEMO_WEBHOOK_PAYLOAD, bearer, post_webhook
-from test_closure import EXCEPTION, NOTHING_REPORTABLE, _close_api, _confirmed, _incident, _login
+from test_closure import CAUSE, EXCEPTION, NOTHING_REPORTABLE, _close_api, _confirmed, _incident, _login
 
 from app.audit.service import verify_full_trail
 from app.models import AuditEvent
@@ -36,7 +36,7 @@ def _events(db, incident_id: str, event_type: str | None = None) -> list[AuditEv
 
 def _closed(client, *, with_exception: bool = False) -> str:
     incident_id = _confirmed(client, None if with_exception else NOTHING_REPORTABLE)
-    resp = _close_api(client, incident_id, "compliance", EXCEPTION if with_exception else None)
+    resp = _close_api(client, incident_id, "compliance", EXCEPTION if with_exception else CAUSE)
     assert resp.json()["status"] == "closed", resp.text
     return incident_id
 
@@ -167,7 +167,7 @@ def test_open_deadlines_keep_running_throughout(app_client):
     assert body["clocks"] == running
     assert body["closure_exception"] is None and body["closure_justification"] is None
     # It is an ordinary open incident again: closing it needs a reason once more.
-    assert _close_api(app_client, incident_id, "compliance").status_code == 409
+    assert _close_api(app_client, incident_id, "compliance", CAUSE).status_code == 409
 
 
 def test_an_undecided_incident_reopens_undecided(app_client):
@@ -176,7 +176,7 @@ def test_an_undecided_incident_reopens_undecided(app_client):
     incident_id = post_webhook(app_client, DEMO_WEBHOOK_PAYLOAD)["id"]
     before = _incident(app_client, incident_id)
     assert before["status"] == "new" and before["provisional"]["deadlines"]
-    assert _close_api(app_client, incident_id, "analyst").json()["status"] == "closed"
+    assert _close_api(app_client, incident_id, "analyst", CAUSE).json()["status"] == "closed"
     body = _reopen(app_client, incident_id).json()
     assert body["status"] == "new"
     assert body["provisional"]["deadlines"] == before["provisional"]["deadlines"]
