@@ -39,7 +39,7 @@ def events(db, event_type):
 def submitted(db_session):
     user, config, incident, run = _setup(db_session)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     draft_service.edit_draft(db_session, draft, content="# Initial notification\n\nAs sent.", actor=user)
     record_sent(db_session, draft, user)
@@ -81,7 +81,7 @@ def test_correction_is_a_new_version_and_leaves_the_submitted_one_alone(submitte
 def test_only_a_submitted_draft_needs_a_correction(db_session):
     user, config, incident, run = _setup(db_session)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     with pytest.raises(draft_service.DraftNotAllowedError):
         draft_service.start_correction(db_session, draft, actor=user)
@@ -90,9 +90,9 @@ def test_only_a_submitted_draft_needs_a_correction(db_session):
 def test_editing_an_exported_draft_sets_it_back_to_edited(db_session):
     user, config, incident, run = _setup(db_session)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
-    draft_service.export_draft(db_session, draft, incident, run, fmt="pdf", actor=user)
+    draft_service.export_draft(db_session, draft, incident, fmt="pdf", actor=user)
     assert draft.status is DraftStatus.EXPORTED
     draft_service.edit_draft(db_session, draft, content="# Changed after export", actor=user)
     assert draft.status is DraftStatus.EDITED
@@ -101,7 +101,7 @@ def test_editing_an_exported_draft_sets_it_back_to_edited(db_session):
 def test_every_step_records_a_hash_of_the_text(db_session):
     user, config, incident, run = _setup(db_session)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     [generated] = events(db_session, "draft.generated")
     assert generated.payload["content_sha256"] == sha256(draft.content)
@@ -111,7 +111,7 @@ def test_every_step_records_a_hash_of_the_text(db_session):
     assert edited.payload["content_sha256"] == sha256("# Edited")
     assert edited.payload["previous_content_sha256"] == generated.payload["content_sha256"]
 
-    data = draft_service.export_draft(db_session, draft, incident, run, fmt="docx", actor=user)
+    data = draft_service.export_draft(db_session, draft, incident, fmt="docx", actor=user)
     [exported] = events(db_session, "draft.exported")
     assert exported.payload["content_sha256"] == sha256("# Edited")
     assert exported.payload["file_sha256"] == sha256(data)

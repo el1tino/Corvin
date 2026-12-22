@@ -101,7 +101,7 @@ def test_not_applicable_framework_is_stored_and_starts_no_clock(db_session):
     assert "nis2" not in clock_service.compute_incident_clocks(incident, run)
     with pytest.raises(draft_service.DraftNotAllowedError):
         draft_service.generate_incident_draft(
-            db_session, incident, run, config, framework="nis2", stage="nis2_early_warning", actor=user
+            db_session, incident, config, framework="nis2", stage="nis2_early_warning", actor=user
         )
 
 

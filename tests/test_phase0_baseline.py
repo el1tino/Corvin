@@ -563,6 +563,6 @@ def test_keep_drafts_need_a_named_confirmation(db_session):
     config = db_session.get(CustomerConfig, SINGLETON_ID)
     with pytest.raises(draft_service.DraftNotAllowedError):
         draft_service.generate_incident_draft(
-            db_session, incident, None, config, framework="dora", stage="dora_initial", actor=user
+            db_session, incident, config, framework="dora", stage="dora_initial", actor=user
         )
     assert db_session.scalar(select(Draft).where(Draft.incident_id == incident.id)) is None

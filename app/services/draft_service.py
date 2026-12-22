@@ -183,7 +183,6 @@ def _build_context(
 def generate_incident_draft(
     db: Session,
     incident: Incident,
-    confirmed_run: ClassificationRun | None,
     customer: CustomerConfig,
     *,
     framework: str,
@@ -191,7 +190,8 @@ def generate_incident_draft(
     actor: User,
 ) -> Draft:
     permissions.require(actor, Action.GENERATE_DRAFT)
-    confirmed_run = _require_confirmed(confirmed_run)
+    incident_lock.hold(db, incident.id)
+    confirmed_run = _require_confirmed(_confirmed_run(incident))
     if stage not in FRAMEWORK_STAGES.get(framework, ()):
         raise DraftNotAllowedError(f"Unknown framework/stage combination: {framework}/{stage}")
     if confirmed_run.results.get(framework, {}).get("result") != "reportable":
@@ -241,6 +241,7 @@ def generate_incident_draft(
 
 def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft:
     permissions.require(actor, Action.EDIT_DRAFT)
+    incident_lock.hold(db, draft.incident_id)
     if draft.status is DraftStatus.SUBMITTED or draft.submitted_at is not None:
         raise DraftLockedError(
             "This draft is recorded as submitted and can no longer be edited. "
@@ -296,6 +297,7 @@ def approve_draft(db: Session, draft: Draft, *, actor: User, now: datetime | Non
     """One person allowed to record submissions approves the final text,
     which is what may be sent (brief item H1). Editing withdraws it."""
     permissions.require(actor, Action.APPROVE_DRAFT)
+    incident_lock.hold(db, draft.incident_id)
     if draft.status not in DRAFTED:
         raise DraftNotAllowedError(f"This draft is already {draft.lifecycle}")
     _require_confirmed(_confirmed_run(draft.incident))
@@ -326,6 +328,7 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
     """Copy a submitted draft into a new version of the same stage, ready to
     edit. The submitted version stays exactly as it was sent."""
     permissions.require(actor, Action.START_CORRECTION)
+    incident_lock.hold(db, draft.incident_id)
     if draft.submitted_at is None:
         raise DraftNotAllowedError("Only a submitted draft needs a correction; edit this one directly")
     correction = Draft(
@@ -374,13 +377,13 @@ def export_draft(
     db: Session,
     draft: Draft,
     incident: Incident,
-    confirmed_run: ClassificationRun | None,
     *,
     fmt: str,
     actor: User,
 ) -> bytes:
     permissions.require(actor, Action.EXPORT_DRAFT)
-    _require_confirmed(confirmed_run)
+    incident_lock.hold(db, incident.id)
+    _require_confirmed(_confirmed_run(incident))
     _refuse_unaccepted_ai_text(draft)
     if fmt not in MEDIA_TYPES:
         raise ValueError("Export format must be 'docx' or 'pdf'")
@@ -601,6 +604,7 @@ def record_authority_answer(
     permissions.require(actor, Action.RECORD_SUBMISSION)
     if outcome not in ANSWERS:
         raise ValueError(f"outcome must be one of {', '.join(ANSWERS)}")
+    incident_lock.hold(db, draft.incident_id)
     if draft.status is not DraftStatus.SUBMITTED:
         state = (
             "not recorded as sent" if draft.status in DRAFTED + (DraftStatus.APPROVED,) else draft.lifecycle

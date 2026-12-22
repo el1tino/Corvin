@@ -54,7 +54,7 @@ from ..models import (
     WebhookDelivery,
 )
 from ..schemas.facts import IncidentFacts, deciding_facts
-from . import approval_service, permissions, retention_service
+from . import approval_service, incident_lock, permissions, retention_service
 from .permissions import Action
 
 
@@ -120,6 +120,7 @@ def request_incident_erasure(
     """Ask a second person to agree to erasing a closed incident. Commits."""
     permissions.require(actor, Action.ERASE_PERSONAL_DATA)
     chosen, note = _basis(basis), _note(note)
+    incident_lock.hold(db, incident.id)
     if incident.erased_at is not None:
         raise ErasureError("This incident was already erased")
     if incident.status is not IncidentStatus.CLOSED:
@@ -232,6 +233,7 @@ def request_payload_erasure(db: Session, config: CustomerConfig, *, actor: User,
     payloads past their retention period. Commits."""
     permissions.require(actor, Action.ERASE_PERSONAL_DATA)
     note = _note(note)
+    incident_lock.hold_settings(db)
     cutoff = retention_service.cutoff(config, "webhook_payloads")
     if cutoff is None:
         raise ErasureError("No retention period is set for quarantined webhook payloads: set one in Settings")

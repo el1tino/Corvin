@@ -11,7 +11,7 @@ deactivate their own account.
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
@@ -56,6 +56,15 @@ def end_sessions(db: Session, user: User) -> None:
     """Invalidate every token issued to this user so far (see
     User.session_version). The caller commits."""
     user.session_version += 1
+
+
+def _hold_admins(db: Session) -> None:
+    """Hold the admins' rows until this transaction ends, then reload what
+    the session read: two admins removing each other at once would leave
+    none. The same no-op update as incident_lock.hold()."""
+    db.flush()
+    db.execute(update(User).where(User.role == Role.ADMIN).values(role=User.role))
+    db.expire_all()
 
 
 def _active_admins(db: Session) -> int:
@@ -128,6 +137,7 @@ def update_user(
 ) -> dict:
     """Change name and role; returns the changes. A role change ends the
     user's sessions so the new permissions apply at once."""
+    _hold_admins(db)
     permissions.require(actor, Action.MANAGE_USERS)
     full_name = _checked_name(full_name)
     if user.role is Role.ADMIN and role is not Role.ADMIN and user.is_active and _active_admins(db) <= 1:
@@ -158,6 +168,7 @@ def update_user(
 def set_active(db: Session, user: User, active: bool, *, actor: User, commit: bool = True) -> bool:
     """Deactivate (ending all sessions) or reactivate; returns whether
     anything changed."""
+    _hold_admins(db)
     permissions.require(actor, Action.MANAGE_USERS)
     if user.is_active == active:
         return False

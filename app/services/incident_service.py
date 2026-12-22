@@ -271,13 +271,14 @@ def _record_repeat_delivery(
 
     False if the write hit a constraint anyway (a safety net: concurrent
     audit appends queue rather than collide); the caller tries again."""
-    differing = sorted(k for k, v in facts.items() if incident.facts.get(k) != v)
     payload_hash = hashlib.sha256(
         json.dumps(raw_payload or {}, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
     actor_label = f"webhook:{incident.source_system or 'unknown'}"
+    incident_lock.hold(db, incident.id)
     proposed, evaluation, reasons = _propose_from_repeat(db, incident, facts)
     governing = latest_confirmed_run(incident)
+    differing = sorted(k for k, v in facts.items() if incident.facts.get(k) != v)
     summary = f"Repeat delivery of {incident.source_system} alert {incident.source_reference}; "
     if reasons:
         summary += "its facts would change the classification and wait to be accepted or rejected"

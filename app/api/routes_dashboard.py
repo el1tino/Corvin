@@ -1241,7 +1241,6 @@ def incident_generate_draft_submit(
         draft = draft_service.generate_incident_draft(
             db,
             incident,
-            incident_service.latest_confirmed_run(incident),
             config,
             framework=framework,
             stage=stage,
@@ -1451,9 +1450,7 @@ def incident_export_draft_submit(
         return draft
     incident = draft.incident
     try:
-        data = draft_service.export_draft(
-            db, draft, incident, incident_service.latest_confirmed_run(incident), fmt=fmt, actor=user
-        )
+        data = draft_service.export_draft(db, draft, incident, fmt=fmt, actor=user)
     except (draft_service.DraftNotAllowedError, ValueError) as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return Response(

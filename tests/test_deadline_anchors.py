@@ -129,7 +129,7 @@ def test_deadlines_change_only_on_governing_events_and_every_version_is_kept(db_
     # Governing: a recorded submission, a new awareness time.
     config = db_session.get(CustomerConfig, SINGLETON_ID)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     record_sent(db_session, draft, user, submitted_at=hour(5))
     incident_service.update_facts(

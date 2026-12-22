@@ -4,6 +4,11 @@ A double click, a retried request or two people on the same page can send
 the same confirm, submit or close twice. The second request may have read
 the incident before the first one committed, so a check on what it read
 would pass and record the change a second time.
+
+Everything that writes about an incident takes hold of it first, before
+its first audit event. The order matters: the audit chain is held until
+the transaction ends too, and two requests that took the two in opposite
+orders would wait for each other until Postgres cancelled one.
 """
 
 from __future__ import annotations
@@ -12,7 +17,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ..audit.content import IncidentErased
-from ..models import Incident, IncidentStatus
+from ..models import CustomerConfig, Incident, IncidentStatus
 
 
 class IncidentClosed(Exception):
@@ -39,6 +44,13 @@ def hold(db: Session, incident_id: str) -> None:
     """
     db.flush()
     db.execute(update(Incident).where(Incident.id == incident_id).values(created_at=Incident.created_at))
+    db.expire_all()
+
+
+def hold_settings(db: Session) -> None:
+    """The same for the settings, and for a check that is about no incident."""
+    db.flush()
+    db.execute(update(CustomerConfig).values(entity_name=CustomerConfig.entity_name))
     db.expire_all()
 
 
