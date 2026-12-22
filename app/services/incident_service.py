@@ -32,7 +32,7 @@ from ..models import (
 )
 from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line, readable
-from ..rules_engine import evaluate_all, load_all_rulesets
+from ..rules_engine import evaluate_all
 from . import (
     approval_service,
     clock_service,
@@ -41,13 +41,12 @@ from . import (
     permissions,
     profile_service,
     review_service,
+    rules_service,
 )
 from .approval_service import ApprovalPendingError
 from .clock_service import OpenDeadline
 from .permissions import Action
 from .review_service import ProposalPendingError, ReviewOpenError
-
-_RULESETS = load_all_rulesets()
 
 
 class IncidentInputError(ValueError):
@@ -566,6 +565,8 @@ def _set_times(
     """Detection and awareness times anchor the statutory clocks, so a change
     to either is audited with both values, separately from the facts, and
     records a new deadline version."""
+    member_state = profile_service.governing(db, incident).get("member_state")
+    rules_before = rules_service.rulesets_for(incident, member_state)
     timestamp_changes: dict[str, dict[str, str | None]] = {}
     for name, new_value in values.items():
         old_value = getattr(incident, name)
@@ -600,6 +601,20 @@ def _set_times(
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    if rules_service.rulesets_for(incident, member_state) != rules_before:
+        trigger, label = "a change of its time, so that different rules apply", actor.display_label()
+        if latest_confirmed_run(incident) is not None:
+            _recheck(db, incident, trigger=trigger, actor_id=actor.id, actor_label=label)
+        elif latest_classification_run(incident) is not None:
+            _store_run(
+                db,
+                incident,
+                _evaluate(db, incident, incident.facts),
+                incident.facts,
+                actor_id=actor.id,
+                actor_label=label,
+                summary=f"Classification re-run after {trigger}",
+            )
     deadline_service.record(db, incident, trigger="a change to the detection or awareness time", actor=actor)
 
 
@@ -634,11 +649,12 @@ def _evaluate(db: Session, incident: Incident, facts: dict) -> _Evaluation:
     # profile frozen on the incident (brief item C2).
     profile = profile_service.governing(db, incident)
     applicability = profile_service.applicability(profile)
-    applicable = {fw: rs for fw, rs in _RULESETS.items() if applicability.applies(fw)}
+    rulesets = rules_service.rulesets_for(incident, profile.get("member_state"))
+    applicable = {fw: rs for fw, rs in rulesets.items() if applicability.applies(fw)}
     evaluations = evaluate_all(facts, applicable)
 
     results = {}
-    for fw in _RULESETS:
+    for fw in rulesets:
         if fw not in evaluations:
             outcome = applicability.frameworks[fw]
             results[fw] = {
@@ -739,7 +755,11 @@ def _recheck(
     if not reasons and incident.review_opened_at is None:
         return []
     latest = latest_classification_run(incident)
-    if latest is None or latest.facts_snapshot != incident.facts:
+    if (
+        latest is None
+        or latest.facts_snapshot != incident.facts
+        or latest.ruleset_versions != evaluation.ruleset_versions
+    ):
         _store_run(
             db,
             incident,
@@ -876,6 +896,12 @@ def confirm_classification(
     if run.facts_snapshot != incident.facts:
         raise StaleClassificationError(
             "Incident facts have changed since this classification run; re-run classification first"
+        )
+    member_state = profile_service.governing(db, incident).get("member_state")
+    if rules_service.other_rules_govern(incident, run, member_state):
+        raise StaleClassificationError(
+            "The incident's time was changed since this classification run and other rules apply; "
+            "confirm the newer run"
         )
     previous = latest_confirmed_run(incident)
     if (

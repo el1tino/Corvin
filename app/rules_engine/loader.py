@@ -4,15 +4,23 @@ Rules are data, not code, on purpose (see build spec: "Store the criteria
 as editable rules with a version number, not as hard-coded logic"). A
 customer or an operator can tune thresholds by editing these files and
 bumping `version`; no Python change or redeploy of engine logic required.
+
+Each file says from which day it applies. When the law changes, add the new
+version beside the old one with the day the change applies from: it can be
+installed early, takes over on that day, and older incidents keep the old
+version. A correction that should replace a version at once keeps that
+version's start date.
 """
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from ..clocks.start_dates import in_force
 from .models import AtLeast, Combinator, Condition, LogicNode, Rule, RuleRef, RuleSet
 
 RULES_DIR = Path(__file__).parent / "rules"
@@ -46,6 +54,10 @@ def _parse_logic(node: dict[str, Any], rules: dict[str, Rule] | None = None) -> 
 
 
 def parse_ruleset(data: dict[str, Any]) -> RuleSet:
+    name = f"{data['framework']} version {data['version']}"
+    applies_from = data.get("applies_from")
+    if type(applies_from) is not date:  # YAML reads 2027-01-01 as a date
+        raise ValueError(f"{name} needs an applies_from date, such as 2027-01-01")
     outcome = data.get("outcome", {})
     rules = tuple(
         Rule(id=r["id"], description=r["description"].strip(), logic=_parse_logic(r["logic"]))
@@ -58,6 +70,7 @@ def parse_ruleset(data: dict[str, Any]) -> RuleSet:
         framework=data["framework"],
         decision=decision,
         version=int(data["version"]),
+        applies_from=applies_from,
         title=data.get("title", data["framework"]),
         combinator=data.get("combinator", "any"),
         rules=rules,
@@ -74,19 +87,20 @@ def load_ruleset(path: str | Path) -> RuleSet:
     return parse_ruleset(data)
 
 
-def load_all_rulesets(directory: str | Path = RULES_DIR) -> dict[str, RuleSet]:
-    """Load every *.yaml file in `directory`, keyed by framework name.
-
-    If a framework has more than one version file (e.g. dora_v1.yaml and a
-    future dora_v2.yaml), the highest `version` wins. This is how a
-    customer-tuned ruleset supersedes the shipped default without deleting
-    the audit history of what the old rules said.
-    """
-    directory = Path(directory)
-    by_framework: dict[str, RuleSet] = {}
-    for path in sorted(directory.glob("*.yaml")):
+def load_ruleset_versions(directory: str | Path = RULES_DIR) -> dict[str, tuple[RuleSet, ...]]:
+    """Every version of every *.yaml ruleset in `directory`, by framework."""
+    found: dict[str, dict[int, RuleSet]] = {}
+    for path in sorted(Path(directory).glob("*.yaml")):
         ruleset = load_ruleset(path)
-        current = by_framework.get(ruleset.framework)
-        if current is None or ruleset.version > current.version:
-            by_framework[ruleset.framework] = ruleset
-    return by_framework
+        versions = found.setdefault(ruleset.framework, {})
+        if ruleset.version in versions:
+            raise ValueError(f"{ruleset.framework} version {ruleset.version} is there twice: {path.name}")
+        versions[ruleset.version] = ruleset
+    return {fw: tuple(versions[v] for v in sorted(versions)) for fw, versions in found.items()}
+
+
+def load_all_rulesets(directory: str | Path = RULES_DIR, *, on: date | None = None) -> dict[str, RuleSet]:
+    """The ruleset of each framework that governs an incident of day `on`,
+    today unless given."""
+    day = on or datetime.now(UTC).date()
+    return {fw: in_force(versions, day) for fw, versions in load_ruleset_versions(directory).items()}

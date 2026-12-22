@@ -40,7 +40,8 @@ rules in [`rules.md`](rules.md). Updated 22 December 2026.
 
 - **After the polish:** AI rewording removed; reopening a closed incident is
   its own recorded step; M10, part: a root cause required at closure;
-  section 6, item 1: a monthly check for DORA repeat incidents.
+  section 6, item 1: a monthly check for DORA repeat incidents; a start date
+  on every rule version and deadline length.
 
 ## Next, up to the brief's cut line
 

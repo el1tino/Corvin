@@ -1,6 +1,8 @@
 """The rules engine's building blocks: every operator, three-valued
 combinators, the loader's YAML parsing and version selection."""
 
+from datetime import date
+
 import pytest
 
 from app.rules_engine import Result, evaluate_framework, load_all_rulesets
@@ -54,6 +56,7 @@ def test_loader_rejects_malformed_logic():
             {
                 "version": 1,
                 "framework": "x",
+                "applies_from": date(2025, 1, 17),
                 "rules": [{"id": "r", "description": "d", "logic": {"bogus": 1}}],
             }
         )
@@ -64,6 +67,7 @@ def test_all_combinator_ruleset_needs_every_rule():
         {
             "version": 3,
             "framework": "toy",
+            "applies_from": date(2025, 1, 17),
             "combinator": "all",
             "rules": [
                 {"id": "a", "description": "A", "logic": {"field": "a", "op": "is_true"}},
@@ -78,9 +82,10 @@ def test_all_combinator_ruleset_needs_every_rule():
 
 
 def test_highest_version_per_framework_wins(tmp_path):
+    """Of versions with the same start date; test_start_dates.py has the others."""
     for version in (1, 2):
         (tmp_path / f"toy_v{version}.yaml").write_text(
-            f"version: {version}\nframework: toy\nrules:\n"
+            f"version: {version}\nframework: toy\napplies_from: 2025-01-17\nrules:\n"
             f"  - id: toy.r\n    description: v{version}\n    logic: {{field: x, op: is_true}}\n"
         )
     rulesets = load_all_rulesets(tmp_path)

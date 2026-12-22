@@ -1,5 +1,6 @@
 version: 2
 framework: dora
+applies_from: 2025-01-17  # Regulation 2022/2554, Article 64
 title: "DORA major ICT-related incident classification (Regulation 2022/2554, Delegated Regulation 2024/1772)"
 disclaimer: >
   Follows Articles 6, 8(1) and 9 of Commission Delegated Regulation (EU)

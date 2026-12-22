@@ -12,7 +12,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    `reportable` / `not_reportable` / `needs_human_input` per framework, with
    which rules fired and which facts are still missing, in plain language.
    DORA follows Delegated Regulation 2024/1772 Articles 6, 8(1) and 9 (ruleset
-   version 2; incidents classified under version 1 keep it). Only the regimes
+   version 2; incidents classified under version 1 keep it). Every version
+   says from which day it applies, so a law change can be installed early and
+   an older incident keeps the rules it started under. Only the regimes
    that apply to the entity are evaluated: for a financial entity under DORA,
    NIS2 shows as "not applicable, DORA applies instead" unless an admin records
    an override for national rules. With no entity type set, all three are
@@ -21,6 +23,7 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    the classification. Editing facts after a run invalidates it.
 4. **Clocks.** Statutory deadlines per framework, computed in UTC from the
    correct start moment for each regime, displayed in the customer's timezone.
+   Each length has a start date too, chosen the same way.
    A DORA deadline on a weekend or bank holiday in the entity's member state
    moves to noon of the next working day (2025/301 Art. 5(4)), except the
    initial and intermediate reports of the entities Art. 5(5) excludes; the

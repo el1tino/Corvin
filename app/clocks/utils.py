@@ -44,6 +44,10 @@ def add_calendar_month(dt: datetime, months: int = 1) -> datetime:
     return ensure_utc(dt) + relativedelta(months=months)
 
 
+def months_text(months: int) -> str:
+    return "one month" if months == 1 else f"{months} months"
+
+
 def to_local(dt: datetime, tz_name: str) -> datetime:
     """Convert a UTC instant to the customer's configured display timezone."""
     return ensure_utc(dt).astimezone(ZoneInfo(tz_name))

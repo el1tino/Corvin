@@ -1,5 +1,6 @@
 version: 1
 framework: nis2
+applies_from: 2024-10-18  # Article 41(1)
 title: "NIS2 significant incident classification (Directive 2022/2555, national transposition)"
 disclaimer: >
   The operative thresholds are set by each member state's transposition

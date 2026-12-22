@@ -24,6 +24,11 @@ stages key on; the national names are in each deadline's basis.
 Intermediate reports on request (point (c)), progress reports for ongoing
 incidents (point (e)) and the 24-hour follow-up for trust service providers
 (Finland 11(5)) are not tracked.
+
+Each rule has a version and the day it applies from; a change in the law is
+a new version (start_dates.py). Where the clock runs from detection, the
+detection time also decides which version governs, otherwise the awareness
+time does.
 """
 
 from __future__ import annotations
@@ -32,7 +37,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from .models import Deadline, Nis2Clock
-from .utils import add_calendar_month, add_hours, ensure_utc
+from .start_dates import in_force, legal_day
+from .utils import add_calendar_month, add_hours, ensure_utc, months_text
 
 
 @dataclass(frozen=True)
@@ -50,7 +56,9 @@ class Nis2Jurisdiction:
     legal_source: str
     # Sections or articles for each of the three reports, in the same order.
     report_sources: tuple[str, str, str]
-    effective_from: date
+    applies_from: date
+    version: int = 1
+    final_months: int = 1
 
 
 DIRECTIVE = Nis2Jurisdiction(
@@ -64,8 +72,7 @@ DIRECTIVE = Nis2Jurisdiction(
     legal_source="NIS2 Directive Article 23(4)",
     report_sources=("Article 23(4)(a)", "Article 23(4)(b)", "Article 23(4)(d)"),
     # Article 41(1): Member States apply their measures from 18 October 2024.
-    # Not re-read against EUR-Lex in Phase 1 (it refuses automated access).
-    effective_from=date(2024, 10, 18),
+    applies_from=date(2024, 10, 18),
 )
 
 FINLAND = Nis2Jurisdiction(
@@ -81,59 +88,74 @@ FINLAND = Nis2Jurisdiction(
     legal_source="Cybersecurity Act 124/2025 (Finland) sections 11 and 13",
     report_sources=("section 11(2)", "section 11(2)", "section 13"),
     # Section 47: the Act entered into force on 8 April 2025.
-    effective_from=date(2025, 4, 8),
+    applies_from=date(2025, 4, 8),
 )
 
-JURISDICTIONS = {FINLAND.code: FINLAND}
+DIRECTIVE_VERSIONS = (DIRECTIVE,)
+JURISDICTIONS = {FINLAND.code: (FINLAND,)}
 
 
-def jurisdiction_for(member_state: str | None) -> Nis2Jurisdiction:
-    """The encoded rule for a country, or the Directive text."""
-    return JURISDICTIONS.get((member_state or "").strip().upper(), DIRECTIVE)
+def _country(member_state: str | None) -> str:
+    return (member_state or "").strip().upper()
+
+
+def decided_at(
+    member_state: str | None, awareness_at: datetime | None, detected_at: datetime | None
+) -> datetime | None:
+    """The moment that decides which version of the law governs an incident:
+    detection where the country's law counts from it, otherwise awareness;
+    the other one if that is not recorded."""
+    national = JURISDICTIONS.get(_country(member_state))
+    if national is not None and national[-1].anchor == "detection":
+        return detected_at or awareness_at
+    return awareness_at or detected_at
 
 
 def _anchor(
     member_state: str | None, awareness_at: datetime, detected_at: datetime | None
 ) -> tuple[Nis2Jurisdiction, str, datetime, str | None]:
     """(rule, anchor event, anchor time, notice for the screen or None)."""
-    country = (member_state or "").strip().upper()
+    country = _country(member_state)
+    directive = in_force(DIRECTIVE_VERSIONS, legal_day(awareness_at, country))
     if not country:
         if detected_at is not None and detected_at < awareness_at:
             anchor_event, anchor_at = "earliest", detected_at
         else:
             anchor_event, anchor_at = "earliest", awareness_at
         return (
-            DIRECTIVE,
+            directive,
             anchor_event,
             anchor_at,
             "The entity's country is not set in Settings, so this clock runs from the earlier of "
             "detection and awareness. Some countries (Finland) run it from detection.",
         )
 
-    rule = jurisdiction_for(country)
-    if rule is DIRECTIVE:
+    national = JURISDICTIONS.get(country)
+    if national is None:
         return (
-            rule,
+            directive,
             "awareness",
             awareness_at,
             f"National law for {country} is not encoded; this clock follows the Directive text.",
         )
     if detected_at is None:
         return (
-            DIRECTIVE,
+            directive,
             "awareness",
             awareness_at,
-            f"{rule.name} runs this clock from detection, but the detection time is not recorded, so it "
-            "runs from awareness. Record the detection time.",
+            f"{national[-1].name} runs this clock from detection, but the detection time is not recorded, "
+            "so it runs from awareness. Record the detection time.",
         )
-    if detected_at.date() < rule.effective_from:
+    day, first = legal_day(detected_at, country), min(national, key=lambda rule: rule.applies_from)
+    if day < first.applies_from:
         return (
-            DIRECTIVE,
+            directive,
             "awareness",
             awareness_at,
-            f"Detected before {rule.legal_source.split(' (')[0]} took effect on "
-            f"{rule.effective_from.day} {rule.effective_from:%B %Y}; this clock follows the Directive text.",
+            f"Detected before {first.legal_source.split(' (')[0]} took effect on "
+            f"{first.applies_from.day} {first.applies_from:%B %Y}; this clock follows the Directive text.",
         )
+    rule = in_force(national, day)
     return rule, rule.anchor, detected_at, None
 
 
@@ -152,15 +174,16 @@ def compute_nis2_clock(
     ]
     early_name, notification_name, final_name = rule.report_names
     early_source, notification_source, final_source = rule.report_sources
-    where = "" if rule is DIRECTIVE else f"{rule.name}, "
+    where = f"{rule.name}, " if rule.code else ""
+    final_after = months_text(rule.final_months)
 
     notification_due = add_hours(anchor_at, rule.notification_hours)
     if incident_notification_sent_at is not None:
         final = Deadline(
             label="Final report",
-            due_at=add_calendar_month(ensure_utc(incident_notification_sent_at)),
+            due_at=add_calendar_month(ensure_utc(incident_notification_sent_at), rule.final_months),
             basis=(
-                f"{final_name}: one month from the {notification_name} actually submitted "
+                f"{final_name}: {final_after} from the {notification_name} actually submitted "
                 f"({where}{final_source})"
             ),
             starts_at=ensure_utc(incident_notification_sent_at),
@@ -168,9 +191,9 @@ def compute_nis2_clock(
     else:
         final = Deadline(
             label="Final report",
-            due_at=add_calendar_month(notification_due),
+            due_at=add_calendar_month(notification_due, rule.final_months),
             basis=(
-                f"{final_name}: one month from the {notification_name}'s due date "
+                f"{final_name}: {final_after} from the {notification_name}'s due date "
                 f"(provisional, not yet submitted; {where}{final_source})"
             ),
             provisional=True,

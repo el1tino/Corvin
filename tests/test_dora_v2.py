@@ -15,6 +15,7 @@ Checked against Commission Delegated Regulation (EU) 2024/1772:
 """
 
 import hashlib
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -91,6 +92,7 @@ def test_at_least_in_yaml_and_rule_references():
         {
             "version": 1,
             "framework": "toy",
+            "applies_from": date(2025, 1, 17),
             "rules": [
                 {"id": "a", "description": "A", "logic": {"field": "a", "op": "is_true"}},
                 {"id": "b", "description": "B", "logic": {"field": "b", "op": "is_true"}},
@@ -116,6 +118,7 @@ def test_loader_rejects_bad_decisions(decision):
             {
                 "version": 1,
                 "framework": "toy",
+                "applies_from": date(2025, 1, 17),
                 "rules": [{"id": "a", "description": "A", "logic": {"field": "a", "op": "is_true"}}],
                 "decision": decision,
             }
@@ -130,7 +133,11 @@ def test_version_2_is_the_one_in_use_and_version_1_is_untouched():
     v1 = load_ruleset(V1_PATH)
     assert v1.version == 1 and v1.decision is None
     # Byte-for-byte what was shipped, so old classification runs stay explainable.
-    digest = hashlib.sha256(Path(V1_PATH).read_bytes()).hexdigest()
+    # The one line added since says from when it applies.
+    lines = Path(V1_PATH).read_bytes().splitlines(keepends=True)
+    shipped = [line for line in lines if not line.startswith(b"applies_from:")]
+    assert len(shipped) == len(lines) - 1
+    digest = hashlib.sha256(b"".join(shipped)).hexdigest()
     assert digest == "ef8c51b628cd69de197470d58af2e72d4377dcbe98c893f668d7ca11f076f162"
     # A single criterion was enough under v1...
     assert evaluate_framework({"critical_services_affected": True}, v1).result is Result.REPORTABLE

@@ -28,8 +28,8 @@ does not contain or fix incidents: your incident-response tools keep doing that.
 ## At a glance
 
 - **Rules as data.** DORA (Delegated Regulation 2024/1772), NIS2 and GDPR rules
-  live in versioned YAML, each rule citing its article. Every result says which
-  rules fired and which facts are still missing.
+  live in versioned YAML, each citing its article and the day it applies from.
+  Every result says which rules fired and which facts are still missing.
 - **Deadline clocks that hold up.** Each clock runs from the right legal event,
   keeps the rules in force when it started, is marked provisional until a
   person signs off, and applies the DORA weekend and bank holiday rule and the

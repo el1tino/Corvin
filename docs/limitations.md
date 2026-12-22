@@ -23,8 +23,11 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - NIS2 intermediate reports on request and progress reports for ongoing
   incidents (Art. 23(4)(c) and (e)) are not tracked.
 - Deadline lengths (4h, 24h, 72h, one month) are in code
-  ([`app/clocks/`](../app/clocks)), not in the YAML rules, so changing one is a
-  code change with tests.
+  ([`app/clocks/`](../app/clocks)), not in the YAML rules. A new length is one
+  entry with a start date; a law that works in a different way is a code
+  change with tests.
+- DORA leaves out some small entities, such as small insurance intermediaries
+  (Art. 2(3)). Corvin does not ask about that: they choose "Other organisation".
 - National rules may differ from the EU texts. Only Finland's NIS2 rule is
   encoded (Cybersecurity Act 124/2025 runs both clocks from detection); any
   other country follows the Directive text and the incident page says its

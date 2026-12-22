@@ -1,5 +1,5 @@
 from .engine import evaluate_all, evaluate_framework
-from .loader import load_all_rulesets, load_ruleset
+from .loader import load_all_rulesets, load_ruleset, load_ruleset_versions
 from .models import (
     Condition,
     FrameworkEvaluation,
@@ -14,6 +14,7 @@ __all__ = [
     "evaluate_all",
     "load_ruleset",
     "load_all_rulesets",
+    "load_ruleset_versions",
     "Condition",
     "FrameworkEvaluation",
     "IncidentFacts",

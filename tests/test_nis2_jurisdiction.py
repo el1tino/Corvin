@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from conftest import DEMO_WEBHOOK_PAYLOAD, DORA_V2_NOT_MET, PASSWORD, USERS
 
 from app.clocks import compute_nis2_clock
-from app.clocks.nis2 import DIRECTIVE, FINLAND, jurisdiction_for
+from app.clocks.nis2 import DIRECTIVE, FINLAND, JURISDICTIONS
 
 DETECTED = datetime(2026, 2, 3, 8, 0, tzinfo=UTC)
 AWARE = DETECTED + timedelta(hours=10)
@@ -93,10 +93,11 @@ def test_the_final_report_still_runs_from_the_notification_actually_submitted():
 
 def test_every_rule_carries_its_source_and_effective_date():
     for rule in (FINLAND, DIRECTIVE):
-        assert rule.legal_source and rule.effective_from and rule.authority
+        assert rule.legal_source and rule.applies_from and rule.authority
         assert len(rule.report_names) == 3
-    assert jurisdiction_for("fi") is FINLAND
-    assert jurisdiction_for("DE") is DIRECTIVE
+    assert JURISDICTIONS == {"FI": (FINLAND,)}
+    assert compute_nis2_clock(AWARE, detected_at=DETECTED, member_state="fi").jurisdiction == "FI"
+    assert compute_nis2_clock(AWARE, detected_at=DETECTED, member_state="DE").jurisdiction == "directive"
 
 
 # --- through the app ----------------------------------------------------------

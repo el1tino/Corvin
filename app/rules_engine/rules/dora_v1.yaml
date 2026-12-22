@@ -1,5 +1,6 @@
 version: 1
 framework: dora
+applies_from: 2025-01-17  # Regulation 2022/2554, Article 64
 title: "DORA major ICT-related incident classification (Regulation 2022/2554 and the classification RTS)"
 disclaimer: >
   Starting-point thresholds only, chosen to be broadly representative of the
