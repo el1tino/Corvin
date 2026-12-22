@@ -30,7 +30,6 @@ import base64
 import binascii
 import hashlib
 import hmac
-import json
 import secrets
 from typing import Any
 
@@ -42,6 +41,7 @@ from sqlalchemy.orm import Session
 from ..models.audit_event import AuditContent
 from ..models.incident import Incident
 from ..models.incident_key import IncidentKey
+from . import jcs
 from .jcs import canonicalize
 
 CONTENT_FORMAT = "corvin-audit-content/1"
@@ -122,7 +122,7 @@ def unseal(content_key: bytes, row: AuditContent) -> dict[str, Any]:
             base64.b64decode(row.ciphertext, validate=True),
             _aad(row.seq, row.incident_id),
         )
-        content = json.loads(plaintext)
+        content = jcs.loads(plaintext)
     except (InvalidTag, ValueError, binascii.Error) as exc:
         raise ValueError(f"the content of event #{row.seq} cannot be decrypted") from exc
     return {"summary": content["summary"], "payload": content["payload"]}

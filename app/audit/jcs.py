@@ -35,6 +35,18 @@ def canonicalize(value: Any) -> bytes:
     return _serialize(value).encode("utf-8")
 
 
+def loads(text: str | bytes) -> Any:
+    """What canonicalize() was given, read back from what it wrote. It writes
+    a large double in full (1e16 is "10000000000000000"), which Python would
+    read as an integer beyond 2**53 - 1. Every other reader sees a double."""
+    return json.loads(text, parse_int=_whole_number)
+
+
+def _whole_number(digits: str) -> int | float:
+    value = int(digits)
+    return value if abs(value) <= MAX_SAFE_INTEGER else float(value)
+
+
 def _serialize(value: Any) -> str:
     if value is None:
         return "null"

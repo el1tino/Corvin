@@ -314,3 +314,35 @@ def test_a_format_4_event_straight_after_older_ones_fails_verification(db_sessio
     db_session.commit()
     result = verify_full_trail(db_session)
     assert not result.ok and "transition" in result.detail, result.detail
+
+
+def _plain_numbers(item):
+    """As many programs rewrite JSON: 1e+16 becomes 10000000000000000."""
+    if isinstance(item, dict):
+        return {k: _plain_numbers(v) for k, v in item.items()}
+    if isinstance(item, list):
+        return [_plain_numbers(v) for v in item]
+    return int(item) if isinstance(item, float) and item >= 2**53 else item
+
+
+def test_a_huge_amount_does_not_break_the_trail(app_client, tmp_path):
+    """One stuck key in the costs field. The amount was written as a double
+    and read back as an integer the format refuses, so from then on every
+    check of the whole trail, and every export with it, crashed."""
+    incident_id = _incident(app_client)
+    for amount in (2**53, 9999999999999999, 1e20, 123456789012345678.5):
+        resp = app_client.patch(
+            f"/api/incidents/{incident_id}/facts",
+            json={"facts": {"economic_impact_amount_eur": amount}},
+            headers=bearer(app_client, "analyst"),
+        )
+        assert resp.status_code == 200, resp.text
+
+    admin = bearer(app_client, "admin")
+    checked = app_client.post("/api/audit/verify", headers=admin)
+    assert checked.json()["ok"] is True, checked.text
+    assert app_client.get(f"/api/incidents/{incident_id}/audit", headers=admin).status_code == 200
+    export = app_client.get(f"/api/incidents/{incident_id}/audit/export", headers=admin).json()
+    for copy in (export, _plain_numbers(export)):
+        done = _run_script(tmp_path, copy)
+        assert done.returncode == 0, done.stdout + done.stderr
