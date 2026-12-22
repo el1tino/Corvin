@@ -12,6 +12,7 @@ next to it says why.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from functools import lru_cache
 
@@ -38,8 +39,14 @@ def _holidays_for(member_state: str, year: int) -> dict[date, str]:
     return dict(holidays.country_holidays(member_state, years=year, categories=categories, language="en_US"))
 
 
+# "Maundy Thursday (from 2pm)" in Sweden, "Christmas Eve (afternoon)" in
+# Luxembourg: banks work that morning, so the deadline stays where it falls.
+_HALF_DAY = re.compile(r"\((?:from \d|afternoon)")
+
+
 def holiday_name(member_state: str, day: date) -> str | None:
-    return _holidays_for(member_state, day.year).get(day)
+    names = _holidays_for(member_state, day.year).get(day, "").split("; ")
+    return "; ".join(name for name in names if not _HALF_DAY.search(name)) or None
 
 
 def _excluded_because(entity_type: str, nis2_identified_entity: bool) -> str | None:

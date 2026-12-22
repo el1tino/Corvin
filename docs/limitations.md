@@ -44,7 +44,8 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   national law is not encoded. Finnish guidance on what counts as detection
   has not been reviewed. The weekend rule uses national bank
   holidays from the `holidays` package and the capital's time zone, so
-  regional holidays are not included.
+  regional holidays are not included. A half day, such as a Swedish bank's
+  Maundy Thursday, counts as a working day.
 - Who exported an audit trail is recorded, and so is every draft export. Who
   only looked at an incident's page is not.
 - Sign-in is email and password only; there is no two-factor

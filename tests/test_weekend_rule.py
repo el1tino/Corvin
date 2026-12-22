@@ -10,17 +10,19 @@
 Every move, and every refusal to move, is explained next to the deadline.
 """
 
-from datetime import UTC, date, datetime
+import re
+from datetime import UTC, date, datetime, timedelta
 
 from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
 from test_services_db import _setup
 
 from app.clocks import compute_dora_clock
+from app.clocks.start_dates import MEMBER_STATE_TIMEZONES
 from app.clocks.working_days import WeekendRule, apply_weekend_rule
 from app.models import CustomerConfig
 from app.models.customer_config import SINGLETON_ID
 from app.services import clock_service
-from app.services.working_day_service import weekend_rule_for
+from app.services.working_day_service import holiday_name, weekend_rule_for
 
 AMS = "Europe/Amsterdam"
 KINGS_DAY = date(2026, 4, 27)  # a Monday
@@ -219,3 +221,25 @@ def test_settings_page_saves_the_nis2_identification(app_client):
     assert app_client.post("/settings", data=form, follow_redirects=False).status_code == 303
     admin = bearer(app_client, "admin")
     assert app_client.get("/api/config", headers=admin).json()["nis2_identified_entity"] is True
+
+
+def test_a_half_day_is_a_working_day():
+    """Swedish banks close at two on Maundy Thursday. A deadline that morning
+    stays: Article 5(4) moves one that falls on a bank holiday."""
+    assert holiday_name("SE", date(2026, 4, 2)) is None  # Maundy Thursday (from 2pm)
+    assert holiday_name("SE", date(2026, 4, 3)) == "Good Friday"
+    assert holiday_name("LU", date(2026, 12, 24)) is None  # Christmas Eve (afternoon)
+    assert holiday_name("LU", date(2026, 12, 25)) == "Christmas Day"
+
+
+def test_every_remark_in_a_holidays_name_is_known():
+    """A new version of the `holidays` package can word a half day in a new
+    way. Then this fails, instead of deadlines moving a day later."""
+    known = re.compile(
+        r"\(observed\)|\(substituted from [\d/]+\)|\(Three Kings' Day and Orthodox Christmas\)"
+    )
+    for country in MEMBER_STATE_TIMEZONES:
+        for year in range(2025, 2036):
+            for day in range(366):
+                name = holiday_name(country, date(year, 1, 1) + timedelta(days=day)) or ""
+                assert "(" not in known.sub("", name), (country, year, name)
