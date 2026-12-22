@@ -184,7 +184,7 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     management. A separate worker sends them while the web app restarts, a
     lease in the database keeps two processes from sending the same one,
     and each run calls a heartbeat URL so an outside monitor notices when
-    runs stop.
+    runs stop, or when a reminder has reached nobody on any channel.
 20. **A double click records once.** Confirming a classification, recording
     a submission or closing an incident a second time, from a double click,
     a retried request or two people on the same page, records nothing more.

@@ -45,6 +45,10 @@
       <p>On. Each checkpoint signs the current end of the chain with an Ed25519 key, and one is signed right after
         a decision is confirmed, a submission recorded or an incident closed. Keep copies outside this database:
         if anyone later deletes the newest events or rewrites history, the copies no longer match.</p>
+      {% if signing.stopped %}
+      <p class="flash flash-error" role="alert">Signing has stopped: nothing has been signed since {{ signing.unsigned_since|localtime(tz) }}.
+        Until it works again, tampering with newer events could go unnoticed. The app's log says why.</p>
+      {% endif %}
       <dl class="checkpoint-facts">
         <dt>Signed by</dt><dd>{{ signing.signer }}{% if signing.signer and signing.signer.startswith('a key in') %}
           <span class="muted">(on this host; a separate signer is stronger: see <code>docs/audit-signer.md</code>)</span>{% endif %}</dd>
@@ -54,7 +58,8 @@
         <dd>{% for key in signing.previous_public_keys %}<code class="public-key">{{ key }}</code> <span class="muted">(key id {{ key|key_id }})</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>
         {% endif %}
         <dt>Last checkpoint</dt>
-        <dd>{% if signing.last %}event #{{ signing.last.seq }}, signed {{ signing.last_issued_at|localtime(tz, '%Y-%m-%d %H:%M') }}{% else %}<span class="muted">none yet</span>{% endif %}</dd>
+        <dd>{% if signing.last %}event #{{ signing.last.seq }}, signed {{ signing.last_issued_at|localtime(tz, '%Y-%m-%d %H:%M') }}{% else %}<span class="muted">none yet</span>{% endif %}
+          {%- if signing.unsigned %} <span class="muted">({{ signing.unsigned }} {{ 'event' if signing.unsigned == 1 else 'events' }} since {{ signing.unsigned_since|localtime(tz) }} not signed yet)</span>{% endif %}</dd>
         <dt>Independent time</dt>
         <dd>{% if not signing.timestamps_from %}<span class="muted">off: the times rest on this server's clock alone (see <code>docs/timestamps.md</code>)</span>
           {%- elif signing.last_stamped_at %}{{ signing.last.timestamp.authority }} stamped the last checkpoint at {{ signing.last_stamped_at|localtime(tz, '%Y-%m-%d %H:%M') }}

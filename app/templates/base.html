@@ -56,7 +56,7 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="footer">
-    Times shown in {{ tz }} &middot; Every screen is decision support:
+    {% if tz %}Times shown in {{ tz }} &middot; {% endif %}Every screen is decision support:
     a named human must confirm classification before any clock or draft is authoritative.
   </footer>
 </body>
