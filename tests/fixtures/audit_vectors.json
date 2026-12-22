@@ -1,5 +1,5 @@
 {
-  "about": "Corvin audit format 3 test vectors (brief item M1). Three chained events from the genesis hash and a format 2 checkpoint over them. canonical_body and canonical_link are the RFC 8785 forms that are hashed with SHA-256; body is the object that canonical_body is made from. The checkpoint key is a published test key. Checked by tests/test_audit_format_v3.py (Python) and scripts/check_audit_vectors.mjs (JavaScript).",
+  "about": "Corvin audit format 3 test vectors (brief item M1). Three chained events from the genesis hash and a format 2 checkpoint over them. canonical_body and canonical_link are the RFC 8785 forms that are hashed with SHA-256; body is the object that canonical_body is made from. The checkpoint and manifest keys are test keys. The export manifest (brief item M5) is one for the incident in the first two events. Checked by tests/test_audit_format_v3.py (Python) and scripts/check_audit_vectors.mjs (JavaScript).",
   "genesis_hash": "0000000000000000000000000000000000000000000000000000000000000000",
   "events": [
     {
@@ -189,6 +189,24 @@
       "sig_alg": "ed25519",
       "hash_alg": "sha-256",
       "signature": "BlnXOmZWxpt7l82RkQPmD/cwlyB8p8K7UJiKd7QS+Le2qC3AUgEu2Zs/3UDEWR2+/6vNPmSbqP0nPcKFE0kOBg=="
+    }
+  },
+  "manifest": {
+    "public_key": "hcouQiq1lGrK0J2uTGp8YJb4dGe8d4B4oydboAgHfOk=",
+    "signed_message": "{\"chain_hash\":\"ac4191c95e6a26e8c131f10440175fdb985e0b396f34701b42e1d5ef7bfdd6db\",\"chain_seq\":3,\"events\":2,\"format\":\"corvin-export-manifest/1\",\"hash_alg\":\"sha-256\",\"incident_id\":\"2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d\",\"issued_at\":\"2026-12-21T10:15:00+00:00\",\"key_id\":\"fc68edc953434f41\",\"last_seq\":2,\"scope\":\"incident\",\"sig_alg\":\"ed25519\"}",
+    "manifest": {
+      "format": "corvin-export-manifest/1",
+      "scope": "incident",
+      "incident_id": "2c1f6a0e-5b7d-4e2a-9f3c-0d8e7a6b5c4d",
+      "events": 2,
+      "last_seq": 2,
+      "chain_seq": 3,
+      "chain_hash": "ac4191c95e6a26e8c131f10440175fdb985e0b396f34701b42e1d5ef7bfdd6db",
+      "hash_alg": "sha-256",
+      "issued_at": "2026-12-21T10:15:00+00:00",
+      "key_id": "fc68edc953434f41",
+      "sig_alg": "ed25519",
+      "signature": "kLBkQ+I7bl6rxFFUao45PlZNB1dwumqKw5I82tBJpS02MuGwvIMXeq0XdRnaO4KdAvUq7UHqsXdB19ex8SFlDQ=="
     }
   }
 }

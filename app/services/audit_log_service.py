@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import ColumnElement, func, or_, select, true
@@ -23,6 +25,7 @@ from ..audit import service as audit_service
 from ..audit.checkpoint import key_id
 from ..audit.content import EXPORT_EVENT
 from ..audit.hashing import GENESIS_HASH
+from ..audit.manifest import claims_of, unsigned_manifest
 from ..audit.service import append_event, verify_full_trail
 from ..audit.signer import SignerError, public_keys, signer_for
 from ..audit.verify import VerificationResult
@@ -30,6 +33,8 @@ from ..config import Settings
 from ..models import AuditEvent, User
 from . import permissions
 from .permissions import Action
+
+logger = logging.getLogger("corvin.audit")
 
 PAGE_SIZE = 100
 MAX_QUERY_LENGTH = 200
@@ -269,14 +274,47 @@ def _signing_context(db: Session, settings: Settings) -> dict[str, Any]:
 
 
 def export_full_trail(db: Session, settings: Settings) -> dict[str, Any]:
-    """The complete chain, oldest first, with the newest checkpoint and the
-    public key when checkpoints are on."""
-    return audit_service.export_full_trail(db, **_signing_context(db, settings))
+    """The complete chain, oldest first, with its manifest, and with the
+    newest checkpoint and the public key when checkpoints are on."""
+    return _with_manifest(
+        db, settings, lambda: audit_service.export_full_trail(db, **_signing_context(db, settings))
+    )
 
 
 def export_incident_trail(db: Session, settings: Settings, incident_id: str) -> dict[str, Any]:
-    """One incident's trail with the content-free chain, verifiable alone."""
-    return audit_service.export_incident_trail(db, incident_id, **_signing_context(db, settings))
+    """One incident's trail with the content-free chain and its manifest,
+    verifiable alone."""
+    return _with_manifest(
+        db,
+        settings,
+        lambda: audit_service.export_incident_trail(db, incident_id, **_signing_context(db, settings)),
+    )
+
+
+def _with_manifest(db: Session, settings: Settings, build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """The export with a signed manifest of what it holds (brief item M5).
+    An export is never refused for want of a signature: without one, the
+    manifest says why."""
+    signer = signer_for(settings)
+    export = build()
+    why = "signed checkpoints are off, so there is no key to sign with"
+    if not export["chain_integrity"]["ok"]:
+        why = "the audit trail does not verify, and a signature must not vouch for it"
+    elif signer is not None:
+        why = "the signer did not sign it when this was exported"
+        for last_try in (False, True):
+            claims = claims_of(export)
+            try:
+                return export | {"manifest": signer.sign_manifest(claims)}
+            except SignerError as exc:
+                # A checkpoint signed while the export was being read looks to
+                # the signer like a chain that moved back: read it once more.
+                end = db.scalar(select(func.max(AuditEvent.seq))) or 0
+                if last_try or end <= claims["chain_seq"]:
+                    logger.error("The manifest of an audit export was not signed: %s", exc)
+                    break
+                export = build()
+    return export | {"manifest": unsigned_manifest(claims_of(export), issued_at=datetime.now(UTC), why=why)}
 
 
 def export_file(

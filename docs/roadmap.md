@@ -21,16 +21,16 @@ Updated 21 December 2026.
     migrations run as a separate owner.
   - M6: a daily check of the trail from another host, with alerts and a
     readable report; every export of the trail is logged.
+  - M5: a signed manifest in every export, so events taken out of the file
+    show.
 
 ## Next: the rest of Phase 3
 
-In the brief's order:
+One item is left:
 
-1. **M3, independent time proof.** Timestamp checkpoints through an RFC 3161
-   authority. *Needs the owner:* which authority to use, and network access
-   to it from this environment.
-2. **M5, export completeness.** A signed manifest on exports with scope,
-   event count and highest sequence number.
+- **M3, independent time proof.** Timestamp checkpoints through an RFC 3161
+  authority. *Needs the owner:* which authority to use, and network access
+  to it from this environment.
 
 ## Then, up to the brief's cut line
 

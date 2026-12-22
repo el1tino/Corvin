@@ -114,14 +114,29 @@ check(checkpoint.format === "corvin-audit-checkpoint/2", "checkpoint format");
 check(checkpoint.sig_alg === "ed25519" && checkpoint.hash_alg === "sha-256", "checkpoint algorithms");
 check(message === signedMessage, "checkpoint signed message");
 check(checkpoint.hash === previous && checkpoint.seq === vectors.events.length, "checkpoint covers the chain");
-const key = createPublicKey({
-  key: { kty: "OKP", crv: "Ed25519", x: Buffer.from(publicKey, "base64").toString("base64url") },
-  format: "jwk",
-});
-check(
-  verify(null, Buffer.from(message, "utf8"), key, Buffer.from(checkpoint.signature, "base64")),
-  "checkpoint signature",
-);
+const signedBy = (publicKey, text, signature) => {
+  const key = createPublicKey({
+    key: { kty: "OKP", crv: "Ed25519", x: Buffer.from(publicKey, "base64").toString("base64url") },
+    format: "jwk",
+  });
+  return verify(null, Buffer.from(text, "utf8"), key, Buffer.from(signature, "base64"));
+};
+check(signedBy(publicKey, message, checkpoint.signature), "checkpoint signature");
+
+// 5. The export manifest (brief item M5): the same, over what an incident's export holds.
+const { manifest, public_key: manifestKey, signed_message: manifestMessage } = vectors.manifest;
+const manifestFields = [
+  "format", "scope", "incident_id", "events", "last_seq", "chain_seq",
+  "chain_hash", "hash_alg", "issued_at", "key_id", "sig_alg",
+];
+const statement = jcs(Object.fromEntries(manifestFields.map((f) => [f, manifest[f]])));
+const included = vectors.events.filter((e) => e.incident_id === manifest.incident_id);
+check(manifest.format === "corvin-export-manifest/1", "manifest format");
+check(manifest.sig_alg === "ed25519" && manifest.hash_alg === "sha-256", "manifest algorithms");
+check(statement === manifestMessage, "manifest signed message");
+check(manifest.events === included.length && manifest.last_seq === included.at(-1).seq, "manifest counts");
+check(manifest.chain_hash === previous && manifest.chain_seq === vectors.events.length, "manifest chain end");
+check(signedBy(manifestKey, statement, manifest.signature), "manifest signature");
 
 if (failures.length) {
   console.log(`FAIL: ${failures.length} mismatch(es)`);
@@ -130,5 +145,5 @@ if (failures.length) {
 }
 console.log(
   `PASS: ${names.length} RFC 8785 vectors, ${samples.length} number samples, ` +
-    `${vectors.events.length} format 3 events and 1 checkpoint agree with the JavaScript implementation.`,
+    `${vectors.events.length} format 3 events, 1 checkpoint and 1 export manifest agree with the JavaScript implementation.`,
 );
