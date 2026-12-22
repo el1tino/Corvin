@@ -44,7 +44,8 @@ counted in the database, so it holds across restarts and workers.
 `detected_at` and `awareness_at` are the sender's claims, kept as
 `claimed_detected_at` and `claimed_awareness_at` next to `received_at`. The
 incident's `awareness_at` starts at `received_at`; `detected_at` is the claim,
-never later than receipt, and a claim in the future is refused. A person
+never later than receipt, and a claim in the future or with a year before 2000
+is refused. A person
 confirms the awareness time with `POST /api/incidents/{id}/awareness` (no body:
 as it stands; or `awareness_at`, and a `reason` if it moves a deadline later on
 a confirmed incident, which then answers `202` and waits for a second person).
