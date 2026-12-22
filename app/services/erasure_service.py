@@ -10,8 +10,9 @@ transaction:
    its article, the note, who asked and who agreed. Staff names stay (owner
    answer 18), so the note must not name anyone else.
 2. The personal text of the incident's records is cleared: title,
-   description, raw alert, facts outside the schema, draft texts and
-   prompts, check reasons and notes, reminder messages, alert deliveries.
+   description, raw alert, written facts and facts outside the schema, draft
+   texts and prompts, check reasons and notes, reminder messages, alert
+   deliveries.
 3. The incident's audit keys are destroyed and the encrypted content of its
    audit events deleted (app/audit/content.py). The chain still verifies;
    the keyed hashes left in it can no longer confirm a guess.
@@ -52,7 +53,7 @@ from ..models import (
     User,
     WebhookDelivery,
 )
-from ..schemas.facts import IncidentFacts
+from ..schemas.facts import IncidentFacts, deciding_facts
 from . import approval_service, permissions, retention_service
 from .permissions import Action
 
@@ -143,9 +144,9 @@ def request_incident_erasure(
 
 
 def _schema_facts(facts: dict | None) -> dict:
-    """Only the facts the schema defines: numbers, yes/no answers and
-    choices. Anything else a sender or a person added could be text."""
-    return {k: v for k, v in (facts or {}).items() if k in IncidentFacts.model_fields}
+    """Only the numbers, yes/no answers and choices the schema defines.
+    Anything else a sender or a person added could be text."""
+    return {k: v for k, v in deciding_facts(facts or {}).items() if k in IncidentFacts.model_fields}
 
 
 def erase_incident(db: Session, check: Approval, actor: User) -> None:

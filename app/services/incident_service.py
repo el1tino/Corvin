@@ -33,6 +33,7 @@ from ..models import (
 from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line, readable
 from ..rules_engine import evaluate_all
+from ..schemas.facts import deciding_facts
 from . import (
     approval_service,
     clock_service,
@@ -757,7 +758,7 @@ def _recheck(
     latest = latest_classification_run(incident)
     if (
         latest is None
-        or latest.facts_snapshot != incident.facts
+        or deciding_facts(latest.facts_snapshot) != deciding_facts(incident.facts)
         or latest.ruleset_versions != evaluation.ruleset_versions
     ):
         _store_run(
@@ -893,7 +894,7 @@ def confirm_classification(
         raise ProposalPendingError(
             "Facts from a repeat alert are waiting: accept or reject them before confirming"
         )
-    if run.facts_snapshot != incident.facts:
+    if deciding_facts(run.facts_snapshot) != deciding_facts(incident.facts):
         raise StaleClassificationError(
             "Incident facts have changed since this classification run; re-run classification first"
         )

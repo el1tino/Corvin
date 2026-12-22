@@ -250,7 +250,7 @@
   {% for group, known in fact_groups %}
   <h3>{{ group }}</h3>
   <dl class="fact-values">
-    {% for label, value in known %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+    {% for label, value, wide in known %}<div{% if wide %} class="fact-text"{% endif %}><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
     {% endfor %}
   </dl>
   {% endfor %}

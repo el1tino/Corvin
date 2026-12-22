@@ -20,6 +20,7 @@
         {% set on_incidents = path == '/dashboard' or (path.startswith('/incidents/') and path != '/incidents/new') %}
         <nav class="mainnav" aria-label="Main">
           <a href="/dashboard"{% if on_incidents %} aria-current="page"{% endif %}>Dashboard</a>
+          {% if gdpr_applies %}<a href="/breaches"{% if path == '/breaches' %} aria-current="page"{% endif %}>Breaches</a>{% endif %}
           <a href="/rules"{% if path == '/rules' %} aria-current="page"{% endif %}>Rules</a>
           {% if can('view_audit_trail') %}
             <a href="/audit"{% if path == '/audit' %} aria-current="page"{% endif %}>Audit</a>

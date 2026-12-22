@@ -28,12 +28,13 @@ def current_nav(html):
 def test_menu_is_role_aware(app_client):
     login(app_client, "analyst")
     html = app_client.get("/dashboard").text
-    assert [label for _, label in nav_links(html)] == ["Dashboard", "Rules"]
+    assert [label for _, label in nav_links(html)] == ["Dashboard", "Breaches", "Rules"]
     assert "+ New incident" in html and "Alice Analyst" in html and ">AA<" in html
 
     login(app_client, "compliance")
     assert [label for _, label in nav_links(app_client.get("/dashboard").text)] == [
         "Dashboard",
+        "Breaches",
         "Rules",
         "Audit",
     ]
@@ -41,6 +42,7 @@ def test_menu_is_role_aware(app_client):
     login(app_client, "admin")
     assert [label for _, label in nav_links(app_client.get("/dashboard").text)] == [
         "Dashboard",
+        "Breaches",
         "Rules",
         "Audit",
         "Users",

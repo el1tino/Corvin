@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..models import Incident
-from ..schemas.facts import FACT_FIELDS
+from ..schemas.facts import FACT_FIELDS, TEXT_FACTS
 from ..services import applicability_service, review_service
 from ..services.next_step_service import fact_label
 
@@ -49,13 +49,14 @@ def fact_value(value: Any, kind: str) -> str:
     return f"{text}%" if kind == "percent" else text.capitalize() if kind == "yesno" else text
 
 
-def fact_groups(facts: dict) -> list[tuple[str, list[tuple[str, str]]]]:
-    """The known facts by regime, in form order, as (label, value)."""
+def fact_groups(facts: dict) -> list[tuple[str, list[tuple[str, str, bool]]]]:
+    """The known facts by regime, in form order, as (label, value, whether
+    it is a text to read rather than a figure)."""
     groups = [
         (
             group,
             [
-                (f.label, fact_value(facts[f.name], f.kind))
+                (f.label, fact_value(facts[f.name], f.kind), f.kind == "text")
                 for f in FACT_FIELDS
                 if f.group == group and facts.get(f.name) is not None
             ],
@@ -64,7 +65,9 @@ def fact_groups(facts: dict) -> list[tuple[str, list[tuple[str, str]]]]:
     ]
     known = {f.name for f in FACT_FIELDS}
     # Recorded under a name this version no longer asks for: still shown.
-    if other := [(fact_label(k), review_service.value_text(v)) for k, v in facts.items() if k not in known]:
+    if other := [
+        (fact_label(k), review_service.value_text(v), False) for k, v in facts.items() if k not in known
+    ]:
         groups.append(("Other", other))
     return [(group, rows) for group, rows in groups if rows]
 
@@ -79,5 +82,11 @@ def folded_groups(profile: dict) -> tuple[str, ...]:
 
 
 def unknown_facts(incident: Incident, folded: tuple[str, ...]) -> list[str]:
-    """The labels of the facts still unknown, without the folded regimes."""
-    return [f.label for f in FACT_FIELDS if f.group not in folded and incident.facts.get(f.name) is None]
+    """The labels of the facts still unknown, without the folded regimes. The
+    two texts are asked for only once there is a breach to write about."""
+    skipped = () if incident.facts.get("personal_data_involved") else TEXT_FACTS
+    return [
+        f.label
+        for f in FACT_FIELDS
+        if f.group not in folded and f.name not in skipped and incident.facts.get(f.name) is None
+    ]

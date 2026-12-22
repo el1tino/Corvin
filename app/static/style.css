@@ -562,3 +562,13 @@ section[id], div[id] { scroll-margin-top: 72px; }
 .warned-by { display: block; font-size: 0.85rem; }
 .law-warn { margin-top: 14px; }
 .law-warn form { margin-top: 10px; }
+
+/* The breach register, and the two written facts it needs */
+.breach-table td, .breach-table th[scope="row"] { vertical-align: top; }
+.breach-table th[scope="row"] { font-size: 0.92rem; }
+.breach-table th[scope="row"] .muted { display: block; font-weight: 400; }
+.breach-text, .fact-text dd { white-space: pre-line; overflow-wrap: anywhere; }
+.fact-wide { grid-column: 1 / -1; }
+.fact-wide textarea { font-family: inherit; min-height: 70px; }
+.fact-values > .fact-text { grid-column: 1 / -1; display: block; }
+.fact-text dd { font-weight: 400; text-align: left; }

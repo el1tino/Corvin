@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..models import ClassificationRun, CustomerConfig, DraftStatus, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
+from ..schemas.facts import deciding_facts
 from . import approval_service, clock_service, incident_service, profile_service
 from .clock_service import OpenDeadline, ProvisionalDeadline
 
@@ -122,7 +123,7 @@ def next_action(
     latest = incident_service.latest_classification_run(incident)
     if latest is None:
         return NextAction("Run classification", signoff, "classification")
-    if latest.facts_snapshot != incident.facts:
+    if deciding_facts(latest.facts_snapshot) != deciding_facts(incident.facts):
         return NextAction("Facts changed: re-run classification", signoff, "classification")
     if profile_service.run_is_behind(incident, latest):
         return NextAction("Profile corrected: re-run classification", "action", "classification")

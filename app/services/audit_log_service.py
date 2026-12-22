@@ -51,7 +51,7 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "settings": ("Settings", ("config.", "rules.")),
     "verifications": ("Verifications", ("audit.verified", "audit.checkpoint", "audit.transition")),
     # Who took a copy of what, and when (brief item M6).
-    "exports": ("Exports", ("audit.exported", "draft.exported")),
+    "exports": ("Exports", ("audit.exported", "draft.exported", "breaches.exported")),
     # The keyed hashes committing incidents, classification runs, drafts
     # and checks to the chain (brief item H4).
     "records": ("Record commitments", ("records.",)),

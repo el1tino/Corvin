@@ -12,7 +12,7 @@
   <div class="fact-grid">
   {% for f in fact_fields if f.group == group %}
     {% set v = values.get(f.name) %}
-    <div class="fact">
+    <div class="fact{{ ' fact-wide' if f.kind == 'text' }}">
       <label for="{{ prefix }}{{ f.name }}">{{ f.label }}</label>
       {% if f.kind == "yesno" %}
       <select id="{{ prefix }}{{ f.name }}" name="{{ f.name }}">
@@ -20,6 +20,8 @@
         <option value="yes" {{ 'selected' if v is sameas true }}>Yes</option>
         <option value="no" {{ 'selected' if v is sameas false }}>No</option>
       </select>
+      {% elif f.kind == "text" %}
+      <textarea id="{{ prefix }}{{ f.name }}" name="{{ f.name }}" rows="3" maxlength="5000">{{ v if v is not none else '' }}</textarea>
       {% else %}
       <input type="number" min="0" {% if f.kind == "percent" %}max="100"{% endif %} step="{{ f.step }}"
              id="{{ prefix }}{{ f.name }}" name="{{ f.name }}" value="{{ v if v is not none else '' }}">

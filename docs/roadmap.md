@@ -43,14 +43,13 @@ rules in [`rules.md`](rules.md). Updated 22 December 2026.
   section 6, item 1: a monthly check for DORA repeat incidents; a start date
   on every rule version and deadline length; a Rules page with a
   three-monthly check against the law and warnings on affected incidents
-  (Phase 5, item 5).
+  (Phase 5, item 5); a GDPR breach register with every breach, reported or
+  not (section 6, item 6, part).
 
 ## Next, up to the brief's cut line
 
-The brief says to stop adding features here and make Corvin presentable.
-
-- **GDPR breach register (section 6, item 6, part):** every breach,
-  including those not notified, and why.
+Everything up to the cut line is done. The brief says to stop adding
+features here and make Corvin presentable.
 
 *Ask the owner before building:* multi-factor login was set aside earlier
 ("do not add now"), and page views of incident data are not logged (exports

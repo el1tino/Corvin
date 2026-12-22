@@ -101,6 +101,12 @@ instead of 72, and change where incidents are reported. A search on
 | `gdpr_article_33`: 72 hours from awareness | GDPR Article 33(1) | `test_clocks.py::test_gdpr_72_hour_clock_and_high_risk_flag` |
 | People at high risk are told without undue delay; no number of hours is shown | GDPR Article 34(1) | `test_phase0_baseline.py::test_keep_gdpr_notice_to_individuals_never_gets_a_72_hour_deadline` |
 
+## Records to keep
+
+| Rule | Source | Tests |
+|---|---|---|
+| Every personal data breach is documented, reported or not, with its facts, its effects and the remedial action | GDPR Article 33(5) | `test_breach_register.py::test_it_lists_every_breach_reported_or_not`, `test_breach_register.py::test_a_breach_without_its_effects_or_remedy_is_marked`, `test_breach_register.py::test_the_export_holds_what_the_article_asks_for_and_is_on_the_record` |
+
 ## Erasing personal data
 
 | Rule | Source | Tests |
