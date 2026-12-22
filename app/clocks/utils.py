@@ -1,17 +1,20 @@
 """Timestamp arithmetic shared by all framework clocks.
 
-All deadline math happens in UTC. UTC has no daylight-saving transitions, so
+Hours are counted in UTC. UTC has no daylight-saving transitions, so
 "4 hours from now" is always exactly 4 hours of elapsed time. The DST edge
 case the build spec calls out is a *display* concern (converting a UTC
 instant to the customer's local timezone), never an arithmetic one. Doing
 duration math on local wall-clock time is the classic bug this avoids: on a
 spring-forward day, "add 4 hours" in naive local time would land 3 hours of
 real time later than intended.
+
+Months are the opposite: "one month" ends on a date, and a date is a local
+thing. 30 minutes past midnight in Helsinki is still the day before in UTC.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
 from dateutil.relativedelta import relativedelta
@@ -34,14 +37,17 @@ def add_hours(dt: datetime, hours: float) -> datetime:
     return ensure_utc(dt) + timedelta(hours=hours)
 
 
-def add_calendar_month(dt: datetime, months: int = 1) -> datetime:
-    """Add calendar months (one, unless told otherwise), handling month-length edge cases.
+def add_calendar_month(dt: datetime, months: int = 1, *, zone: tzinfo = UTC) -> datetime:
+    """The same date and time of day `months` calendar months later in
+    `zone`, the country whose dates count.
 
-    E.g. 31 Jan + 1 month -> 28 Feb (or 29 Feb in a leap year), matching how
-    "within one month" is understood in the regulatory texts, rather than a
-    fixed 30-day offset that would silently drift.
+    Regulation (EEC, Euratom) 1182/71 Article 3(2)(c): a period in months
+    ends with the last hour of the day "which falls on the same date", or of
+    the month's last day if it has no such date (31 Jan + 1 month is 28 or
+    29 Feb). Keeping the time of day as well is earlier than that, never later.
     """
-    return ensure_utc(dt) + relativedelta(months=months)
+    local = ensure_utc(dt).astimezone(zone).replace(tzinfo=None) + relativedelta(months=months)
+    return local.replace(tzinfo=zone).astimezone(UTC)
 
 
 def months_text(months: int) -> str:

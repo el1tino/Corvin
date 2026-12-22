@@ -27,14 +27,16 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from dateutil.relativedelta import relativedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..clocks.utils import add_calendar_month, ensure_utc
+from ..clocks.start_dates import legal_day
+from ..clocks.utils import ensure_utc
 from ..models import AuditEvent, CustomerConfig, Incident, IncidentStatus, User
 from ..models.customer_config import SINGLETON_ID
 from ..rules_engine import evaluate_framework
@@ -236,11 +238,17 @@ def _check_cause(
     config = db.get(CustomerConfig, SINGLETON_ID)
     member_state = config.member_state if config else None
     left = sorted(group, key=lambda i: (happened_at(i), i.id))
+
+    def day_of(incident: Incident) -> date:
+        return legal_day(happened_at(incident), member_state)
+
     unclear: list[set[str]] = []
     start = 0
     while start < len(left):
-        end = add_calendar_month(happened_at(left[start]), months=MONTHS)
-        window = [i for i in left[start:] if happened_at(i) <= end]
+        # Whole days: a period in months ends with the last hour of its last
+        # day (Regulation 1182/71 Article 3(2)(c)).
+        last_day = day_of(left[start]) + relativedelta(months=MONTHS)
+        window = [i for i in left[start:] if day_of(i) <= last_day]
         ids = {i.id for i in window}
         start += 1
         if len(window) < 2 or any(ids <= known for known in [*proposed_before, *unclear]):

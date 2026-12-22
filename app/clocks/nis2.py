@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from .models import Deadline, Nis2Clock
-from .start_dates import in_force, legal_day
+from .start_dates import in_force, legal_day, legal_zone
 from .utils import add_calendar_month, add_hours, ensure_utc, months_text
 
 
@@ -192,12 +192,13 @@ def compute_nis2_clock(
     early_source, notification_source, final_source = rule.report_sources
     where = f"{rule.name}, " if rule.code else ""
     final_after = months_text(rule.final_months)
+    zone = legal_zone(member_state)
 
     notification_due = add_hours(anchor_at, rule.notification_hours)
     if incident_notification_sent_at is not None:
         final = Deadline(
             label="Final report",
-            due_at=add_calendar_month(ensure_utc(incident_notification_sent_at), rule.final_months),
+            due_at=add_calendar_month(incident_notification_sent_at, rule.final_months, zone=zone),
             basis=(
                 f"{final_name}: {final_after} from the {notification_name} actually submitted "
                 f"({where}{final_source})"
@@ -207,7 +208,7 @@ def compute_nis2_clock(
     else:
         final = Deadline(
             label="Final report",
-            due_at=add_calendar_month(notification_due, rule.final_months),
+            due_at=add_calendar_month(notification_due, rule.final_months, zone=zone),
             basis=(
                 f"{final_name}: {final_after} from the {notification_name}'s due date "
                 f"(provisional, not yet submitted; {where}{final_source})"
