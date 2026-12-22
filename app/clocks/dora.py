@@ -18,15 +18,65 @@ Commission Delegated Regulation (EU) 2025/301, Article 5.
   each deadline that falls on a non-working day in the member state moves
   to noon of the next working day, unless the entity is excluded (see
   working_days.py). Projections run from the moved deadline.
+
+The lengths are in LIMITS, each version with the day it applies from.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime
 
 from .models import Deadline, DoraClock
-from .utils import add_calendar_month, add_hours, ensure_utc
+from .start_dates import in_force, legal_day
+from .utils import add_calendar_month, add_hours, ensure_utc, months_text
 from .working_days import WeekendRule, apply_weekend_rule
+
+
+@dataclass(frozen=True)
+class DoraLimits:
+    """The time limits of one version of the law."""
+
+    version: int
+    applies_from: date
+    law: str
+    after_classification_hours: int
+    after_awareness_hours: int
+    intermediate_hours: int  # from the initial notification
+    final_months: int  # from the latest intermediate report
+
+    @property
+    def method(self) -> str:
+        return f"{self.law} Article 5"
+
+    @property
+    def in_words(self) -> str:
+        return (
+            f"{self.after_classification_hours} hours after classification as major, at most "
+            f"{self.after_awareness_hours} hours from awareness; then {self.intermediate_hours} hours; "
+            f"then {months_text(self.final_months)}"
+        )
+
+
+# A change in the law is a new entry with its own start date.
+LIMITS = (
+    DoraLimits(
+        version=1,
+        # In force on the twentieth day after publication on 20 February
+        # 2025. An incident from between DORA's own start (17 January 2025)
+        # and then gets these limits too: there were no others.
+        applies_from=date(2025, 3, 12),
+        law="Delegated Regulation 2025/301",
+        after_classification_hours=4,
+        after_awareness_hours=24,
+        intermediate_hours=72,
+        final_months=1,
+    ),
+)
+
+
+def limits_for(awareness_at: datetime, member_state: str | None) -> DoraLimits:
+    return in_force(LIMITS, legal_day(awareness_at, member_state))
 
 
 def _deadline(
@@ -49,28 +99,34 @@ def compute_dora_clock(
     initial_notification_sent_at: datetime | None = None,
     intermediate_report_sent_at: datetime | None = None,
     weekend_rule: WeekendRule | None = None,
+    *,
+    member_state: str | None = None,
 ) -> DoraClock:
     awareness_at = ensure_utc(awareness_at)
     classification_at = ensure_utc(classification_at)
+    limits = limits_for(awareness_at, member_state)
+    soon, cap = limits.after_classification_hours, limits.after_awareness_hours
+    # "Delegated Regulation 2025/301" is "2025/301" where space is short.
+    law, short_law = limits.law, limits.law.rsplit(" ", 1)[-1]
 
-    nominal_initial = add_hours(classification_at, 4)
-    hard_cap = add_hours(awareness_at, 24)
+    nominal_initial = add_hours(classification_at, soon)
+    hard_cap = add_hours(awareness_at, cap)
     classified_after_24h = classification_at > hard_cap
     if classified_after_24h:
         capped = False
         initial_due = nominal_initial
         initial_basis = (
-            "4 hours from classification as major; classified more than 24 hours after awareness "
-            "(Delegated Regulation 2025/301, Article 5(2))"
+            f"{soon} hours from classification as major; classified more than {cap} hours after awareness "
+            f"({law}, Article 5(2))"
         )
     else:
         capped = hard_cap < nominal_initial
         initial_due = min(nominal_initial, hard_cap)
         initial_basis = (
-            "24 hours from awareness, the cap in Delegated Regulation 2025/301, Article 5(1)(a) "
-            "(classification came less than 4 hours before it)"
+            f"{cap} hours from awareness, the cap in {law}, Article 5(1)(a) "
+            f"(classification came less than {soon} hours before it)"
             if capped
-            else "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))"
+            else f"{soon} hours from classification as major ({law}, Article 5(1)(a))"
         )
 
     initial = _deadline(
@@ -85,15 +141,21 @@ def compute_dora_clock(
 
     if initial_notification_sent_at is not None:
         intermediate_basis_at = ensure_utc(initial_notification_sent_at)
-        intermediate_basis = "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))"
+        intermediate_basis = (
+            f"{limits.intermediate_hours} hours from the initial notification actually sent "
+            f"({short_law} Article 5(1)(b))"
+        )
         intermediate_provisional = False
     else:
         intermediate_basis_at = initial.due_at
-        intermediate_basis = "72 hours from the initial notification's due date (provisional, not yet sent)"
+        intermediate_basis = (
+            f"{limits.intermediate_hours} hours from the initial notification's due date "
+            "(provisional, not yet sent)"
+        )
         intermediate_provisional = True
     intermediate = _deadline(
         "Intermediate report",
-        add_hours(intermediate_basis_at, 72),
+        add_hours(intermediate_basis_at, limits.intermediate_hours),
         intermediate_basis,
         "intermediate",
         weekend_rule,
@@ -104,16 +166,22 @@ def compute_dora_clock(
 
     if intermediate_report_sent_at is not None:
         final_basis_at = ensure_utc(intermediate_report_sent_at)
-        final_basis = "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))"
+        final_basis = (
+            f"{months_text(limits.final_months)} from the latest intermediate report actually sent "
+            f"({short_law} Article 5(1)(c))"
+        )
         final_provisional = False
     else:
         final_basis_at = intermediate.due_at
-        final_basis = "one month from the intermediate report's due date (provisional, not yet sent)"
+        final_basis = (
+            f"{months_text(limits.final_months)} from the intermediate report's due date "
+            "(provisional, not yet sent)"
+        )
         final_provisional = True
     deadlines.append(
         _deadline(
             "Final report",
-            add_calendar_month(final_basis_at),
+            add_calendar_month(final_basis_at, limits.final_months),
             final_basis,
             "final",
             weekend_rule,
@@ -125,6 +193,7 @@ def compute_dora_clock(
     return DoraClock(
         framework="dora",
         deadlines=deadlines,
+        method=limits.method,
         capped_by_24h_rule=capped,
         classified_after_24h=classified_after_24h,
     )

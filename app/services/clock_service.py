@@ -36,6 +36,7 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
+from ..clocks import dora as dora_clocks
 from ..clocks.utils import ensure_utc
 from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
 from . import applicability_service, approval_service
@@ -43,18 +44,13 @@ from .working_day_service import weekend_rule
 
 FrameworkClock = DoraClock | Nis2Clock | GdprClock
 
-# The recorded event each clock runs from, and the rule that sets its limits.
+# The recorded event each clock runs from.
 ANCHOR_LABELS = {
     "classified_as_major": "classified as major",
     "awareness": "awareness",
     "detection": "detection",
     "earliest": "the earlier of detection and awareness",
     "repeat_check": "the check that found these incidents",
-}
-METHODS = {
-    "dora": "Delegated Regulation 2025/301 Article 5",
-    # NIS2's comes from the country's rule (app/clocks/nis2.py).
-    "gdpr": "GDPR Articles 33(1) and 34(1)",
 }
 
 FRAMEWORK_STAGES = {
@@ -166,6 +162,7 @@ def compute_incident_clocks(
         return confirmed_run.results.get(framework, {}).get("result") == "reportable"
 
     profile = profile if profile is not None else clock_profile(incident, confirmed_run)
+    member_state = profile.get("member_state")
     clocks: dict[str, FrameworkClock] = {}
     anchors: dict[str, tuple[str, datetime]] = {}
 
@@ -181,16 +178,17 @@ def compute_incident_clocks(
                 profile.get("entity_type") or "",
                 bool(profile.get("nis2_identified_entity")),
             ),
+            member_state=member_state,
         )
         anchors["dora"] = ("classified_as_major", major_at)
     if reportable("nis2"):
         # The anchor depends on the country's law (brief item C7), so the
-        # clock sets its own anchor and method.
+        # clock sets its own.
         clocks["nis2"] = compute_nis2_clock(
             awareness_at=awareness_at,
             incident_notification_sent_at=_earliest_submission(incident, "nis2_notification"),
             detected_at=detected_at,
-            member_state=profile.get("member_state"),
+            member_state=member_state,
         )
     if reportable("gdpr"):
         # From the facts the confirmed decision was made on, not today's
@@ -201,13 +199,13 @@ def compute_incident_clocks(
             high_risk_to_individuals=bool(
                 confirmed_run.facts_snapshot.get("breach_likely_high_risk_to_individuals")
             ),
+            member_state=member_state,
         )
         anchors["gdpr"] = ("awareness", awareness_at)
 
     for framework, clock in clocks.items():
         if framework in anchors:
             clock.anchor_event, clock.anchor_at = anchors[framework]
-            clock.method = METHODS[framework]
         version = (confirmed_run.ruleset_versions or {}).get(framework)
         clock.rule_version = f"{framework}_v{version}" if version is not None else None
         clock.profile_version = profile.get("version")
@@ -331,16 +329,6 @@ def deadline_changes(
 
 # --- before sign-off (brief item C8) -------------------------------------------
 
-DORA_PROVISIONAL_BASIS = (
-    "No later than 24 hours from awareness, or 4 hours after classification as major if that is sooner "
-    "(Delegated Regulation 2025/301, Article 5(1)(a)). If it is first classified as major after 24 hours, "
-    "4 hours after that classification (Article 5(2))."
-)
-REPEAT_PROVISIONAL_BASIS = (
-    "As if they were confirmed as major right after the check: 4 hours after classification, and no later "
-    "than 24 hours after the last incident was detected unless that has passed (Delegated Regulation "
-    "2025/301, Article 5(1)(a) and Article 5(2))."
-)
 NO_AWARENESS_NOTE = (
     "The awareness time is not recorded, so these run from detection, the earliest awareness can be."
 )
@@ -389,6 +377,21 @@ class ProvisionalDeadline:
     notice: str | None = None
 
 
+def _dora_provisional_basis(limits: dora_clocks.DoraLimits, *, repeats: bool) -> str:
+    soon, cap, law = limits.after_classification_hours, limits.after_awareness_hours, limits.law
+    if repeats:
+        return (
+            f"As if they were confirmed as major right after the check: {soon} hours after classification, "
+            f"and no later than {cap} hours after the last incident was detected unless that has passed "
+            f"({law}, Article 5(1)(a) and Article 5(2))."
+        )
+    return (
+        f"No later than {cap} hours from awareness, or {soon} hours after classification as major if that is "
+        f"sooner ({law}, Article 5(1)(a)). If it is first classified as major after {cap} hours, {soon} "
+        "hours after that classification (Article 5(2))."
+    )
+
+
 def provisional_deadlines(incident: Incident, profile: dict) -> list[ProvisionalDeadline]:
     """Provisional deadlines for an open incident with no confirmed
     classification, soonest first, for every regime the profile says
@@ -414,6 +417,7 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     anchor_event = "awareness" if incident.awareness_at else "detection"
     # Frozen at the first confirmation, or set on repeat incidents from the start.
     profile = incident.regulatory_profile or profile
+    member_state = profile.get("member_state")
     if incident.classification_confirmed_at is not None:
         unsettled = {
             *approval_service.contested_regimes(incident),
@@ -430,16 +434,17 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     found: list[ProvisionalDeadline] = []
     if applies("dora") and incident.combines is not None:
         found_at = ensure_utc(incident.created_at)
-        due_at = compute_dora_clock(anchor_at, found_at).deadlines[0].due_at
-        initial = Deadline("Initial notification", due_at, REPEAT_PROVISIONAL_BASIS)
-        found.append(ProvisionalDeadline("dora", initial, "repeat_check", found_at, METHODS["dora"]))
+        dora = compute_dora_clock(anchor_at, found_at, member_state=member_state)
+        basis = _dora_provisional_basis(dora_clocks.limits_for(anchor_at, member_state), repeats=True)
+        initial = Deadline("Initial notification", dora.deadlines[0].due_at, basis)
+        found.append(ProvisionalDeadline("dora", initial, "repeat_check", found_at, dora.method or ""))
     elif applies("dora"):
-        initial = Deadline("Initial notification", anchor_at + timedelta(hours=24), DORA_PROVISIONAL_BASIS)
-        found.append(ProvisionalDeadline("dora", initial, anchor_event, anchor_at, METHODS["dora"]))
+        limits = dora_clocks.limits_for(anchor_at, member_state)
+        due_at = anchor_at + timedelta(hours=limits.after_awareness_hours)
+        initial = Deadline("Initial notification", due_at, _dora_provisional_basis(limits, repeats=False))
+        found.append(ProvisionalDeadline("dora", initial, anchor_event, anchor_at, limits.method))
     if applies("nis2"):
-        clock = compute_nis2_clock(
-            anchor_at, detected_at=incident.detected_at, member_state=profile.get("member_state")
-        )
+        clock = compute_nis2_clock(anchor_at, detected_at=incident.detected_at, member_state=member_state)
         # A computed clock always has these; the class allows clocks without.
         event = (clock.anchor_event or anchor_event) if incident.awareness_at else "detection"
         found.extend(
@@ -450,9 +455,9 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
             if not d.provisional  # the final report runs from the notification being sent
         )
     if applies("gdpr"):
+        gdpr = compute_gdpr_clock(anchor_at, member_state=member_state)
         found.extend(
-            ProvisionalDeadline("gdpr", d, anchor_event, anchor_at, METHODS["gdpr"])
-            for d in compute_gdpr_clock(anchor_at).deadlines
+            ProvisionalDeadline("gdpr", d, anchor_event, anchor_at, gdpr.method or "") for d in gdpr.deadlines
         )
     found = [replace(p, deadline=replace(p.deadline, provisional=True)) for p in found]
     return sorted(found, key=lambda p: p.deadline.due_at)

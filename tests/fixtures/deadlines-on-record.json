@@ -1,0 +1,862 @@
+{
+ "2018-01-10 dora in time": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2018-01-10T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2018-01-13T15:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2018-02-13T15:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2018-01-10 dora capped": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2018-01-11T09:00:00+00:00",
+    "24 hours from awareness, the cap in Delegated Regulation 2025/301, Article 5(1)(a) (classification came less than 4 hours before it)",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2018-01-14T09:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2018-02-14T09:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2018-01-10 dora late": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2018-01-11T19:00:00+00:00",
+    "4 hours from classification as major; classified more than 24 hours after awareness (Delegated Regulation 2025/301, Article 5(2))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2018-01-14T19:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2018-02-14T19:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2018-01-10 dora sent": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2018-01-10T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2018-01-13T14:00:00+00:00",
+    "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2018-02-12T21:00:00+00:00",
+    "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2018-01-10 nis2 FI": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2018-01-11T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2018-01-13T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2018-02-13T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "Detected before Cybersecurity Act 124/2025 took effect on 8 April 2025; this clock follows the Directive text."
+ },
+ "2018-01-10 nis2 DE": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2018-01-11T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2018-01-13T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2018-02-13T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "National law for DE is not encoded; this clock follows the Directive text."
+ },
+ "2018-01-10 nis2 no country": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2018-01-11T06:00:00+00:00",
+    "early warning: 24 hours from the earlier of the two (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2018-01-13T06:00:00+00:00",
+    "incident notification: 72 hours from the earlier of the two (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2018-02-13T06:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "The entity's country is not set in Settings, so this clock runs from the earlier of detection and awareness. Some countries (Finland) run it from detection."
+ },
+ "2018-01-10 gdpr": {
+  "deadlines": [
+   [
+    "Supervisory authority notification",
+    "2018-01-13T09:00:00+00:00",
+    "72 hours from awareness (Article 33)",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2024-10-01 dora in time": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2024-10-01T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2024-10-04T15:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2024-11-04T15:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2024-10-01 dora capped": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2024-10-02T09:00:00+00:00",
+    "24 hours from awareness, the cap in Delegated Regulation 2025/301, Article 5(1)(a) (classification came less than 4 hours before it)",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2024-10-05T09:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2024-11-05T09:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2024-10-01 dora late": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2024-10-02T19:00:00+00:00",
+    "4 hours from classification as major; classified more than 24 hours after awareness (Delegated Regulation 2025/301, Article 5(2))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2024-10-05T19:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2024-11-05T19:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2024-10-01 dora sent": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2024-10-01T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2024-10-04T14:00:00+00:00",
+    "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2024-11-03T21:00:00+00:00",
+    "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2024-10-01 nis2 FI": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2024-10-02T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2024-10-04T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2024-11-04T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "Detected before Cybersecurity Act 124/2025 took effect on 8 April 2025; this clock follows the Directive text."
+ },
+ "2024-10-01 nis2 DE": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2024-10-02T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2024-10-04T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2024-11-04T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "National law for DE is not encoded; this clock follows the Directive text."
+ },
+ "2024-10-01 nis2 no country": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2024-10-02T06:00:00+00:00",
+    "early warning: 24 hours from the earlier of the two (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2024-10-04T06:00:00+00:00",
+    "incident notification: 72 hours from the earlier of the two (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2024-11-04T06:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "The entity's country is not set in Settings, so this clock runs from the earlier of detection and awareness. Some countries (Finland) run it from detection."
+ },
+ "2024-10-01 gdpr": {
+  "deadlines": [
+   [
+    "Supervisory authority notification",
+    "2024-10-04T09:00:00+00:00",
+    "72 hours from awareness (Article 33)",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2025-01-31 dora in time": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-01-31T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-02-03T15:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2025-03-03T15:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2025-01-31 dora capped": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-02-01T09:00:00+00:00",
+    "24 hours from awareness, the cap in Delegated Regulation 2025/301, Article 5(1)(a) (classification came less than 4 hours before it)",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-02-04T09:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2025-03-04T09:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2025-01-31 dora late": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-02-01T19:00:00+00:00",
+    "4 hours from classification as major; classified more than 24 hours after awareness (Delegated Regulation 2025/301, Article 5(2))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-02-04T19:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2025-03-04T19:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2025-01-31 dora sent": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-01-31T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-02-03T14:00:00+00:00",
+    "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-03-02T21:00:00+00:00",
+    "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2025-01-31 nis2 FI": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2025-02-01T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2025-02-03T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-03-03T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "Detected before Cybersecurity Act 124/2025 took effect on 8 April 2025; this clock follows the Directive text."
+ },
+ "2025-01-31 nis2 DE": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2025-02-01T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2025-02-03T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-03-03T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "National law for DE is not encoded; this clock follows the Directive text."
+ },
+ "2025-01-31 nis2 no country": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2025-02-01T06:00:00+00:00",
+    "early warning: 24 hours from the earlier of the two (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2025-02-03T06:00:00+00:00",
+    "incident notification: 72 hours from the earlier of the two (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-03-03T06:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "The entity's country is not set in Settings, so this clock runs from the earlier of detection and awareness. Some countries (Finland) run it from detection."
+ },
+ "2025-01-31 gdpr": {
+  "deadlines": [
+   [
+    "Supervisory authority notification",
+    "2025-02-03T09:00:00+00:00",
+    "72 hours from awareness (Article 33)",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2025-03-20 dora in time": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-03-20T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-03-23T15:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2025-04-23T15:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2025-03-20 dora capped": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-03-21T09:00:00+00:00",
+    "24 hours from awareness, the cap in Delegated Regulation 2025/301, Article 5(1)(a) (classification came less than 4 hours before it)",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-03-24T09:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2025-04-24T09:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2025-03-20 dora late": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-03-21T19:00:00+00:00",
+    "4 hours from classification as major; classified more than 24 hours after awareness (Delegated Regulation 2025/301, Article 5(2))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-03-24T19:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2025-04-24T19:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2025-03-20 dora sent": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2025-03-20T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2025-03-23T14:00:00+00:00",
+    "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-04-22T21:00:00+00:00",
+    "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2025-03-20 nis2 FI": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2025-03-21T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2025-03-23T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-04-23T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "Detected before Cybersecurity Act 124/2025 took effect on 8 April 2025; this clock follows the Directive text."
+ },
+ "2025-03-20 nis2 DE": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2025-03-21T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2025-03-23T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-04-23T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "National law for DE is not encoded; this clock follows the Directive text."
+ },
+ "2025-03-20 nis2 no country": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2025-03-21T06:00:00+00:00",
+    "early warning: 24 hours from the earlier of the two (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2025-03-23T06:00:00+00:00",
+    "incident notification: 72 hours from the earlier of the two (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2025-04-23T06:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "The entity's country is not set in Settings, so this clock runs from the earlier of detection and awareness. Some countries (Finland) run it from detection."
+ },
+ "2025-03-20 gdpr": {
+  "deadlines": [
+   [
+    "Supervisory authority notification",
+    "2025-03-23T09:00:00+00:00",
+    "72 hours from awareness (Article 33)",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2026-12-21 dora in time": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2026-12-21T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2026-12-24T15:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2027-01-24T15:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2026-12-21 dora capped": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2026-12-22T09:00:00+00:00",
+    "24 hours from awareness, the cap in Delegated Regulation 2025/301, Article 5(1)(a) (classification came less than 4 hours before it)",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2026-12-25T09:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2027-01-25T09:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2026-12-21 dora late": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2026-12-22T19:00:00+00:00",
+    "4 hours from classification as major; classified more than 24 hours after awareness (Delegated Regulation 2025/301, Article 5(2))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2026-12-25T19:00:00+00:00",
+    "72 hours from the initial notification's due date (provisional, not yet sent)",
+    true
+   ],
+   [
+    "Final report",
+    "2027-01-25T19:00:00+00:00",
+    "one month from the intermediate report's due date (provisional, not yet sent)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2026-12-21 dora sent": {
+  "deadlines": [
+   [
+    "Initial notification",
+    "2026-12-21T15:00:00+00:00",
+    "4 hours from classification as major (Delegated Regulation 2025/301, Article 5(1)(a))",
+    false
+   ],
+   [
+    "Intermediate report",
+    "2026-12-24T14:00:00+00:00",
+    "72 hours from the initial notification actually sent (2025/301 Article 5(1)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2027-01-23T21:00:00+00:00",
+    "one month from the latest intermediate report actually sent (2025/301 Article 5(1)(c))",
+    false
+   ]
+  ],
+  "notice": null
+ },
+ "2026-12-21 nis2 FI": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2026-12-22T06:00:00+00:00",
+    "ensi-ilmoitus: 24 hours from detection (Finland, section 11(2))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2026-12-24T06:00:00+00:00",
+    "jatkoilmoitus: 72 hours from detection (Finland, section 11(2))",
+    false
+   ],
+   [
+    "Final report",
+    "2027-01-24T06:00:00+00:00",
+    "loppuraportti: one month from the jatkoilmoitus's due date (provisional, not yet submitted; Finland, section 13)",
+    true
+   ]
+  ],
+  "notice": null
+ },
+ "2026-12-21 nis2 DE": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2026-12-22T09:00:00+00:00",
+    "early warning: 24 hours from awareness (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2026-12-24T09:00:00+00:00",
+    "incident notification: 72 hours from awareness (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2027-01-24T09:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "National law for DE is not encoded; this clock follows the Directive text."
+ },
+ "2026-12-21 nis2 no country": {
+  "deadlines": [
+   [
+    "Early warning",
+    "2026-12-22T06:00:00+00:00",
+    "early warning: 24 hours from the earlier of the two (Article 23(4)(a))",
+    false
+   ],
+   [
+    "Incident notification",
+    "2026-12-24T06:00:00+00:00",
+    "incident notification: 72 hours from the earlier of the two (Article 23(4)(b))",
+    false
+   ],
+   [
+    "Final report",
+    "2027-01-24T06:00:00+00:00",
+    "final report: one month from the incident notification's due date (provisional, not yet submitted; Article 23(4)(d))",
+    true
+   ]
+  ],
+  "notice": "The entity's country is not set in Settings, so this clock runs from the earlier of detection and awareness. Some countries (Finland) run it from detection."
+ },
+ "2026-12-21 gdpr": {
+  "deadlines": [
+   [
+    "Supervisory authority notification",
+    "2026-12-24T09:00:00+00:00",
+    "72 hours from awareness (Article 33)",
+    false
+   ]
+  ],
+  "notice": null
+ }
+}

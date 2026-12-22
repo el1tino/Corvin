@@ -48,7 +48,7 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     "activity": ("Activity", ()),
     "incidents": ("Incidents", ("incident.", "classification.", "draft.", "reminder.")),
     "accounts": ("Accounts", ("user.",)),
-    "settings": ("Settings", ("config.",)),
+    "settings": ("Settings", ("config.", "rules.")),
     "verifications": ("Verifications", ("audit.verified", "audit.checkpoint", "audit.transition")),
     # Who took a copy of what, and when (brief item M6).
     "exports": ("Exports", ("audit.exported", "draft.exported")),

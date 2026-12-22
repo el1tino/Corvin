@@ -61,6 +61,7 @@ from ..services import (
     reminder_service,
     repeat_service,
     review_service,
+    rules_service,
 )
 from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
 from ..services.permissions import Action
@@ -87,6 +88,7 @@ def _draft_name(draft: Draft) -> str:
 
 
 templates.env.filters["localtime"] = _localtime
+templates.env.filters["from_iso"] = datetime.fromisoformat
 templates.env.filters["in_box"] = form_times.in_box
 templates.env.filters["explained"] = incident_view.explained
 templates.env.filters["placeholder_name"] = next_step_service.placeholder_name
@@ -295,6 +297,11 @@ def dashboard(
         held_settings=(len(settings_checks(db)) if permissions.allowed(user, Action.CHANGE_SETTINGS) else 0),
         reminder_health=reminder_service.health(db, get_settings(), now=now),
         repeats=_repeats(db, config),
+        rules_due=(
+            rules_service.due_checks(db, config, now=now)
+            if permissions.allowed(user, Action.CHECK_RULES)
+            else []
+        ),
     )
 
 
@@ -594,6 +601,7 @@ def incident_detail(
         config,
         incident=incident,
         next_step=next_step_service.for_incident(incident, now, profile),
+        rule_warnings=rules_service.warnings_for(db, incident),
         fact_groups=incident_view.fact_groups(incident.facts),
         folded_groups=folded,
         unknown_facts=incident_view.unknown_facts(incident, folded),

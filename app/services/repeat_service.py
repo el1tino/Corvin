@@ -37,16 +37,15 @@ from ..audit.service import append_event
 from ..clocks.utils import add_calendar_month, ensure_utc
 from ..models import AuditEvent, CustomerConfig, Incident, IncidentStatus, User
 from ..models.customer_config import SINGLETON_ID
-from ..rules_engine import evaluate_framework, load_all_rulesets
+from ..rules_engine import evaluate_framework
 from ..rules_engine.models import Result
-from . import applicability_service, incident_service, lease_service, permissions
+from . import applicability_service, incident_service, lease_service, permissions, rules_service
 from .permissions import Action
 
 CHECKED_EVENT = "repeats.checked"
 MONTHS = 6
 LEASE = timedelta(minutes=10)
 
-_DORA = load_all_rulesets()["dora"]
 
 # How each fact the DORA rules use is combined. "any": yes if one incident
 # says yes. "add": the figures added up. "share": added up, to 100% at most.
@@ -234,6 +233,8 @@ def _check_cause(
     now: datetime,
     actor: User | None,
 ) -> None:
+    config = db.get(CustomerConfig, SINGLETON_ID)
+    member_state = config.member_state if config else None
     left = sorted(group, key=lambda i: (happened_at(i), i.id))
     unclear: list[set[str]] = []
     start = 0
@@ -245,7 +246,9 @@ def _check_cause(
         if len(window) < 2 or any(ids <= known for known in [*proposed_before, *unclear]):
             continue
         facts = combine([i.facts for i in window])
-        if evaluate_framework(facts.at_least, _DORA).result is Result.REPORTABLE:
+        # The combined incident starts when the last one was detected.
+        rules = rules_service.ruleset_for("dora", window[-1], member_state)
+        if evaluate_framework(facts.at_least, rules).result is Result.REPORTABLE:
             result.proposed.append(
                 incident_service.create_combined(
                     db, window, root_cause=cause, facts=facts.at_least, now=now, actor=actor
@@ -254,7 +257,7 @@ def _check_cause(
             left = [i for i in left if i.id not in ids]
             start -= 1
             continue
-        outcome = evaluate_framework(facts.certain, _DORA)
+        outcome = evaluate_framework(facts.certain, rules)
         if outcome.result is Result.NEEDS_HUMAN_INPUT:
             unclear.append(ids)
             result.undecided.append(

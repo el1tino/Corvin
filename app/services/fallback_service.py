@@ -14,6 +14,7 @@ import re
 from datetime import UTC, datetime, timedelta
 
 from ..clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
+from ..clocks import dora as dora_clocks
 from ..clocks.utils import to_local
 from ..drafting.export import PAGE_BREAK, export_to_docx, export_to_pdf
 from ..drafting.generator import PLACEHOLDER_PATTERN, render_deterministic
@@ -35,17 +36,18 @@ AUTHORITIES = {
 def _bases(member_state: str) -> dict[str, str]:
     """What each report's deadline runs from, in the clocks' own words, as if
     every earlier report had been sent."""
-    aware = datetime(2026, 1, 5, 9, tzinfo=UTC)
+    aware = datetime.now(UTC)
     sent = aware + timedelta(days=1)
-    in_time = compute_dora_clock(aware, aware, sent, sent)
-    late = compute_dora_clock(aware, aware + timedelta(hours=30))
+    cap = dora_clocks.limits_for(aware, member_state).after_awareness_hours
+    in_time = compute_dora_clock(aware, aware, sent, sent, member_state=member_state)
+    late = compute_dora_clock(aware, aware + timedelta(hours=cap + 6), member_state=member_state)
     dora = [d.basis for d in in_time.deadlines]
-    dora[0] = f"{dora[0]}, but no later than 24 hours from awareness. Or: {late.deadlines[0].basis}"
+    dora[0] = f"{dora[0]}, but no later than {cap} hours from awareness. Or: {late.deadlines[0].basis}"
     nis2 = compute_nis2_clock(aware, sent, detected_at=aware, member_state=member_state)
     bases = {
         "dora": dora,
         "nis2": [f"{d.basis}. {nis2.notice}" if nis2.notice else d.basis for d in nis2.deadlines],
-        "gdpr": [d.basis for d in compute_gdpr_clock(aware).deadlines],
+        "gdpr": [d.basis for d in compute_gdpr_clock(aware, member_state=member_state).deadlines],
     }
     return {
         stage: basis

@@ -1,5 +1,6 @@
 version: 1
 framework: gdpr
+applies_from: 2018-05-25  # Article 99(2)
 title: "GDPR personal data breach notification (Regulation 2016/679, Articles 33-34)"
 disclaimer: >
   The Art. 33(1)/34(1) risk assessments are inherently case-by-case; this

@@ -77,6 +77,30 @@ come from templates and the incident's own data only.
 reworded before this keep their text and who accepted it. One that nobody
 accepted cannot be approved or exported; a new version replaces it.
 
+## 5. A rule applies from its start date
+
+*22 December 2026.*
+
+**Problem.** The highest version of a rule took over the moment it was
+installed, and deadline lengths had no version at all. A law change could
+only be installed on the day it started, and it would have moved the
+deadlines of incidents that began before it.
+
+**Decision.** Every rule version and every deadline length has the day it
+applies from, in the entity's own country. The version in force when the
+organisation became aware of an incident governs it, because that is what
+the laws' own time limits run from; Finland's NIS2 law counts from
+detection, so there detection decides. A law with a transition rule of its
+own gets that rule instead; none of today's has one. If someone corrects the
+time so that other rules apply, Corvin runs them and asks a person to
+confirm again.
+
+**What it costs.** Someone has to notice that a law changes and add the new
+version. Corvin downloads no rules by itself: a rule that changed without a
+person reading it would be worse than one that is a few days late. The Rules
+page asks a person to compare the rules with the law every three months, and
+lets them warn everyone until the new version is in.
+
 ## What the owner decided
 
 The numbers are the ones the code refers to.
@@ -99,6 +123,8 @@ The numbers are the ones the code refers to.
 | | Who may reopen a closed incident? | A compliance user or an admin, with a written reason and no second person; until then it takes no changes, and its open deadlines keep running |
 | | Is a root cause required to close an incident? | Yes, from Corvin's own short list, which names no country's law and allows "not established" |
 | | How are DORA repeat incidents handled? | Corvin checks every month and proposes a combined incident; a person confirms it, or a compliance user or an admin closes it as not a repeat, with a written reason. Awareness is when the last of them was detected, as 2025/302 Annex II field 2.2 says, so the first report is due 4 hours after the confirmation |
+| | Which rules govern an incident when a law changes? | Those in force when the organisation became aware of it, or detected it where the law counts from detection; the law's own transition rule comes first. The owner asked for the safest option; this was picked for them |
+| | Who says Corvin's rules match the law, and who warns when they don't? | A compliance user, on the Rules page. Admins can too, as for everything else compliance does. The audit trail keeps every check and every warning |
 | | Which timestamp authority? | Sectigo as the documented example; off until a deployment sets one |
 | | May production run on SQLite? | No: only Postgres refuses changes to the audit trail |
 

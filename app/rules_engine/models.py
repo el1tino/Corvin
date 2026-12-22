@@ -8,6 +8,7 @@ isolation from FastAPI/SQLAlchemy.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 from typing import Any
 
@@ -201,6 +202,8 @@ class RuleSet:
 
     framework: str
     version: int
+    # The first day it governs new incidents (app/clocks/start_dates.py).
+    applies_from: date
     title: str
     combinator: str  # "any" | "all": how rule outcomes combine to a verdict
     rules: tuple[Rule, ...]

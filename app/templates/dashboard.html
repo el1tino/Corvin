@@ -51,6 +51,11 @@
     <a href="/settings#checks-heading">Review it in Settings</a>.</p>
 {% endif %}
 
+{% if rules_due %}
+  <p class="flash flash-warn" role="note">The {{ rules_due|map(attribute='name')|join(' and ') }} rules should be compared with the law in force. Nobody has done
+    that in the last three months, or the rules have changed since. <a href="/rules">Open the Rules page</a>.</p>
+{% endif %}
+
 {% if not has_any %}
   <div class="card empty">
     <h2>No incidents yet</h2>
