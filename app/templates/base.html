@@ -58,6 +58,8 @@
   <footer class="footer">
     {% if tz %}Times shown in {{ tz }} &middot; {% endif %}Every screen is decision support:
     a named human must confirm classification before any clock or draft is authoritative.
+    {% if user %}<br>In case Corvin or a portal is ever down, print the fallback forms and authority contacts:
+    <a href="/fallback-forms?fmt=pdf">PDF</a> or <a href="/fallback-forms?fmt=docx">Word</a>.{% endif %}
   </footer>
 </body>
 </html>

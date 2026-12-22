@@ -328,8 +328,8 @@ async def _database_unavailable(request: Request, exc: SQLAlchemyError):
             503,
             "Corvin can't reach its database",
             "If you were saving something, assume it was not saved and check it once Corvin is back.",
-            "Deadlines keep running. If one is close, report with the authority's own form and record it "
-            "in Corvin afterwards, with the time it was sent.",
+            "Deadlines keep running. If one is close, report with your printed fallback forms or the "
+            "authority's own, and record it in Corvin afterwards with the time it was sent.",
         )
     response.headers["Retry-After"] = "60"
     return response

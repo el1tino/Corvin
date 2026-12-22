@@ -203,7 +203,11 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     audit keys, and is itself an audit event with its basis. Staff names, the
     deadlines and who did what stay, and the chain still verifies.
 
-
+22. **Forms to print before you need them.** The foot of every page links to
+    the fallback forms, as PDF or Word: the authority contacts from Settings,
+    what to do when Corvin or a portal is down, and a blank copy of each
+    report the entity may owe, with what its deadline runs from. They hold
+    nothing about any incident.
 
 ## More screenshots
 

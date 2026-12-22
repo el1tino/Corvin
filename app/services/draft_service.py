@@ -117,7 +117,7 @@ def _next_version(incident: Incident, stage: str) -> int:
 
 
 # What gives a draft its structure (app/drafting/export.py, generator.py).
-_STRUCTURE = re.compile(r"(?m)^\s*(?:#+\s+|---+\s*$)|\*\*|\[(?=PLACEHOLDER:)")
+_STRUCTURE = re.compile(r"(?m)^\s*(?:#+\s+|(?:---|===)[-=]*\s*$)|\*\*|\[(?=PLACEHOLDER:)")
 
 
 def _quoted(text: str) -> str:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -44,6 +44,7 @@ from ..services import (
     deadline_service,
     draft_service,
     erasure_service,
+    fallback_service,
     incident_service,
     lease_service,
     next_step_service,
@@ -290,6 +291,7 @@ def dashboard(
 
 # --- settings (admin) --------------------------------------------------------
 
+_CONTACT_HINT = "A phone number helps most when the portal is down. Printed on the fallback forms."
 SETTINGS_SECTIONS = [
     (
         "Organisation",
@@ -307,21 +309,21 @@ SETTINGS_SECTIONS = [
         "DORA competent authority",
         [
             ("dora_authority_name", "Name", ""),
-            ("dora_authority_contact", "Contact", ""),
+            ("dora_authority_contact", "Contact", _CONTACT_HINT),
         ],
     ),
     (
         "NIS2 CSIRT or competent authority",
         [
             ("nis2_csirt_or_authority_name", "Name", ""),
-            ("nis2_csirt_or_authority_contact", "Contact", ""),
+            ("nis2_csirt_or_authority_contact", "Contact", _CONTACT_HINT),
         ],
     ),
     (
         "GDPR supervisory authority",
         [
             ("gdpr_supervisory_authority_name", "Name", ""),
-            ("gdpr_supervisory_authority_contact", "Contact", ""),
+            ("gdpr_supervisory_authority_contact", "Contact", _CONTACT_HINT),
         ],
     ),
 ]
@@ -449,6 +451,20 @@ def settings_submit(
         held = "The change that stops a regime applying is held for a second person's check"
         return _redirect("/settings", msg=f"{saved}. {held}" if saved else held)
     return _redirect("/settings", msg=saved or "No changes to save")
+
+
+@router.get("/fallback-forms")
+def fallback_forms(
+    fmt: Literal["pdf", "docx"] = "pdf",
+    user: User = Depends(page_permission(Action.VIEW)),
+    config: CustomerConfig = Depends(get_customer_config),
+):
+    """Blank forms and the authority contacts, to print before they are needed."""
+    return Response(
+        content=fallback_service.export_pack(config, fmt=fmt, actor=user),
+        media_type=draft_service.MEDIA_TYPES[fmt],
+        headers={"Content-Disposition": f'attachment; filename="corvin-fallback-forms.{fmt}"'},
+    )
 
 
 def _folded(config: CustomerConfig) -> tuple[str, ...]:
