@@ -107,9 +107,9 @@ def next_action(
             milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
             tone = "urgent" if nearest.deadline.due_at < now else "action"
             return NextAction(f"Closed with an exception; {milestone} still open", tone, "drafts")
-        if incident.closure_exception and duties:
+        if incident.closure_exception and (unsent := [d for d in duties if d.stage]):
             return NextAction(
-                f"Closed with an exception; still open: {duties[0].what}", "action", duties[0].section
+                f"Closed with an exception; still open: {unsent[0].what}", "action", unsent[0].section
             )
         return NextAction("Closed", "done")
 

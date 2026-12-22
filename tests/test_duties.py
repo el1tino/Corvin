@@ -390,7 +390,10 @@ def test_an_incident_is_not_closed_before_its_clients_are_told(app_client, answe
     }
     closed = app_client.post(close, json=with_reason, headers=headers)
     assert closed.status_code == 200
-    assert "still open" in app_client.get("/dashboard?view=exceptions").text
+    # A text nobody sent stays visible; a question can't be answered any more.
+    listed = app_client.get("/dashboard?view=exceptions").text
+    assert ("still open: Tell the clients" in listed) is (answer is True)
+    assert "Say whether clients" not in listed
 
 
 def test_the_page_speaks_of_clients_not_of_an_authority(app_client):
