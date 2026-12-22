@@ -28,7 +28,8 @@ from conftest import (
     post_webhook,
     sign,
 )
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 from test_checkpoint_signer import _signer_settings, signer  # noqa: F401 (a fixture)
 from test_phase0_baseline import MAJOR, _classify_and_confirm_at, _world, hour
@@ -46,6 +47,7 @@ from test_reliable_reminders import (
     world,  # noqa: F401 (a fixture)
 )
 
+from app import database
 from app.audit.service import verify_full_trail
 from app.config import Settings, get_settings
 from app.models import AuditEvent, DeliveryStatus, Incident, NotificationDelivery
@@ -287,28 +289,24 @@ def test_a_storm_from_one_source_loses_nothing_and_blocks_nobody(app_client, mon
     from app.api import webhook_auth
 
     monkeypatch.setattr(webhook_auth, "_limit_for", lambda source: 40)
-    calls = []
-    for n in range(60):
-        body = json.dumps({**DEMO_WEBHOOK_PAYLOAD, "source_reference": f"storm-{n % 12}"}).encode()
-        calls.append((body, sign(body, WEBHOOK_SECRET)))
     answers = []
 
-    def deliver(batch):
-        for body, signed in batch:
-            answers.append(
-                app_client.post(
-                    "/webhook/incidents",
-                    content=body,
-                    headers={"Content-Type": "application/json", **signed},
-                )
-            )
+    def send(n):
+        reference = f"storm-{n % 12}"
+        body = json.dumps({**DEMO_WEBHOOK_PAYLOAD, "source_reference": reference}).encode()
+        headers = {"Content-Type": "application/json", **sign(body, WEBHOOK_SECRET)}
+        answers.append((n, app_client.post("/webhook/incidents", content=body, headers=headers).status_code))
 
-    threads = [threading.Thread(target=deliver, args=(calls[i::6],)) for i in range(6)]
+    def deliver(numbers):
+        for n in numbers:
+            send(n)
+
+    threads = [threading.Thread(target=deliver, args=(range(i, 60, 6),)) for i in range(6)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    codes = [a.status_code for a in answers]
+    codes = [code for _, code in answers]
     # Calls being handled at the same moment can't see each other yet, so a
     # few more than the limit may pass; the flood does not.
     assert set(codes) <= {200, 201, 429} and 20 - len(threads) < codes.count(429) <= 20
@@ -322,12 +320,18 @@ def test_a_storm_from_one_source_loses_nothing_and_blocks_nobody(app_client, mon
     )
     assert other.status_code == 201
 
-    from app.database import get_session_factory
+    def stored():
+        with database.get_session_factory()() as db:
+            assert verify_full_trail(db).ok
+            return sorted(i.source_reference for i in db.scalars(select(Incident)))
 
-    with get_session_factory()() as db:
-        references = [i.source_reference for i in db.scalars(select(Incident))]
-        assert len(references) == len(set(references)) == 13
-        assert verify_full_trail(db).ok
+    # Every alert that was accepted is there once. One whose every call was
+    # refused is not there yet: its sender was told to try again, and does.
+    accepted = {f"storm-{n % 12}" for n, code in answers if code != 429}
+    assert stored() == sorted({"quiet", *accepted})
+    monkeypatch.setattr(webhook_auth, "_limit_for", lambda source: 1000)  # the minute is over
+    deliver([n for n, code in answers if code == 429])
+    assert stored() == sorted({"quiet", *(f"storm-{n}" for n in range(12))})
 
 
 def test_a_dead_channel_does_not_hold_up_a_pass_with_many_reminders(db_session, monkeypatch):
@@ -419,3 +423,15 @@ def test_a_person_gets_a_page_and_a_program_gets_json(app_client):
     assert "default-src 'self'" in page.headers["Content-Security-Policy"]
     assert app_client.get("/incident/mistyped").json() == {"detail": "Not Found"}
     assert app_client.get("/api/nothing", headers=browser).json() == {"detail": "Not Found"}
+
+
+def test_a_database_error_does_not_carry_incident_content_into_the_log(monkeypatch):
+    """The error text goes to the server's log, which is kept, copied and
+    read by people who may not see incidents, and erasing does not reach it."""
+    monkeypatch.setattr(database, "get_settings", lambda: Settings(database_url="sqlite://"))
+    engine = database.get_engine.__wrapped__()  # as the app makes it, past the cache
+    with engine.connect() as db, pytest.raises(DBAPIError) as failed:
+        db.execute(text("SELECT :title FROM no_such_table"), {"title": "Maija Meikäläinen's payslip"})
+    assert "no_such_table" in str(failed.value)
+    assert "Maija" not in str(failed.value)
+    engine.dispose()

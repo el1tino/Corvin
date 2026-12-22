@@ -21,9 +21,12 @@ def get_engine() -> Engine:
     Deliberately not created at import time: importing app.models (e.g. to
     register mappers in a test that only needs SQLite) must not require the
     production Postgres driver to be installed or a database to be reachable.
+
+    `hide_parameters` keeps the values of a failed statement, which can be
+    incident content, out of the error text and so out of the server's log.
     """
     settings = get_settings()
-    return create_engine(settings.database_url, pool_pre_ping=True, future=True)
+    return create_engine(settings.database_url, pool_pre_ping=True, future=True, hide_parameters=True)
 
 
 @lru_cache

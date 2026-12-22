@@ -19,8 +19,11 @@ the rules against the official texts and your national law before real use.
 | Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026 |
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | No |
 
-EUR-Lex refuses automated access. The EU rows follow the review of
-18 December 2026, which used reproductions of the official texts.
+EUR-Lex refuses automated access. The DORA rows follow the review of
+18 December 2026, which used reproductions of the official texts; the NIS2
+Directive and GDPR rows come from the code reviews. Two sources are still
+unread: NIS2 Article 41(1), for the date in the table, and ESA Q&A 2026_7779
+on malicious access.
 
 ## Which regime applies
 
