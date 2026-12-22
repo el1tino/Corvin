@@ -223,7 +223,7 @@ Reminders, sign-in limits, the separate signer and the rest: [docs/configuration
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                # a few minutes on SQLite, no services needed
+pytest                # about 20 minutes on SQLite, no services needed
 ruff check . && ruff format --check .
 
 # Same suite against the production engine (CI does this too):

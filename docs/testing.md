@@ -4,7 +4,7 @@ What each test file covers. Run them as the [README](../README.md#development) s
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                # a few minutes on SQLite, no services needed
+pytest                # about 20 minutes on SQLite, no services needed
 ruff check . && ruff format --check .
 mypy                  # types, with the settings in pyproject.toml
 
