@@ -1,7 +1,6 @@
 """Item 12: incident data counts as staying in the EU only when the endpoint
-the SDK client really connects to guarantees EU processing. Declaring
-LLM_PROVIDER_REGION=eu is not enough on its own. Every external call is
-logged with provider, model and a content hash, never the content."""
+the SDK client really connects to guarantees EU processing. Every external
+call is logged with provider, model and a content hash, never the content."""
 
 import hashlib
 import json
@@ -73,19 +72,18 @@ def _response(text="polished", model="claude-opus-5-5", stop_reason="end_turn"):
 # The check itself
 
 
-def test_declared_eu_region_does_not_skip_the_keys_for_the_anthropic_api():
-    settings = Settings(anthropic_api_key="sk-test", llm_provider_region="eu", allow_non_eu_llm=False)
+def test_the_anthropic_api_needs_both_keys():
+    settings = Settings(anthropic_api_key="sk-test", allow_non_eu_llm=False)
     status = residency_status(settings, admin_allows_non_eu=False)
     assert not status.provider_is_eu and not status.allowed
     assert status.endpoint == ANTHROPIC
-    assert "LLM_PROVIDER_REGION=eu" in status.detail and "api.anthropic.com" in status.detail
     assert len(status.missing) == 2
     with pytest.raises(NonEuLlmBlocked):
         build_llm_client(settings, admin_allows_non_eu=False)
 
 
 def test_both_keys_still_open_the_anthropic_api():
-    settings = Settings(anthropic_api_key="sk-test", llm_provider_region="eu", allow_non_eu_llm=True)
+    settings = Settings(anthropic_api_key="sk-test", allow_non_eu_llm=True)
     client = build_llm_client(settings, admin_allows_non_eu=True)
     assert client is not None and client.endpoint == ANTHROPIC and not client.endpoint.eu_guaranteed
 
@@ -267,7 +265,7 @@ def test_the_draft_audit_event_records_the_external_call(app_client, monkeypatch
 
     admin = bearer(app_client, "admin")
     stored = app_client.get("/api/config", headers=admin).json()
-    editable = {k: v for k, v in stored.items() if k not in ("hosting_region", "llm_residency")}
+    editable = {k: v for k, v in stored.items() if k != "llm_residency"}
     app_client.put("/api/config", json={**editable, "allow_non_eu_llm": True}, headers=admin)
 
     compliance = bearer(app_client, "compliance")
@@ -299,13 +297,11 @@ def test_settings_and_api_show_the_endpoint_and_why(app_client, monkeypatch):
 
     from app.config import get_settings
 
-    monkeypatch.setenv("LLM_PROVIDER_REGION", "eu")
-    get_settings.cache_clear()
     admin = bearer(app_client, "admin")
     residency = app_client.get("/api/config", headers=admin).json()["llm_residency"]
     assert residency["provider"] == "anthropic" and residency["endpoint"] == "api.anthropic.com"
     assert residency["eu_guaranteed"] is False and residency["allowed"] is False
-    assert "LLM_PROVIDER_REGION=eu" in residency["reason"]
+    assert residency["reason"].startswith("Blocked: the server environment does not set ALLOW_NON_EU_LLM")
 
     app_client.post(
         "/login",
@@ -313,9 +309,9 @@ def test_settings_and_api_show_the_endpoint_and_why(app_client, monkeypatch):
         follow_redirects=False,
     )
     html = app_client.get("/settings").text
-    assert "api.anthropic.com" in html
+    assert "api.anthropic.com" in html and "no EU guarantee" in html
     result = re.search(r'id="residency-result">(.*?)</dd>', html, re.S).group(1)
-    assert "blocked" in result and "does not guarantee EU processing" in result
+    assert "blocked" in result and "no admin has confirmed" in result
 
     monkeypatch.setenv("LLM_PROVIDER", "vertex")
     monkeypatch.setenv("VERTEX_PROJECT_ID", "corvin-test")

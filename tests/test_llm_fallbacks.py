@@ -102,7 +102,7 @@ def test_caller_supplied_note_is_preserved_when_no_client():
 
 
 def _non_eu(env_allows: bool) -> Settings:
-    return Settings(anthropic_api_key="sk-test", llm_provider_region="non-eu", allow_non_eu_llm=env_allows)
+    return Settings(anthropic_api_key="sk-test", allow_non_eu_llm=env_allows)
 
 
 def test_eu_residency_guard_blocks_non_eu_provider_by_default():
@@ -134,13 +134,12 @@ def test_eu_residency_guard_opens_only_when_environment_and_admin_agree():
 
 
 def test_eu_guaranteed_endpoint_needs_no_opt_in():
-    # Only an endpoint that guarantees EU processing skips the keys; a
-    # declared LLM_PROVIDER_REGION=EU on the Claude API does not (item 12).
+    # Only an endpoint that guarantees EU processing skips the keys; the
+    # Claude API does not (item 12).
     settings = Settings(llm_provider="vertex", vertex_project_id="p", vertex_region="eu")
     assert build_llm_client(settings, admin_allows_non_eu=False) is not None
-    declared = Settings(anthropic_api_key="sk-test", llm_provider_region="EU", allow_non_eu_llm=False)
     with pytest.raises(NonEuLlmBlocked):
-        build_llm_client(declared, admin_allows_non_eu=False)
+        build_llm_client(_non_eu(False), admin_allows_non_eu=False)
 
 
 def test_residency_status_explains_itself():

@@ -171,9 +171,7 @@
     </div>
     {% set st = residency.status %}
     <dl class="kv">
-      <dt>Hosting region</dt><dd>{{ residency.hosting_region }}</dd>
       <dt>LLM endpoint</dt><dd>{{ st.endpoint.label }}: {{ 'guarantees EU processing' if st.provider_is_eu else 'no EU guarantee' }}</dd>
-      <dt>Declared region</dt><dd><code>LLM_PROVIDER_REGION={{ residency.llm_region }}</code> (shown only; the endpoint decides)</dd>
       <dt>Server environment</dt><dd>{{ 'permits non-EU providers' if residency.environment_allows_non_eu else 'does not permit non-EU providers' }}</dd>
       <dt>Draft polishing</dt><dd>{{ residency.drafting }}</dd>
       <dt>Result</dt>

@@ -33,12 +33,10 @@ class CustomerConfig(Base):
     gdpr_supervisory_authority_name: Mapped[str] = mapped_column(String(200), default="")
     gdpr_supervisory_authority_contact: Mapped[str] = mapped_column(String(200), default="")
 
-    # Data-residency: hosting region is a visible product feature (DORA/NIS2
-    # selling point, not just GDPR). allow_non_eu_llm is the admin's half of
-    # a two-key control: non-EU LLM drafting needs it AND ALLOW_NON_EU_LLM in
-    # the environment (see app/drafting/llm_client.py), so it can only narrow
+    # Data residency: allow_non_eu_llm is the admin's half of a two-key
+    # control. Non-EU LLM drafting needs it AND ALLOW_NON_EU_LLM in the
+    # environment (see app/drafting/llm_client.py), so it can only narrow
     # what the deployment permits, never widen it.
-    hosting_region: Mapped[str] = mapped_column(String(50), default="EU")
     allow_non_eu_llm: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Which incident-reporting regimes apply (app/services/applicability_service.py).
