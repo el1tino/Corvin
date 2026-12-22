@@ -41,23 +41,24 @@ a { color: var(--accent); }
 .topbar { background: var(--bg); color: white; }
 .topbar-inner {
   max-width: 1180px; margin: 0 auto; padding: 10px 20px;
-  display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap;
 }
 .brand {
   display: inline-flex; align-items: center; gap: 9px;
   color: white; font-weight: 700; font-size: 1.2rem; text-decoration: none;
 }
-.brand img { display: block; height: 16px; width: auto; }
+/* The files carry clear space at the sides; the logo lines up with the page. */
+.brand img { display: block; height: 34px; width: auto; margin: 0 -5px 0 -4px; }
 .entity {
   color: #cbd5e1; font-size: 0.85rem; padding-left: 16px; border-left: 1px solid #334155;
 }
-.mainnav { display: flex; gap: 4px; margin-left: 8px; }
+.mainnav { display: flex; gap: 4px; }
 .mainnav a {
   color: #cbd5e1; text-decoration: none; font-weight: 500; padding: 8px 10px; border-radius: 6px;
 }
 .mainnav a:hover { background: var(--bg-raised); color: white; }
 .mainnav a[aria-current="page"] { background: var(--bg-raised); color: white; box-shadow: inset 0 -2px 0 #60a5fa; }
-.usermenu { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.usermenu { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .user-chip {
   display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px 3px 3px; border-radius: 999px;
   text-decoration: none;
@@ -322,7 +323,7 @@ code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 0.8
 .footer { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 24px; }
 
 .login-brand { text-align: center; margin: 48px auto 0; }
-.login-brand img { width: 180px; height: auto; }
+.login-brand img { width: 200px; height: auto; }
 .login-card { max-width: 380px; margin: 24px auto 60px; }
 
 /* --- users ----------------------------------------------------------------------- */
@@ -383,12 +384,9 @@ select { background: white; }
 @media (max-width: 1180px) {
   .entity { display: none; }
 }
-@media (max-width: 860px) {
-  .usermenu { gap: 10px; }
-}
 @media (max-width: 640px) {
   .topbar-inner { padding: 10px 14px; }
-  .mainnav { order: 3; width: 100%; margin-left: 0; flex-wrap: wrap; }
+  .mainnav { order: 3; width: 100%; flex-wrap: wrap; }
   .user-text { display: none; }
   .container { padding: 0 12px; margin-top: 16px; }
   .page-head h1 { font-size: 1.35rem; }

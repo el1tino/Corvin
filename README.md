@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="app/static/brand/corvin-logo-white.png">
-    <img src="app/static/brand/corvin-logo.png" alt="Corvin" width="220">
+    <source media="(prefers-color-scheme: dark)" srcset="app/static/brand/corvin-stacked-midnight.svg">
+    <img src="app/static/brand/corvin-stacked-paper.svg" alt="Corvin" width="240">
   </picture>
 </p>
 

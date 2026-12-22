@@ -246,7 +246,15 @@ def test_api_rejects_an_unknown_timezone_too(app_client):
 
 def test_brand_assets_are_served_and_used(app_client):
     page = app_client.get("/login").text
-    for asset in ("corvin-wordmark-white.png", "corvin-logo.png", "favicon.png"):
-        assert f"/static/brand/{asset}" in page
+    for asset, kind, start in (
+        ("corvin-horizontal-midnight.svg", "image/svg+xml", b"<svg "),
+        ("corvin-raven-midnight.svg", "image/svg+xml", b"<svg "),
+        ("corvin-stacked-paper.svg", "image/svg+xml", b"<svg "),
+        ("favicon.svg", "image/svg+xml", b"<svg "),
+        ("favicon.ico", "image/", b"\x00\x00\x01\x00"),
+        ("apple-touch-icon.png", "image/png", b"\x89PNG\r\n\x1a\n"),
+    ):
+        assert f"/static/brand/{asset}" in page, asset
         resp = app_client.get(f"/static/brand/{asset}")
-        assert resp.status_code == 200 and resp.content[:8] == b"\x89PNG\r\n\x1a\n"
+        assert resp.status_code == 200 and resp.content.startswith(start), asset
+        assert resp.headers["content-type"].startswith(kind), asset
