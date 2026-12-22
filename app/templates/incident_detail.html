@@ -383,7 +383,7 @@
   <p class="muted text-smaller clock-source">Runs from {{ anchor_labels.get(clock.anchor_event, clock.anchor_event) }}
     at {{ clock.anchor_at|localtime(tz) }} &middot; {{ clock.method }}
     {% if clock.rule_version %}&middot; rules {{ clock.rule_version }}{% endif %}
-    {% if clock.profile_version %}&middot; profile v{{ clock.profile_version }}{% endif %}</p>
+    {% if clock.profile_version %}&middot; profile v{{ clock.profile_version }}{% if profile.source == 'backfilled' %}, filled in when Corvin was upgraded, not recorded at confirmation{% endif %}{% endif %}</p>
   {% if clock.notice is defined and clock.notice %}
   <p class="flash flash-warn" role="note">{{ clock.notice }}</p>
   {% endif %}

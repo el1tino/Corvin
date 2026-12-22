@@ -10,6 +10,7 @@ templates in templates/*.md.j2, without pulling in a full Markdown engine.
 
 from __future__ import annotations
 
+import html
 import io
 import re
 
@@ -20,7 +21,14 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer
 
+from ..plain_text import readable
+
 _BOLD_PATTERN = re.compile(r"\*\*(.+?)\*\*")
+
+
+def _lines(content: str) -> list[tuple[str, str]]:
+    """Each line's kind and text. Word files hold no control characters."""
+    return [_line_kind(line) for line in readable(content).split("\n")]
 
 
 def _line_kind(line: str) -> tuple[str, str]:
@@ -43,8 +51,7 @@ def export_to_docx(content: str, *, title: str) -> bytes:
     style = doc.styles["Normal"]
     style.font.size = Pt(10.5)
 
-    for line in content.splitlines():
-        kind, text = _line_kind(line)
+    for kind, text in _lines(content):
         if kind == "h1":
             doc.add_heading(text, level=1)
         elif kind == "h2":
@@ -95,9 +102,10 @@ def export_to_pdf(content: str, *, title: str) -> bytes:
     bullet = ParagraphStyle("CorvinBullet", parent=body, leftIndent=14, bulletIndent=4)
 
     story: list[Flowable] = []
-    for line in content.splitlines():
-        kind, text = _line_kind(line)
-        text = _BOLD_PATTERN.sub(r"<b>\1</b>", text)
+    for kind, text in _lines(content):
+        # Paragraph reads its text as markup, and follows an <img> in it to
+        # any file or address, so everything but our own bold is escaped.
+        text = _BOLD_PATTERN.sub(r"<b>\1</b>", html.escape(text, quote=False))
         if kind == "h1":
             story.append(Paragraph(text, h1))
         elif kind == "h2":

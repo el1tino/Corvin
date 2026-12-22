@@ -306,3 +306,21 @@ def test_old_runs_without_a_profile_are_not_flagged_behind(db_session, monkeypat
     assert not profile_service.run_is_behind(incident, run)
     profile_service.correct(db_session, incident, actor=user, changes={"member_state": "FI"}, reason=REASON)
     assert profile_service.run_is_behind(incident, run)
+
+
+def test_a_profile_filled_in_at_an_upgrade_is_never_shown_as_recorded(app_client):
+    """Migration 0012 gave incidents confirmed before it a profile made from
+    the settings of that day. The deadlines computed under it say so."""
+    from app.database import get_session_factory
+    from app.models import Incident
+
+    incident = post_webhook(app_client)
+    classify_and_confirm(app_client, incident["id"], bearer(app_client, "compliance"))
+    app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
+    note = "filled in when Corvin was upgraded, not recorded at confirmation"
+    assert note not in app_client.get(f"/incidents/{incident['id']}").text
+    with get_session_factory()() as db:
+        row = db.get(Incident, incident["id"])
+        row.regulatory_profile = {**row.regulatory_profile, "source": "backfilled", "reason": "Upgrade"}
+        db.commit()
+    assert note in app_client.get(f"/incidents/{incident['id']}").text

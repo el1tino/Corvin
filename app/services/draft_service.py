@@ -38,6 +38,7 @@ from ..models import (
 )
 from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
+from ..plain_text import one_line, readable
 from . import approval_service, clock_service, deadline_service, incident_lock, permissions
 from .clock_service import FRAMEWORK_STAGES, STAGE_DEADLINE_LABEL
 from .permissions import Action
@@ -115,6 +116,16 @@ def _next_version(incident: Incident, stage: str) -> int:
     return max(existing, default=0) + 1
 
 
+# What gives a draft its structure (app/drafting/export.py, generator.py).
+_STRUCTURE = re.compile(r"(?m)^\s*(?:#+\s+|---+\s*$)|\*\*|\[(?=PLACEHOLDER:)")
+
+
+def _quoted(text: str) -> str:
+    """Alert text as plain words: it cannot start a section of the
+    notification, set a field label or leave a gap to fill in."""
+    return _STRUCTURE.sub("", text)
+
+
 def _build_context(
     incident: Incident,
     confirmed_run: ClassificationRun,
@@ -134,7 +145,11 @@ def _build_context(
 
     confirmed_by = confirmed_run.confirmed_by.display_label() if confirmed_run.confirmed_by else None
     return {
-        "incident": {"id": incident.id, "title": incident.title, "description": incident.description},
+        "incident": {
+            "id": incident.id,
+            "title": _quoted(one_line(incident.title)),
+            "description": _quoted(readable(incident.description)),
+        },
         "facts": incident.facts,
         "customer": {
             "entity_name": customer.entity_name,

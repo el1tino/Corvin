@@ -29,6 +29,7 @@ from ..models import (
     User,
 )
 from ..models.customer_config import SINGLETON_ID
+from ..plain_text import one_line, readable
 from ..rules_engine import evaluate_all, load_all_rulesets
 from . import (
     approval_service,
@@ -52,6 +53,8 @@ class IncidentInputError(ValueError):
 
 
 MAX_TITLE_LENGTH = Incident.title.type.length
+# An alert is never turned away for having no title anyone can read.
+UNTITLED = "Untitled alert"
 
 
 def _now() -> datetime:
@@ -84,15 +87,18 @@ def create_incident(
     claimed_detected_at: datetime | None = None,
     claimed_awareness_at: datetime | None = None,
 ) -> Incident:
+    title, description = one_line(title), readable(description)
     if created_by is not None:
         permissions.require(created_by, Action.CREATE_INCIDENT)
         _refuse_future(detected_at=detected_at, awareness_at=awareness_at)
+        if not title:
+            raise IncidentInputError("The title is empty")
         if len(title) > MAX_TITLE_LENGTH:
             raise IncidentInputError(f"The title is longer than {MAX_TITLE_LENGTH} characters")
     # A person who enters an awareness time has confirmed it, by name.
     confirmed = created_by is not None and awareness_at is not None
     incident = Incident(
-        title=title,
+        title=title or UNTITLED,
         description=description,
         source=source,
         source_system=source_system,
@@ -115,7 +121,7 @@ def create_incident(
     append_event(
         db,
         event_type="incident.created",
-        summary=f"Incident '{title}' created via {source.value}"
+        summary=f"Incident '{incident.title}' created via {source.value}"
         + (f" ({source_system})" if source_system else ""),
         payload={
             "source": source.value,

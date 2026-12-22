@@ -32,6 +32,11 @@ def _accepted_key(source: str, message_id: str) -> str:
     return hashlib.sha256(json.dumps([source, message_id]).encode("utf-8")).hexdigest()
 
 
+def _as_text(body: bytes) -> str:
+    """A body that could not be used, to look at. Postgres text holds no NUL."""
+    return body.decode("utf-8", errors="replace").replace("\x00", "\ufffd")
+
+
 def log(
     db: Session,
     *,
@@ -58,7 +63,7 @@ def log(
         body_bytes=len(body) if body is not None else None,
         detail=detail,
         incident_id=incident_id,
-        quarantined_body=body.decode("utf-8", errors="replace") if quarantine and body is not None else None,
+        quarantined_body=_as_text(body) if quarantine and body is not None else None,
     )
     db.add(delivery)
     db.commit()

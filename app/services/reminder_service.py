@@ -99,6 +99,7 @@ from ..notifications import (
     check_heartbeat_url,
     ping_heartbeat,
 )
+from ..plain_text import one_line
 from . import (
     approval_service,
     clock_service,
@@ -433,7 +434,7 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
 def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name: str) -> tuple[str, str]:
     """(subject, text) for one reminder."""
     incident = reminder.incident
-    name = f'"{incident.title}"' if settings.reminder_include_title else f"#{incident.id[:8]}"
+    name = f'"{one_line(incident.title)}"' if settings.reminder_include_title else f"#{incident.id[:8]}"
     link = f"Open it: {settings.app_base_url.rstrip('/')}/incidents/{incident.id}"
     local_due = to_local(reminder.due_at, tz_name).strftime("%Y-%m-%d %H:%M %Z")
 
@@ -834,7 +835,12 @@ def deliver_pending(
         subject, text = message_for(delivery)
         try:
             notifier.send(subject, text)
-        except NotificationFailed as exc:
+        except Exception as exc:
+            # Whatever it is, it is this message's problem: the others must
+            # still go out in this pass.
+            if not isinstance(exc, NotificationFailed):
+                logger.exception("Sending a reminder by %s failed unexpectedly", delivery.channel)
+                exc = NotificationFailed(f"{delivery.channel} failed ({type(exc).__name__})")
             _failed(db, delivery, str(exc), now=now, audiences=audiences, settings=settings)
             continue
         delivery.status = DeliveryStatus.SENT.value

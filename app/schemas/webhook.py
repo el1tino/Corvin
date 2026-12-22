@@ -16,6 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from ..plain_text import one_line
 from .facts import IncidentFacts
 
 # The payload format this endpoint reads. A sender states it, so a later
@@ -67,5 +68,4 @@ class WebhookIncidentIn(BaseModel):
     def _blank_reference_is_none(cls, value: str | None) -> str | None:
         # A repeat delivery is matched on the reference, so " A-1 " and "A-1"
         # must be the same alert and an empty one must match nothing.
-        value = (value or "").strip()
-        return value or None
+        return one_line(value or "") or None
