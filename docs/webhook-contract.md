@@ -92,8 +92,16 @@ default the latest export of the approved text), `authority_reference` and
 
 Two facts are text, at most 5,000 characters each: `gdpr_likely_consequences`
 (the effects of a personal data breach) and `gdpr_measures_taken` (what was
-done about it). They fill the breach register and the GDPR report draft and
-change no result.
+done about it). They fill the breach register and the GDPR report draft.
+`clients_financial_interests_affected` (true or false) and
+`regular_activities_recovered_at` (a time) fill the DORA reports and tell
+Corvin what else must be sent. None of the four changes a result.
+
+An incident lists what DORA asks for besides the reports in `duties`, each
+with `what`, `why` and the `stage` to draft (`dora_clients`,
+`dora_withdrawal` or `dora_intermediate`; `null` when a fact has to be filled
+in first). While any is open, closing answers `409` with them in
+`open_duties`, like `open_deadlines`.
 
 Only `schema_version` (`1`) and `title` are required. Every `facts` field is
 optional; what the sender doesn't know comes back as *needs human input*

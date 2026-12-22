@@ -67,6 +67,7 @@ COMBINED_FACTS: dict[str, str] = {
     "incident_duration_hours": "add",
     "downtime_minutes": "downtime",
     "downtime_affects_critical_functions": "any",
+    "clients_financial_interests_affected": "any",
     "member_states_affected_count": "most",
     "data_loss_confidentiality": "any",
     "data_loss_integrity": "any",

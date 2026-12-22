@@ -216,10 +216,11 @@ def test_shares_never_add_up_to_more_than_everyone():
 
 def test_every_fact_the_dora_rules_use_has_a_way_to_combine():
     """A later version of the rules that asks for a new fact fails here
-    until someone decides how that fact is combined."""
+    until someone decides how that fact is combined. The one
+    extra decides nothing, but the clients of any of them must be told."""
     ruleset = load_all_rulesets()["dora"]
     used = {field for rule in ruleset.rules for field in rule.missing_fields({})}
-    assert used == set(repeat_service.COMBINED_FACTS)
+    assert used | {"clients_financial_interests_affected"} == set(repeat_service.COMBINED_FACTS)
 
 
 @pytest.mark.parametrize(

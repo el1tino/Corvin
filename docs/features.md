@@ -85,7 +85,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     lock itself out, and a production deployment gets its first admin from
     `scripts/create_admin.py`.
 11. **Closing never drops a live deadline.** An incident with open statutory
-    deadlines can't be closed (the API answers 409 with the list). A compliance
+    deadlines, or something else DORA still asks for (item 25), can't be closed
+    (the API answers 409 with the list). A compliance
     user can close it anyway with a reason from a fixed list and a written
     justification; it then appears under "Closed with exceptions" and its
     deadline reminders keep running. A reportable incident without an
@@ -251,6 +252,16 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     with what happened, by whom it was decided and the root cause; the audit
     trail keeps who took a copy. The two texts change no result and no
     deadline.
+
+25. **What DORA asks for besides the reports.** Four messages have no number
+    of hours of their own, so they are easy to forget. When clients'
+    financial interests are affected, Corvin says the clients must be told
+    and drafts a notice with nothing internal in it. When an incident was
+    reported as major and never was, it drafts the notice that says so. When
+    regular activities are back, it asks for an updated intermediate report.
+    And when a report can't be sent in time, it drafts the notice of the
+    delay; the report itself stays due. Each is approved, exported and
+    recorded as sent like any report, and a second person checks it.
 
 ## More screenshots
 

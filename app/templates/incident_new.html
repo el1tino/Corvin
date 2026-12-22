@@ -25,7 +25,7 @@
       <summary>Add facts for the classification now</summary>
       <p class="muted">Leave a field blank or on "Unknown" if you do not know yet; the engine marks the
         affected frameworks as "needs human input" rather than guessing.</p>
-      {{ fact_inputs(facts, folded=folded_groups) }}
+      {{ fact_inputs(facts, tz, folded=folded_groups) }}
     </details>
 
     <button class="btn" type="submit">Create incident</button>

@@ -201,7 +201,7 @@ def test_closing_without_a_classification_says_what_that_means(client):
     ],
 )
 def test_facts_are_shown_as_people_write_numbers(value, kind, shown):
-    assert fact_value(value, kind) == shown
+    assert fact_value(value, kind, "UTC") == shown
 
 
 def test_a_reportable_incident_without_an_awareness_time_cannot_be_closed(client):

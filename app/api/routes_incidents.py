@@ -24,7 +24,7 @@ from ..services import approval_service, erasure_service, incident_service, prof
 from ..services.dashboard_service import search_clause
 from ..services.permissions import Action
 from .deps import get_incident_or_404
-from .serializers import serialize_incident, serialize_reminder
+from .serializers import serialize_duties, serialize_incident, serialize_reminder
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -261,6 +261,7 @@ def close_incident(
                     }
                     for o in exc.open_deadlines
                 ],
+                "open_duties": serialize_duties(exc.duties),
             },
         ) from exc
     except (

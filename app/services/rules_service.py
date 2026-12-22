@@ -38,7 +38,7 @@ from ..plain_text import one_line
 from ..rules_engine import load_ruleset_versions
 from ..rules_engine.models import RuleSet
 from ..schemas.config import REGIMES
-from . import applicability_service, permissions, profile_service
+from . import applicability_service, duty_service, permissions, profile_service
 from .permissions import Action
 
 # Every version, those that have not started yet included.
@@ -90,6 +90,7 @@ SOURCES: dict[str, list[tuple[str, str]]] = {
         ("DORA, Regulation 2022/2554", f"{_ELI}reg/2022/2554/oj"),
         ("Classification, Delegated Regulation 2024/1772", f"{_ELI}reg_del/2024/1772/oj"),
         ("Time limits, Delegated Regulation 2025/301", f"{_ELI}reg_del/2025/301/oj"),
+        ("Report forms, Implementing Regulation 2025/302", f"{_ELI}reg_impl/2025/302/oj"),
     ],
     "nis2": [("NIS2, Directive 2022/2555", f"{_ELI}dir/2022/2555/oj")],
     "gdpr": [("GDPR, Regulation 2016/679", f"{_ELI}reg/2016/679/oj")],
@@ -175,6 +176,18 @@ def _versions(regime: str, member_state: str, today: date) -> list[LawVersion]:
         LawVersion("Time limits", v.law, v.in_words, v.version, v.applies_from, *_state(v, limits, today))
         for v in limits
     ]
+    if regime == "dora":
+        rows += [
+            LawVersion(
+                "Who else to tell",
+                rule.law,
+                rule.in_words,
+                rule.version,
+                rule.applies_from,
+                *_state(rule, duty_service.versions_of(rule.stage), today),
+            )
+            for rule in duty_service.RULES
+        ]
     return rows
 
 

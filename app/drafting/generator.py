@@ -29,6 +29,9 @@ TEMPLATE_BY_STAGE = {
     "nis2_notification": "nis2_notification.md.j2",
     "nis2_final": "nis2_final.md.j2",
     "gdpr_article_33": "gdpr_article33.md.j2",
+    "dora_clients": "dora_clients.md.j2",
+    "dora_withdrawal": "dora_withdrawal.md.j2",
+    "dora_delay": "dora_delay.md.j2",
 }
 
 

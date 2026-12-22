@@ -23,9 +23,9 @@ from ..config import Settings, get_settings
 from ..database import get_db
 from ..models import Incident, User
 from ..models.webhook_delivery import DeliveryOutcome, WebhookDelivery
+from ..schemas.base import CLOCK_SKEW
 from ..schemas.webhook import WebhookIncidentIn
 from ..services import webhook_service
-from ..services.incident_service import CLOCK_SKEW
 from ..services.permissions import Action
 from . import webhook_auth
 from .serializers import serialize_delivery, serialize_incident

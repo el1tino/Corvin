@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, model_validator
+
+# A time this far ahead of the server clock is a clock difference, not the future.
+CLOCK_SKEW = timedelta(minutes=5)
 
 
 class RequestBody(BaseModel):

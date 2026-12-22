@@ -101,11 +101,16 @@ def next_action(
     provisional: ProvisionalDeadline | None = None,
 ) -> NextAction:
     """The one thing a person should do next for this incident."""
+    duties = incident_service.open_duties(incident)
     if incident.status is IncidentStatus.CLOSED:
         if incident.closure_exception and nearest is not None:
             milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
             tone = "urgent" if nearest.deadline.due_at < now else "action"
             return NextAction(f"Closed with an exception; {milestone} still open", tone, "drafts")
+        if incident.closure_exception and duties:
+            return NextAction(
+                f"Closed with an exception; still open: {duties[0].what}", "action", duties[0].section
+            )
         return NextAction("Closed", "done")
 
     # A confirmed decision under review after a material change (brief
@@ -142,11 +147,19 @@ def next_action(
         regimes = " and ".join(f.upper() for f in undecided)
         return NextAction(f"Decide {regimes}: facts are missing", signoff, "facts")
 
-    if not any(r["result"] == "reportable" for r in latest.results.values()):
+    reportable = any(r["result"] == "reportable" for r in latest.results.values())
+    if reportable and nearest is None and incident.awareness_at is None:
+        return NextAction("Set the awareness time to start the clocks", "action", "times")
+    # Owed without undue delay: before everything but a deadline within a day.
+    if (texts := [d for d in duties if d.stage]) and (
+        nearest is None or nearest.deadline.due_at - now > DUE_SOON
+    ):
+        return NextAction(texts[0].what, "action", texts[0].section)
+    if not reportable:
         return NextAction("Nothing to notify; close when resolved", "info", "closing")
     if nearest is None:
-        if incident.awareness_at is None:
-            return NextAction("Set the awareness time to start the clocks", "action", "times")
+        if duties:
+            return NextAction(duties[0].what, "action", duties[0].section)
         return NextAction("All notifications submitted; close when resolved", "done", "closing")
 
     milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"

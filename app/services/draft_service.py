@@ -36,8 +36,17 @@ from ..models import (
 from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
 from ..plain_text import one_line, readable
-from . import approval_service, clock_service, deadline_service, incident_lock, permissions
-from .clock_service import FRAMEWORK_STAGES, STAGE_DEADLINE_LABEL
+from ..schemas.base import CLOCK_SKEW
+from ..schemas.facts import RECOVERED_AT, stored_time
+from . import approval_service, clock_service, deadline_service, duty_service, incident_lock, permissions
+from .clock_service import (
+    CLIENT_NOTICE,
+    DELAY_NOTICE,
+    FRAMEWORK_STAGES,
+    NOTICES,
+    STAGE_LABEL,
+    WITHDRAWAL,
+)
 from .permissions import Action
 
 MEDIA_TYPES = {
@@ -74,8 +83,6 @@ AI_TEXT_PENDING = "pending"
 # reference or receipt: the person sent it and then recorded it. Earlier is
 # back-dating, which needs one (brief item H1).
 SUBMISSION_GRACE = timedelta(minutes=15)
-# A time this far ahead of the server clock is a clock difference, not the future.
-CLOCK_SKEW = timedelta(minutes=5)
 ANSWERS = ("accepted", "rejected", "receipt")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _REFERENCE_MAX = 200
@@ -134,7 +141,7 @@ def _build_context(
     clock = clock_service.compute_incident_clocks(incident, confirmed_run).get(framework)
     deadline = None
     if clock:
-        deadline = next((d for d in clock.deadlines if d.label == STAGE_DEADLINE_LABEL[stage]), None)
+        deadline = next((d for d in clock.deadlines if d.label == STAGE_LABEL[stage]), None)
 
     def utc_text(dt: datetime | None) -> str | None:
         # The templates label these fields "(UTC)", so the value is plain
@@ -142,6 +149,8 @@ def _build_context(
         return ensure_utc(dt).strftime("%Y-%m-%d %H:%M:%S") if dt else None
 
     confirmed_by = confirmed_run.confirmed_by.display_label() if confirmed_run.confirmed_by else None
+    initial_at = clock_service.earliest_submission(incident, "dora_initial")
+    delayed = duty_service.report_to_delay(incident, confirmed_run)
     return {
         "incident": {
             "id": incident.id,
@@ -168,6 +177,28 @@ def _build_context(
             "awareness_at": utc_text(incident.awareness_at),
             "classification_confirmed_at": utc_text(incident.classification_confirmed_at),
             "classified_as_major_at": utc_text(clock_service.dora_classified_as_major_at(incident)),
+            "reclassified_at": utc_text(confirmed_run.confirmed_at),
+            "recovered_at": utc_text(stored_time(incident.facts.get(RECOVERED_AT)))
+            or duty_service.NOT_RECOVERED,
+        },
+        # Earlier DORA reports, as recorded when they were sent.
+        "sent": {
+            "initial_at": utc_text(initial_at),
+            "initial_reference": next(
+                (
+                    d.authority_reference
+                    for d in incident.drafts
+                    if d.stage is DraftStage.DORA_INITIAL and d.submitted_at == initial_at
+                ),
+                None,
+            )
+            if initial_at
+            else None,
+            "intermediate_at": utc_text(clock_service.latest_submission(incident, "dora_intermediate")),
+        },
+        "delayed": {
+            "label": delayed.label if delayed else None,
+            "due_at": utc_text(delayed.due_at) if delayed else None,
         },
         "classification": confirmed_run.results.get(framework, {}),
         "deadline_due_at": utc_text(deadline.due_at) if deadline else None,
@@ -178,6 +209,16 @@ def _build_context(
         ),
         "confirmed_by": confirmed_by,
     }
+
+
+NOTICE_NOT_NEEDED = {
+    CLIENT_NOTICE: (
+        "Clients are told of a major incident that affects their financial interests. Say under Facts that "
+        "it does, on an incident confirmed as major under DORA"
+    ),
+    WITHDRAWAL: "Only an incident that was reported as major and is now confirmed as not major is withdrawn",
+    DELAY_NOTICE: "No DORA report is waiting to be sent that the authority has not been told about",
+}
 
 
 def generate_incident_draft(
@@ -192,9 +233,12 @@ def generate_incident_draft(
     permissions.require(actor, Action.GENERATE_DRAFT)
     incident_lock.hold(db, incident.id)
     confirmed_run = _require_confirmed(_confirmed_run(incident))
-    if stage not in FRAMEWORK_STAGES.get(framework, ()):
+    notice = framework == "dora" and stage in NOTICES
+    if not notice and stage not in FRAMEWORK_STAGES.get(framework, ()):
         raise DraftNotAllowedError(f"Unknown framework/stage combination: {framework}/{stage}")
-    if confirmed_run.results.get(framework, {}).get("result") != "reportable":
+    if stage not in duty_service.available_stages(incident, confirmed_run).get(framework, ()):
+        if notice:
+            raise DraftNotAllowedError(NOTICE_NOT_NEEDED[stage])
         raise DraftNotAllowedError(
             f"Incident is not confirmed as reportable under {framework.upper()}; nothing to notify"
         )
@@ -547,7 +591,8 @@ def mark_draft_submitted(
         {"hash of the file sent": sent_file_sha256, "hash of the receipt": receipt_sha256},
     )
     back_dated = shown < now - SUBMISSION_GRACE
-    optional = reference_optional(db, draft.framework)
+    # No authority answers a notice to clients.
+    optional = draft.to_clients or reference_optional(db, draft.framework)
     verified = bool(reference or receipt_sha256) or (optional and not back_dated)
 
     draft.submitted_at = shown
@@ -586,9 +631,7 @@ def mark_draft_submitted(
     )
     # It applies at once, so the clocks that run from it start; the
     # milestone stays open until a second person checks it (brief item C6).
-    milestone = (
-        f"{draft.framework.upper()} {STAGE_DEADLINE_LABEL[draft.stage.value].lower()} v{draft.version}"
-    )
+    milestone = f"{draft.framework.upper()} {STAGE_LABEL[draft.stage.value].lower()} v{draft.version}"
     approval_service.request_submission_check(db, incident, draft, milestone=milestone, actor=actor, now=now)
     deadline_service.record(
         db, incident, trigger=f"{draft.stage.value} v{draft.version} recorded as submitted", actor=actor
@@ -621,6 +664,8 @@ def record_authority_answer(
     if outcome not in ANSWERS:
         raise ValueError(f"outcome must be one of {', '.join(ANSWERS)}")
     incident_lock.hold(db, draft.incident_id)
+    if draft.to_clients and outcome != "receipt":
+        raise DraftNotAllowedError("This went to clients, not to the authority")
     if draft.status is not DraftStatus.SUBMITTED:
         state = (
             "not recorded as sent" if draft.status in DRAFTED + (DraftStatus.APPROVED,) else draft.lifecycle

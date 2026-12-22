@@ -80,8 +80,15 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
             "incident": {"id": GAP, "title": GAP, "description": ""},
             "facts": {},
             "timestamps": dict.fromkeys(
-                ("detected_at", "awareness_at", "classification_confirmed_at", "classified_as_major_at")
+                (
+                    "detected_at",
+                    "awareness_at",
+                    "classification_confirmed_at",
+                    "classified_as_major_at",
+                    "recovered_at",
+                )
             ),
+            "sent": dict.fromkeys(("initial_at", "intermediate_at")),
             "classification": {"explanations": [GAP * 3] * 3},
             "deadline_due_at": None,
             "deadline_basis": basis,
@@ -124,6 +131,8 @@ def pack_text(config: CustomerConfig, *, now: datetime) -> str:
         "the report again through the portal later.",
         "- Weekends and bank holidays can move some DORA deadlines. Without Corvin to work that out, keep to "
         "the time on the form.",
+        "- If a DORA report can't be sent in time, tell the authority before its time limit and say why "
+        "(Delegated Regulation (EU) 2025/301, Article 5(3)).",
         "- Keep a copy of exactly what you sent, and any receipt.",
         "- When Corvin is back, enter the incident with the real times, make the draft, and record it as "
         "sent with the time and the receipt.",

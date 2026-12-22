@@ -24,6 +24,10 @@ class DraftStage(enum.StrEnum):
     NIS2_NOTIFICATION = "nis2_notification"
     NIS2_FINAL = "nis2_final"
     GDPR_ARTICLE_33 = "gdpr_article_33"
+    # No clock milestone (services/duty_service.py).
+    DORA_CLIENTS = "dora_clients"
+    DORA_WITHDRAWAL = "dora_withdrawal"
+    DORA_DELAY = "dora_delay"
 
 
 class DraftStatus(enum.StrEnum):
@@ -107,6 +111,11 @@ class Draft(Base, UUIDPk, Timestamped):
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
     polish_accepted_by: Mapped[User | None] = relationship(foreign_keys=[polish_accepted_by_id])
     approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
+
+    @property
+    def to_clients(self) -> bool:
+        """Sent to the entity's clients; every other text goes to an authority."""
+        return self.stage is DraftStage.DORA_CLIENTS
 
     @property
     def lifecycle(self) -> str:

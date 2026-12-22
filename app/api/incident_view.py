@@ -7,8 +7,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..clocks.utils import to_local
 from ..models import Incident
-from ..schemas.facts import FACT_FIELDS, TEXT_FACTS
+from ..schemas.facts import FACT_FIELDS, TEXT_FACTS, stored_time
 from ..services import applicability_service, review_service
 from ..services.next_step_service import fact_label
 
@@ -41,7 +42,9 @@ def explained(line: str) -> Explanation:
     )
 
 
-def fact_value(value: Any, kind: str) -> str:
+def fact_value(value: Any, kind: str, tz: str) -> str:
+    if kind == "time" and (moment := stored_time(value)):
+        return to_local(moment, tz).strftime("%Y-%m-%d %H:%M %Z")
     text = review_service.value_text(value)
     if kind == "number" and text.replace(".", "", 1).isdecimal():
         whole, _, rest = text.partition(".")  # 150 000, as EU texts group digits
@@ -49,14 +52,14 @@ def fact_value(value: Any, kind: str) -> str:
     return f"{text}%" if kind == "percent" else text.capitalize() if kind == "yesno" else text
 
 
-def fact_groups(facts: dict) -> list[tuple[str, list[tuple[str, str, bool]]]]:
+def fact_groups(facts: dict, tz: str) -> list[tuple[str, list[tuple[str, str, bool]]]]:
     """The known facts by regime, in form order, as (label, value, whether
     it is a text to read rather than a figure)."""
     groups = [
         (
             group,
             [
-                (f.label, fact_value(facts[f.name], f.kind), f.kind == "text")
+                (f.label, fact_value(facts[f.name], f.kind, tz), f.kind == "text")
                 for f in FACT_FIELDS
                 if f.group == group and facts.get(f.name) is not None
             ],
