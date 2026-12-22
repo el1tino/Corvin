@@ -71,14 +71,16 @@ def _first_content_seq(incident_id: str) -> int:
 
 def test_incident_content_is_not_in_the_stored_audit_rows(app_client):
     incident_id = _incident(app_client)
+    # Long enough that no hash in the trail holds the same digits by chance.
+    people = 987654321012345
     resp = app_client.patch(
         f"/api/incidents/{incident_id}/facts",
-        json={"facts": {"data_subjects_affected_count": 98765}},
+        json={"facts": {"data_subjects_affected_count": people}},
         headers=bearer(app_client, "analyst"),
     )
     assert resp.status_code == 200, resp.text
     stored = " ".join(f"{s} {p}" for s, p in _rows("SELECT summary, payload FROM audit_events"))
-    assert "Jane Example" not in stored and "98765" not in stored
+    assert "Jane Example" not in stored and str(people) not in stored
     # The content store holds ciphertext only.
     ciphertexts = [base64.b64decode(c) for (c,) in _rows("SELECT ciphertext FROM audit_content")]
     assert ciphertexts and not any(b"Jane" in c for c in ciphertexts)
