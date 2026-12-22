@@ -182,6 +182,11 @@ alert for later, so watch for that message.
 
 The script runs in Corvin's own tests against the real webhook, called the way
 Splunk and Wazuh call it, and it was tried on Python 3.8, 3.9 and 3.13. The
-steps above follow the vendors' documentation as read on 22 December 2026.
+steps above follow the vendors' documentation as read on 22 December 2026,
+apart from three Splunk details that were not found there and come from
+general knowledge of it: what `default.meta` does, `action.send_to_corvin = 1`
+in `savedsearches.conf`, and the settings arriving under `configuration` in
+what Splunk hands the script.
+
 They have not been run inside a real Splunk or Wazuh yet, so try them in a
 test setup first.
