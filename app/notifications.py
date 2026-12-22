@@ -9,6 +9,7 @@ error message, since those end up in logs.
 
 from __future__ import annotations
 
+import html
 import json
 import smtplib
 import ssl
@@ -20,6 +21,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from .config import Settings
+from .plain_text import one_line
 
 
 class NotificationFailed(Exception):
@@ -46,7 +48,10 @@ class WebhookNotifier:
             raise ValueError("A reminder webhook URL must be an http(s) URL")
 
     def send(self, subject: str, text: str) -> None:
-        body = json.dumps({"text": f"*{subject}*\n{text}"}).encode()
+        # Slack reads <...> as a link or a mention (<!channel>), so & < > are
+        # sent as entities: docs.slack.dev/messaging/formatting-message-text
+        shown = html.escape(f"*{subject}*\n{text}", quote=False)
+        body = json.dumps({"text": shown}).encode()
         request = urllib.request.Request(
             self.url, data=body, headers={"Content-Type": "application/json"}, method="POST"
         )
@@ -76,7 +81,7 @@ class EmailNotifier:
 
     def send(self, subject: str, text: str) -> None:
         message = EmailMessage()
-        message["Subject"] = subject
+        message["Subject"] = one_line(subject)  # a header holds no line break
         message["From"] = self.sender
         message["To"] = ", ".join(self.recipients)
         message.set_content(text)

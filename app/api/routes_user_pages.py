@@ -7,6 +7,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import FormData
 
 from ..auth.deps import page_permission
 from ..auth.security import issue_token, set_session_cookie
@@ -16,6 +17,7 @@ from ..services import user_service
 from ..services.permissions import Action
 from ..services.user_service import UserError
 from .deps import get_customer_config
+from .forms import posted_form, text
 from .routes_dashboard import _redirect, _render
 
 router = APIRouter(tags=["dashboard"])
@@ -27,7 +29,7 @@ ROLES = [
 ]
 
 
-def _role(value: str | None) -> Role | None:
+def _role(value: str) -> Role | None:
     try:
         return Role(value)
     except ValueError:
@@ -62,14 +64,14 @@ def users_page(
 
 
 @router.post("/users")
-async def users_create(
+def users_create(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
+    form: FormData = Depends(posted_form),
 ):
-    form = await request.form()
-    values = {k: (form.get(k) or "").strip() for k in ("email", "full_name", "role")}
+    values = {k: text(form, k).strip() for k in ("email", "full_name", "role")}
     role = _role(values["role"])
     try:
         if role is None:
@@ -79,7 +81,7 @@ async def users_create(
             email=values["email"],
             full_name=values["full_name"],
             role=role,
-            password=form.get("password") or "",
+            password=text(form, "password"),
             actor=user,
         )
     except UserError as exc:
@@ -122,23 +124,23 @@ def user_edit_page(
 
 
 @router.post("/users/{user_id}")
-async def user_update(
+def user_update(
     user_id: str,
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
+    form: FormData = Depends(posted_form),
 ):
     target = _target(db, user_id)
     if target is None:
         return _redirect("/users", err="User not found")
-    form = await request.form()
-    role = _role(form.get("role"))
+    role = _role(text(form, "role"))
     try:
         if role is None:
             raise UserError("Choose a role.")
         changes = user_service.update_user(
-            db, target, full_name=form.get("full_name") or "", role=role, actor=user
+            db, target, full_name=text(form, "full_name"), role=role, actor=user
         )
     except UserError as exc:
         db.rollback()
@@ -157,17 +159,17 @@ async def user_update(
 
 
 @router.post("/users/{user_id}/active")
-async def user_set_active(
+def user_set_active(
     user_id: str,
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
+    form: FormData = Depends(posted_form),
 ):
     target = _target(db, user_id)
     if target is None:
         return _redirect("/users", err="User not found")
-    form = await request.form()
     active = form.get("active") == "true"
     try:
         user_service.set_active(db, target, active, actor=user)
@@ -178,19 +180,19 @@ async def user_set_active(
 
 
 @router.post("/users/{user_id}/password")
-async def user_reset_password(
+def user_reset_password(
     user_id: str,
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.MANAGE_USERS)),
     config: CustomerConfig = Depends(get_customer_config),
+    form: FormData = Depends(posted_form),
 ):
     target = _target(db, user_id)
     if target is None:
         return _redirect("/users", err="User not found")
-    form = await request.form()
     try:
-        user_service.reset_password(db, target, form.get("new_password") or "", actor=user)
+        user_service.reset_password(db, target, text(form, "new_password"), actor=user)
     except UserError as exc:
         return _render_edit(request, user, config, target, error=str(exc), status_code=422)
     response = _redirect(
@@ -217,18 +219,18 @@ def account_page(
 
 
 @router.post("/account/password")
-async def account_change_password(
+def account_change_password(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.OWN_ACCOUNT)),
     config: CustomerConfig = Depends(get_customer_config),
+    form: FormData = Depends(posted_form),
 ):
-    form = await request.form()
-    new = form.get("new_password") or ""
+    new = text(form, "new_password")
     try:
-        if new != (form.get("confirm_password") or ""):
+        if new != text(form, "confirm_password"):
             raise UserError("The two new passwords don't match.")
-        user_service.change_own_password(db, user, form.get("current_password") or "", new)
+        user_service.change_own_password(db, user, text(form, "current_password"), new)
     except UserError as exc:
         response = _render(
             request,

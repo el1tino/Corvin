@@ -1,9 +1,12 @@
 {# Every classification fact, from app/schemas/facts.py FACT_FIELDS.
    Yes/no questions are Unknown / Yes / No selects: leaving one on Unknown
    keeps the fact missing, so the engine says "needs human input" instead
-   of reading a blank as "No". #}
-{% macro fact_inputs(values, prefix="") %}
+   of reading a blank as "No". The groups in `folded` (regimes this
+   organisation is not assessed under) are closed, and sent all the same. #}
+{% macro fact_inputs(values, prefix="", folded=()) %}
 {% for group in ["DORA", "NIS2", "GDPR"] %}
+{% if group in folded %}<details class="fact-folded">
+<summary>{{ group }} facts: not assessed for this organisation</summary>{% endif %}
 <fieldset class="fact-group">
   <legend>{{ group }}</legend>
   <div class="fact-grid">
@@ -25,5 +28,6 @@
   {% endfor %}
   </div>
 </fieldset>
+{% if group in folded %}</details>{% endif %}
 {% endfor %}
 {% endmacro %}

@@ -35,11 +35,11 @@ def cutoff(config: CustomerConfig, record_type: str) -> datetime | None:
 
 def payloads_before(db: Session, before: datetime) -> int:
     """Quarantined webhook payloads received before `before` and not erased."""
-    return db.scalar(
+    return db.scalars(
         select(func.count())
         .select_from(WebhookDelivery)
         .where(WebhookDelivery.received_at < before, WebhookDelivery.quarantined_body.is_not(None))
-    )
+    ).one()
 
 
 @dataclass

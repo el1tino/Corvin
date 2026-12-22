@@ -184,7 +184,7 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     management. A separate worker sends them while the web app restarts, a
     lease in the database keeps two processes from sending the same one,
     and each run calls a heartbeat URL so an outside monitor notices when
-    runs stop.
+    runs stop, or when a reminder has reached nobody on any channel.
 20. **A double click records once.** Confirming a classification, recording
     a submission or closing an incident a second time, from a double click,
     a retried request or two people on the same page, records nothing more.
@@ -203,7 +203,11 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     audit keys, and is itself an audit event with its basis. Staff names, the
     deadlines and who did what stay, and the chain still verifies.
 
-
+22. **Forms to print before you need them.** The foot of every page links to
+    the fallback forms, as PDF or Word: the authority contacts from Settings,
+    what to do when Corvin or a portal is down, and a blank copy of each
+    report the entity may owe, with what its deadline runs from. They hold
+    nothing about any incident.
 
 ## More screenshots
 

@@ -68,21 +68,20 @@ def carries_content(event_type: str, incident_id: str | None) -> bool:
 # --- keys ------------------------------------------------------------------------------
 
 
-def key_row(db: Session, incident_id: str, *, create: bool = False) -> IncidentKey | None:
-    """The incident's keys, made on first use when `create`. Refuses to make
-    new keys for an erased incident."""
+def writing_keys(db: Session, incident_id: str) -> tuple[bytes, bytes]:
+    """(content key, hash key) of the incident, made on first use. Refuses to
+    make new keys for an erased incident."""
     row = db.get(IncidentKey, incident_id)
-    if create:
-        if row is None:
-            incident = db.get(Incident, incident_id)
-            if incident is not None and incident.erased_at is not None:
-                raise IncidentErased(f"Incident {incident_id} was erased")
-            row = IncidentKey(incident_id=incident_id, hash_key=secrets.token_bytes(32).hex())
-            db.add(row)
-        if row.content_key is None:  # a row made before migration 0020
-            row.content_key = secrets.token_bytes(32).hex()
-        db.flush()
-    return row
+    if row is None:
+        incident = db.get(Incident, incident_id)
+        if incident is not None and incident.erased_at is not None:
+            raise IncidentErased(f"Incident {incident_id} was erased")
+        row = IncidentKey(incident_id=incident_id, hash_key=secrets.token_bytes(32).hex())
+        db.add(row)
+    if row.content_key is None:  # a row made before migration 0020
+        row.content_key = secrets.token_bytes(32).hex()
+    db.flush()
+    return bytes.fromhex(row.content_key), bytes.fromhex(row.hash_key)
 
 
 # --- the formulas ----------------------------------------------------------------------
@@ -137,13 +136,9 @@ def seal_content(
 ) -> tuple[str, AuditContent]:
     """The keyed hash for event `seq` and its encrypted content row, to add
     once the event is written. IncidentErased for an erased incident."""
-    keys = key_row(db, incident_id, create=True)
-    nonce, ciphertext = seal(
-        bytes.fromhex(keys.content_key), seq=seq, incident_id=incident_id, summary=summary, payload=payload
-    )
-    mac = content_mac(
-        bytes.fromhex(keys.hash_key), seq=seq, incident_id=incident_id, summary=summary, payload=payload
-    )
+    content_key, hash_key = writing_keys(db, incident_id)
+    nonce, ciphertext = seal(content_key, seq=seq, incident_id=incident_id, summary=summary, payload=payload)
+    mac = content_mac(hash_key, seq=seq, incident_id=incident_id, summary=summary, payload=payload)
     return mac, AuditContent(seq=seq, incident_id=incident_id, nonce=nonce, ciphertext=ciphertext)
 
 

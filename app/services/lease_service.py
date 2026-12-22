@@ -5,8 +5,10 @@ workers are started.
 A lease is a row per job. Taking it is one conditional UPDATE that only
 matches when the lease has expired or is already ours, so of two processes
 racing for it exactly one sees a changed row. A lease expires on its own,
-so a process that dies holding it blocks the job only until then. Leases
-run on the real clock, whatever time a test passes to the job itself.
+so a process that dies holding it blocks the job only until then. One that
+lasts far longer than the job ever asks for was taken while the clock was
+ahead, and counts as expired. Leases run on the real clock, whatever time a
+test passes to the job itself.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from sqlalchemy import or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..database import rows_changed
 from ..models import JobLease
 
 REMINDERS = "reminders"
@@ -44,12 +47,15 @@ def acquire(
             db.rollback()  # another process created it first
     result = db.execute(
         update(JobLease)
-        .where(JobLease.name == name, or_(JobLease.expires_at <= now, JobLease.holder == holder))
+        .where(
+            JobLease.name == name,
+            or_(JobLease.expires_at <= now, JobLease.expires_at > now + 2 * ttl, JobLease.holder == holder),
+        )
         .values(holder=holder, expires_at=now + ttl)
         .execution_options(synchronize_session=False)
     )
     db.commit()
-    return result.rowcount == 1
+    return rows_changed(result) == 1
 
 
 def release(

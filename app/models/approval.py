@@ -62,6 +62,12 @@ class Approval(Base, UUIDPk, Timestamped):
     emergency_by: Mapped[User | None] = relationship(foreign_keys=[emergency_by_id])
     decided_by: Mapped[User | None] = relationship(foreign_keys=[decided_by_id])
 
+    def about(self) -> Incident:
+        """The incident, for the kinds of check that always have one."""
+        if self.incident is None:
+            raise ValueError(f"check {self.id} ({self.kind}) is about no incident")
+        return self.incident
+
     @property
     def is_open(self) -> bool:
         """Waiting for a second person, whether or not settled for now."""

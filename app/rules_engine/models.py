@@ -119,7 +119,7 @@ class Combinator:
         return out
 
     def describe(self) -> str:
-        joiner = {"any": " OR ", "all": " AND "}.get(self.kind)
+        joiner = {"any": " OR ", "all": " AND "}.get(self.kind, " ")
         if self.kind == "not":
             return f"NOT ({self.children[0].describe()})"
         return "(" + joiner.join(c.describe() for c in self.children) + ")"

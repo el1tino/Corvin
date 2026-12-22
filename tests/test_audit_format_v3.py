@@ -427,8 +427,9 @@ def test_the_pages_say_which_fact_was_refused_and_save_nothing(app_client, field
         data={"title": "Typo", field: value, "awareness_at": "2026-04-01T02:30"},
         follow_redirects=False,
     )
-    assert resp.status_code == 303 and resp.headers["location"].startswith("/incidents/new?err=")
-    assert "Nothing saved" in unquote(resp.headers["location"])
+    # The form comes back with the reason and with what was typed.
+    assert resp.status_code == 422 and "Nothing saved" in resp.text
+    assert 'value="Typo"' in resp.text and 'value="2026-04-01T02:30"' in resp.text
     assert app_client.get("/api/incidents", headers=bearer(app_client, "analyst")).json() == []
 
     incident = app_client.post("/api/incidents", json=_NEW, headers=bearer(app_client, "analyst")).json()

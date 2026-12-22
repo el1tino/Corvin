@@ -275,6 +275,7 @@ LIMITS = [
 def findings(outcome: Outcome) -> list[tuple[str, str]]:
     """What was checked, as questions and answers."""
     done, before = outcome.checked, outcome.previous
+    assert done is not None  # only a check that ran has findings
     total = len(done.links)
     if before is None:
         since = "This was the first check from this machine, so there was nothing to compare with yet."
@@ -329,7 +330,7 @@ def findings(outcome: Outcome) -> list[tuple[str, str]]:
 def outside_clock(stamps: verifier.Stamps | None) -> str:
     if stamps is None:
         return "Not checked: this machine has no timestamp authority set (VERIFIER_TIMESTAMP_CA)."
-    if not stamps.count:
+    if not stamps.count or stamps.at is None:
         return "No: no checkpoint carries a timestamp, so the times rest on Corvin's own clock."
     text = (
         f"Yes. {', '.join(stamps.authorities)} confirms that every event up to {stamps.up_to:,} existed by "
@@ -453,6 +454,7 @@ def main() -> int:
     if outcome.result != PASSED:
         raise_alarm(config, outcome, report)
         return EXIT_CODES[outcome.result]
+    assert outcome.checked is not None
     print(f"Passed: {len(outcome.checked.links)} events checked. Report: {report}")
     if config.heartbeat_url:
         try:

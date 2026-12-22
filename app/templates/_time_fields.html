@@ -1,0 +1,26 @@
+{# Times on a form (app/api/form_times.py). One zone choice per form; under
+   each box app.js shows the same moment in the other zone as you type. #}
+{% macro zone_choice(tz, chosen="", id="time-zone") %}
+{% if tz == "UTC" %}
+<input type="hidden" name="time_zone" value="UTC">
+{% else %}
+<div class="field zone-choice">
+  <label for="{{ id }}">Times on this form are in</label>
+  <select id="{{ id }}" name="time_zone" data-other="{{ tz }}">
+    <option value="{{ tz }}"{{ ' selected' if chosen != 'UTC' }}>{{ tz }}</option>
+    <option value="UTC"{{ ' selected' if chosen == 'UTC' }}>UTC</option>
+  </select>
+</div>
+{% endif %}
+{% endmacro %}
+
+{% macro time_box(name, label, tz, value=none, typed="", id="", help="") %}
+{% set id = id or name %}
+<div class="field time-field">
+  <label for="{{ id }}">{{ label }}</label>
+  <input type="datetime-local" id="{{ id }}" name="{{ name }}" value="{{ typed or value|in_box(tz) }}"
+         {% if value %}data-utc="{{ value|in_box('UTC') }}"{% endif %} aria-describedby="{{ id }}-echo{{ ' ' ~ id ~ '-help' if help }}">
+  <p class="field-msg time-echo" id="{{ id }}-echo" aria-live="polite">{% if value and not typed and tz != 'UTC' %}= {{ value|localtime('UTC') }}{% endif %}</p>
+  {% if help %}<p class="field-msg" id="{{ id }}-help">{{ help }}</p>{% endif %}
+</div>
+{% endmacro %}

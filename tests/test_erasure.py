@@ -1,6 +1,6 @@
 """Brief item H5, part two: erasing an incident, and retention periods.
 
-Owner answers 15 to 18 (docs/phase0-status.md):
+Owner answers 15 to 18 (docs/decisions.md):
 
 - A compliance user asks for an incident to be erased, with one of three
   legal bases and a written note. A different person checks it, as with the

@@ -1,8 +1,8 @@
 # Roadmap
 
-This is where the improvement brief stands, item by item. Each item's details
-and the Phase 0 findings are in [`phase0-status.md`](phase0-status.md).
-Updated 21 December 2026.
+This is where the improvement brief stands, item by item. The big choices
+and the owner's decisions are in [`decisions.md`](decisions.md), the legal
+rules in [`rules.md`](rules.md). Updated 22 December 2026.
 
 ## Done
 
@@ -10,7 +10,7 @@ Updated 21 December 2026.
   A to L.
 - **Phase 1, correct and safe:** C1 to C8 and M11.
 - **Phase 2, trustworthy inputs and outputs:** H1, H2, H3 and M8.
-- **Phase 3, defensible evidence (part):**
+- **Phase 3, defensible evidence:**
   - M1: canonical format and cross-language vectors.
   - H4: the records behind decisions committed to the chain.
   - H5: erasable incident content, erasure with a second person, retention
@@ -26,35 +26,22 @@ Updated 21 December 2026.
   - M3: checkpoints timestamped by an outside authority (RFC 3161), so
     history cannot be dated back.
 
+- **Polish (section 9 and the gaps after it):**
+  - the README, the licence, SECURITY.md, the threat model, the backup guide,
+    decision records and a table from each rule to its article and test;
+  - type checks, a secret scan and the verifier run on a frozen sample trail
+    in CI;
+  - failure drills as tests, and fixes for what they found;
+  - alert text treated as plain text in pages, drafts, exports, Slack and
+    email, and old incidents' filled-in profiles marked as such;
+  - the incident page opens with what is due next, what it is based on and
+    what is missing;
+  - printable fallback forms with the authority contacts.
+
 ## Next, up to the brief's cut line
 
 The brief says to stop adding features here and make Corvin presentable.
 
-- **Polish (section 9).** Already in place:
-  - the README, with its new opening (positioning, five-minute start, known
-    limits), cut to about 250 lines, with the detail on its own pages
-    (features, design decisions, webhook contract, configuration, tests,
-    limitations);
-  - the licence, SECURITY.md and a one-page threat model
-    ([threat-model.md](threat-model.md));
-  - the backup and restore guide;
-  - CI with tests, lint and dependency audit;
-  - the browser security headers.
-
-  Still to do:
-  - short decision records (anchors, crypto-shredding, no containment);
-  - a table mapping each rule to its article and test;
-  - type checks and secret scanning in CI;
-  - the Python verifier run against a sample chain in CI (the JavaScript
-    check of the hash vectors already runs there);
-  - failure drills as tests (database down at a deadline, email and Slack
-    down, clock drift, daylight saving inside a 24-hour window, a webhook
-    storm, a signer outage);
-  - on the incident page, what is due next, what it is based on and what
-    is missing, with times in local time and UTC;
-  - printable fallback templates and authority contacts;
-  - *check first:* escaping of hostile alert text in CSV exports, and the
-    backfill marking of incidents from before C1 and C2.
 - **M10, part:** a root-cause category required at closure. The DORA
   recurring-incident check depends on it.
 - **DORA recurring incidents (section 6, item 1):** a monthly check of two
@@ -63,7 +50,8 @@ The brief says to stop adding features here and make Corvin presentable.
   including those not notified, and why.
 
 *Ask the owner before building:* multi-factor login was set aside earlier
-("do not add now").
+("do not add now"), and page views of incident data are not logged (exports
+are).
 
 ## Postponed: Phases 4 and 5
 

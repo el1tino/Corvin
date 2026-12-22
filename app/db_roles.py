@@ -12,6 +12,8 @@ Only Postgres has roles. Setup: docs/database-roles.md.
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import Connection, inspect, text
 
 _WORK = ("SELECT", "INSERT", "UPDATE")
@@ -83,7 +85,7 @@ def powers_over_audit_trail(conn: Connection) -> list[str]:
         powers.append("may create roles")
     if conn.scalar(text(_MAY_CREATE)):
         powers.append("may create tables and functions")
-    if conn.dialect.server_version_info >= (15,) and conn.scalar(text(_MAY_SKIP_TRIGGERS)):
+    if (conn.dialect.server_version_info or ()) >= (15,) and conn.scalar(text(_MAY_SKIP_TRIGGERS)):
         powers.append("may set session_replication_role, which skips triggers")
     return powers
 
@@ -101,7 +103,8 @@ def create_role_if_missing(conn: Connection, role: str, password: str | None) ->
         return False
     statement = f"CREATE ROLE {_quoted(conn, role)} LOGIN"
     if password:
-        pgconn = conn.connection.driver_connection.pgconn
+        driver: Any = conn.connection.driver_connection
+        pgconn = driver.pgconn
         hashed = pgconn.encrypt_password(password.encode(), role.encode()).decode()
         statement += f" PASSWORD '{hashed}'"
     conn.exec_driver_sql(statement)

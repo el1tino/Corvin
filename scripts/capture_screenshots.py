@@ -236,15 +236,15 @@ def main() -> None:
                 page.goto(f"{base}/incidents/{incident_id}")
                 # Screen-sized, like the other README shots, so they line up in a grid.
                 page.screenshot(path=str(OUT_DIR / "incident.png"))
-                cards = page.locator(".container > .card")
-                cards.filter(has_text="Run classification engine").screenshot(
-                    path=str(OUT_DIR / "classification.png")
-                )
-                cards.filter(has_text="Deadline clocks").screenshot(path=str(OUT_DIR / "clocks.png"))
-                # By heading: other cards mention the audit trail in their text.
-                cards.filter(has=page.get_by_role("heading", name="Audit trail", exact=True)).screenshot(
-                    path=str(OUT_DIR / "audit.png")
-                )
+                # Each card by its heading: a section is named after it.
+                for heading, name in (
+                    ("Classification", "classification"),
+                    ("Deadline clocks", "clocks"),
+                    ("Audit trail", "audit"),
+                ):
+                    page.get_by_role("region", name=heading, exact=True).screenshot(
+                        path=str(OUT_DIR / f"{name}.png"), timeout=10_000
+                    )
 
                 page.context.clear_cookies()
                 page.goto(f"{base}/login")
@@ -260,8 +260,11 @@ def main() -> None:
                 page.wait_for_url(f"{base}/audit?msg=*")
                 page.screenshot(path=str(OUT_DIR / "audit-trail.png"))
 
-                phone = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
-                phone.context.add_cookies(page.context.cookies())
+                phone = browser.new_context(
+                    viewport={"width": 390, "height": 844},
+                    device_scale_factor=2,
+                    storage_state=page.context.storage_state(),
+                ).new_page()
                 phone.goto(f"{base}/dashboard")
                 phone.screenshot(path=str(OUT_DIR / "dashboard-phone.png"))
                 browser.close()

@@ -114,7 +114,7 @@ def api_permission(action: Action) -> Callable[..., User]:
             )
         return user
 
-    _checker.corvin_action = action
+    _checker.corvin_action = action  # type: ignore[attr-defined]
     return _checker
 
 
@@ -126,5 +126,5 @@ def page_permission(action: Action) -> Callable[..., User]:
         permissions.require(user, action)
         return user
 
-    _checker.corvin_action = action
+    _checker.corvin_action = action  # type: ignore[attr-defined]
     return _checker

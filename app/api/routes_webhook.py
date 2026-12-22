@@ -134,9 +134,9 @@ def _handle(db: Session, headers: Mapping[str, str], body: bytes | None, setting
         detail = _problems(exc)
         refused(DeliveryOutcome.INVALID, 422, detail, quarantine=True)
         return _refuse(422, detail)
-    if (detail := _claims_problem(payload, call.source, now)) is not None:
-        refused(DeliveryOutcome.INVALID, 422, detail, quarantine=True)
-        return _refuse(422, detail)
+    if (problem := _claims_problem(payload, call.source, now)) is not None:
+        refused(DeliveryOutcome.INVALID, 422, problem, quarantine=True)
+        return _refuse(422, problem)
 
     result = webhook_service.accept(
         db, source=call.source, message_id=call.message_id, payload=payload, body=body, now=now

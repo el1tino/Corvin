@@ -3,17 +3,20 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api.routes_approvals import router as approvals_router
 from .api.routes_audit import router as audit_router
@@ -21,6 +24,7 @@ from .api.routes_audit import trail_router as audit_trail_router
 from .api.routes_audit_pages import router as audit_pages_router
 from .api.routes_config import router as config_router
 from .api.routes_dashboard import router as dashboard_router
+from .api.routes_dashboard import templates
 from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
 from .api.routes_user_pages import router as user_pages_router
@@ -299,9 +303,70 @@ async def _erased(request: Request, exc: IncidentErased):
     return RedirectResponse(f"/dashboard?err={quote(message)}", status_code=303)
 
 
+def _error_page(request: Request, status_code: int, heading: str, *lines: str):
+    """A page for a person instead of a line of JSON. It needs no database
+    and no session, so it can always be shown."""
+    page = templates.TemplateResponse(
+        request, "error.html", {"heading": heading, "lines": lines}, status_code=status_code
+    )
+    apply_security_headers(page.headers, request.url.path, production=get_settings().is_production)
+    return page
+
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(InterfaceError)
+async def _database_unavailable(request: Request, exc: SQLAlchemyError):
+    """The database cannot be reached, or gave up on what it was asked. The
+    sender of an alert is told to try again; a person is told what still
+    runs without Corvin."""
+    logger.error("The database failed during %s %s: %s", request.method, request.url.path, exc)
+    if request.url.path.startswith(JSON_PREFIXES):
+        response = JSONResponse({"detail": "The database is not available; try again"}, status_code=503)
+    else:
+        response = _error_page(
+            request,
+            503,
+            "Corvin can't reach its database",
+            "If you were saving something, assume it was not saved and check it once Corvin is back.",
+            "Deadlines keep running. If one is close, report with your printed fallback forms or the "
+            "authority's own, and record it in Corvin afterwards with the time it was sent.",
+        )
+    response.headers["Retry-After"] = "60"
+    return response
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(request: Request, exc: StarletteHTTPException):
+    """A browser gets a page; the API keeps FastAPI's JSON."""
+    path = request.url.path
+    if path.startswith(JSON_PREFIXES) or "text/html" not in request.headers.get("accept", ""):
+        return await http_exception_handler(request, exc)
+    if exc.status_code == 404:
+        return _error_page(
+            request,
+            404,
+            "Page not found",
+            "The link may be mistyped, or what it led to no longer exists.",
+        )
+    return _error_page(request, exc.status_code, "That did not work", str(exc.detail))
+
+
 @app.exception_handler(LoginRequired)
-async def _redirect_to_login(_: Request, __: LoginRequired) -> RedirectResponse:
-    return RedirectResponse("/login", status_code=303)
+async def _redirect_to_login(request: Request, __: LoginRequired) -> RedirectResponse:
+    """To the login page, and back to where they were going afterwards: most
+    people arrive from the link in a deadline reminder."""
+    path = request.url.path
+    if request.method == "GET":
+        params = {"next": f"{path}?{request.url.query}" if request.url.query else path}
+    else:
+        incident = re.match(r"/incidents/[0-9a-f-]{36}(?=/)", path)
+        params = {
+            "err": "You were signed out, so what you just sent was not saved. Log in and send it again",
+            "next": incident.group(0) if incident else "/dashboard",
+        }
+    if params["next"] in ("/", "/dashboard"):
+        del params["next"]
+    return RedirectResponse(f"/login?{urlencode(params)}" if params else "/login", status_code=303)
 
 
 @app.get("/healthz")

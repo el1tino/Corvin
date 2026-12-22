@@ -238,3 +238,39 @@ def test_audit_link_in_menu_and_empty_state(app_client):
     html = app_client.get("/audit?q=no-such-thing").text
     assert 'href="/audit" aria-current="page">Audit<' in html
     assert "No events match this filter." in html
+
+
+def test_the_page_opens_on_what_people_did_and_says_what_it_leaves_out(app_client):
+    post_webhook(app_client)
+    app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
+    html = app_client.get("/audit").text
+    assert "incident.created" in html and "records.committed" not in html
+    assert re.search(r"[1-9]\d* record commitments? .*? not listed here", html, re.S)
+    assert 'href="/audit?kind=all"' in html
+    everything = app_client.get("/audit?kind=all").text
+    assert "records.committed" in everything and "not listed here" not in everything
+    # A search that only finds commitments says so instead of "nothing".
+    found = app_client.get("/audit?q=records.committed").text
+    assert (
+        "No events match this filter" in found and 'href="/audit?kind=all&amp;q=records.committed"' in found
+    )
+
+
+def test_the_api_still_lists_everything_by_default(app_client):
+    post_webhook(app_client)
+    events = app_client.get("/api/audit", headers=bearer(app_client, "compliance")).json()
+    assert "records.committed" in {e["event_type"] for e in events}
+
+
+def test_a_changed_time_reads_as_a_time(app_client):
+    incident = post_webhook(app_client)
+    app_client.patch(
+        f"/api/incidents/{incident['id']}/facts",
+        headers=bearer(app_client, "analyst"),
+        json={"facts": {}, "awareness_at": "2026-01-02T03:04:05Z"},
+    )
+    app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
+    html = app_client.get("/audit").text
+    assert re.search(
+        r"changed the awareness time from \d{4}-\d\d-\d\d \d\d:\d\d UTC to 2026-01-02 03:04 UTC", html
+    )

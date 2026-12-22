@@ -382,7 +382,7 @@ def test_the_page_form_explains_what_it_refused(app_client):
     classify_and_confirm(app_client, incident_id, bearer(app_client, "compliance"), reason=CONFIRM_REASON)
     _login(app_client)
     garbled = app_client.post(f"/incidents/{incident_id}/awareness", data={"awareness_at": "yesterday"})
-    assert "Nothing saved. Give the time as date and time (UTC)" in garbled.text
+    assert "Nothing saved. The awareness time is not a date and time" in garbled.text
     later = {"awareness_at": "2026-03-10T11:00"}
     no_reason = app_client.post(f"/incidents/{incident_id}/awareness", data=later)
     assert "Nothing saved." in no_reason.text

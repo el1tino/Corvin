@@ -30,9 +30,9 @@ from .routes_dashboard import _check_items, _decide_check, _redirect, _render, t
 router = APIRouter(tags=["dashboard"])
 
 
-def audit_url(kind: str = audit_log_service.DEFAULT_KIND, q: str = "", page: int = 1) -> str:
-    params = {}
-    if kind != audit_log_service.DEFAULT_KIND:
+def audit_url(kind: str = audit_log_service.PAGE_KIND, q: str = "", page: int = 1) -> str:
+    params: dict[str, str | int] = {}
+    if kind != audit_log_service.PAGE_KIND:
         params["kind"] = kind
     if q:
         params["q"] = q
@@ -52,14 +52,14 @@ RECENT_DELIVERIES = 25
 @router.get("/audit")
 def audit_page(
     request: Request,
-    kind: str = audit_log_service.DEFAULT_KIND,
+    kind: str = audit_log_service.PAGE_KIND,
     q: str = "",
     page: int = 1,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.VIEW_AUDIT_TRAIL)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    kind = audit_log_service.normalize_kind(kind)
+    kind = audit_log_service.normalize_kind(kind, audit_log_service.PAGE_KIND)
     q = q.strip()[: audit_log_service.MAX_QUERY_LENGTH]
     return _render(
         request,
@@ -69,6 +69,7 @@ def audit_page(
         kind=kind,
         kinds=audit_log_service.KINDS,
         q=q,
+        hidden=audit_log_service.count_events(db, "records", q) if kind == audit_log_service.PAGE_KIND else 0,
         page=audit_log_service.load_page(db, kind, q, page),
         last_check=audit_log_service.last_verification(db),
         last_collected=audit_log_service.last_verifier_export(db),

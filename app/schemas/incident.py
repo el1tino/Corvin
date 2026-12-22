@@ -1,25 +1,28 @@
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from .facts import IncidentFacts
+
+# A time without an offset is read as UTC, as in the webhook's.
+Time = Annotated[datetime, AfterValidator(lambda t: t if t.tzinfo else t.replace(tzinfo=UTC))]
 
 
 class IncidentCreateManual(BaseModel):
     title: str
     description: str = ""
-    detected_at: datetime | None = None
-    awareness_at: datetime | None = None
+    detected_at: Time | None = None
+    awareness_at: Time | None = None
     facts: IncidentFacts = IncidentFacts()
 
 
 class IncidentFactsUpdate(BaseModel):
     facts: IncidentFacts
-    awareness_at: datetime | None = None
-    detected_at: datetime | None = None
+    awareness_at: Time | None = None
+    detected_at: Time | None = None
     # Needed when a new time would move a deadline later on a confirmed
     # incident: the change then waits for a second person (brief item C6).
     reason: str | None = Field(default=None, max_length=5000)
@@ -27,7 +30,7 @@ class IncidentFactsUpdate(BaseModel):
 
 class AwarenessIn(BaseModel):
     # Omitted: confirm the awareness time as it stands (brief item H2).
-    awareness_at: datetime | None = None
+    awareness_at: Time | None = None
     reason: str | None = Field(default=None, max_length=5000)
 
 
@@ -69,7 +72,7 @@ class SubmissionIn(BaseModel):
     the approved text."""
 
     # The submission time the authority shows.
-    submitted_at: datetime | None = None
+    submitted_at: Time | None = None
     # SHA-256 of the exact file that was sent, lower-case hex.
     sent_file_sha256: str | None = _SHA256
     authority_reference: str | None = Field(default=None, max_length=200)

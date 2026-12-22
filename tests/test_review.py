@@ -428,9 +428,9 @@ def test_the_incident_page_shows_the_review_and_the_proposal(app_client):
 
     page = app_client.get(f"/incidents/{incident_id}").text
 
-    assert '<h3 id="review-heading">Classification under review</h3>' in page
+    assert '<h2 id="review-heading">Classification under review</h2>' in page
     assert "Owner of the decision: Cara Compliance." in page
-    assert "<h4>Facts from a repeat alert</h4>" in page
+    assert "<h3>Facts from a repeat alert</h3>" in page
     assert f'action="/incidents/{incident_id}/proposal/accept"' in page
     assert f'action="/incidents/{incident_id}/proposal/reject"' in page
     assert "Facts have changed since this run" not in page
@@ -443,7 +443,7 @@ def test_the_incident_page_shows_the_review_and_the_proposal(app_client):
     resp = app_client.post(f"/incidents/{incident_id}/proposal/accept", follow_redirects=False)
     assert resp.status_code == 303 and "msg=" in resp.headers["location"]
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "<h4>Facts from a repeat alert</h4>" not in page and 'id="review-heading"' in page
+    assert "<h3>Facts from a repeat alert</h3>" not in page and 'id="review-heading"' in page
 
 
 def test_the_dashboard_says_what_to_do(app_client):

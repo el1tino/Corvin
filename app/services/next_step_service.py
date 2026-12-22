@@ -1,0 +1,134 @@
+"""The top of the incident page: what is due next, what that is based on and
+what is missing (brief section 9, Interface).
+
+The dashboard's row for an incident already decides the next action and the
+nearest deadline; this adds the basis and the gaps, so the page and the
+dashboard can never disagree.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+
+from ..models import DraftStatus, Incident, IncidentStatus
+from ..models.draft import DRAFTED
+from ..schemas.facts import FACT_FIELDS
+from . import approval_service, clock_service, dashboard_service, incident_service
+from .dashboard_service import DashboardRow, NextAction
+
+FACT_LABELS = {f.name: f.label for f in FACT_FIELDS}
+_FORM_ORDER = {f.name: i for i, f in enumerate(FACT_FIELDS)}
+# Longer lists end in "and N more"; the page lists them all further down.
+SHOWN = 3
+
+OVERDUE = "overdue"
+STATUTORY = "statutory"
+PROVISIONAL = "provisional"
+
+
+@dataclass(frozen=True)
+class Gap:
+    """Something the next step still needs, and the section to put it right."""
+
+    text: str
+    section: str
+
+
+@dataclass(frozen=True)
+class NextStep:
+    action: NextAction
+    missing: list[Gap]
+    # None of these when no deadline is open.
+    milestone: str | None = None
+    due_at: datetime | None = None
+    state: str | None = None  # OVERDUE, STATUTORY or PROVISIONAL
+    basis: str | None = None
+    anchor_event: str | None = None
+    anchor_at: datetime | None = None
+
+
+def fact_label(name: str) -> str:
+    return FACT_LABELS.get(name, name.replace("_", " "))
+
+
+def in_form_order(names: Iterable[str]) -> list[str]:
+    return sorted(names, key=lambda name: (_FORM_ORDER.get(name, len(_FORM_ORDER)), name))
+
+
+def _listed(items: list[str]) -> str:
+    """'a, b, c and 2 more'."""
+    shown = ", ".join(items[:SHOWN])
+    return f"{shown} and {len(items) - SHOWN} more" if len(items) > SHOWN else shown
+
+
+def placeholder_name(marker: str) -> str:
+    """'[PLACEHOLDER: reporting entity LEI]' as 'reporting entity LEI'."""
+    return marker.removeprefix("[PLACEHOLDER: ").removesuffix("]")
+
+
+def _gaps(incident: Incident, row: DashboardRow) -> list[Gap]:
+    gaps: list[Gap] = []
+    if incident.status is not IncidentStatus.CLOSED:
+        if incident.awareness_at is None:
+            gaps.append(Gap("The awareness time: without it no deadline can be worked out", "times"))
+        elif incident.awareness_confirmed_by_id is None:
+            gaps.append(Gap("A person's confirmation of the awareness time", "times"))
+        if not incident.facts:
+            gaps.append(Gap("Facts about the incident: none are recorded yet", "facts"))
+        latest = incident_service.latest_classification_run(incident)
+        for framework, names in incident_service.missing_facts(latest).items():
+            wanted = _listed([fact_label(name) for name in in_form_order(names)])
+            gaps.append(Gap(f"Facts that decide {framework.upper()}: {wanted}", "facts"))
+        for check in approval_service.blocking(incident):
+            gaps.append(Gap(f"A second person's check: {approval_service.KIND_LABELS[check.kind]}", "checks"))
+
+    if row.nearest is not None:
+        # The text on its way to the authority. No draft yet, or a draft
+        # waiting only for approval or sending, is the next action itself.
+        drafts = [d for d in incident.drafts if d.stage.value == row.nearest.stage]
+        if not any(d.status is DraftStatus.APPROVED for d in drafts):
+            waiting = [d for d in drafts if d.status in DRAFTED and d.placeholders]
+            if waiting:
+                newest = max(waiting, key=lambda d: (d.created_at, d.version))
+                blanks = _listed([placeholder_name(m) for m in newest.placeholders])
+                gaps.append(Gap(f"In the draft: {blanks}", f"draft-{newest.id}"))
+    return gaps
+
+
+def for_incident(incident: Incident, now: datetime, profile: dict) -> NextStep:
+    row = dashboard_service.build_row(incident, now, profile)
+    gaps = _gaps(incident, row)
+    live = incident.status is not IncidentStatus.CLOSED or incident.closure_exception is not None
+
+    # Whichever falls first: a statutory deadline, or the provisional one of
+    # a regime nobody has settled.
+    provisional = row.provisional
+    nearest = row.nearest if live else None
+    if nearest and not (provisional and provisional.deadline.due_at < nearest.deadline.due_at):
+        clock = clock_service.compute_incident_clocks(
+            incident, incident_service.latest_confirmed_run(incident)
+        )[nearest.framework]
+        return NextStep(
+            action=row.next_action,
+            missing=gaps,
+            milestone=f"{nearest.framework.upper()} {nearest.deadline.label.lower()}",
+            due_at=nearest.deadline.due_at,
+            state=OVERDUE if row.is_overdue else STATUTORY,
+            basis=nearest.deadline.basis,
+            anchor_event=clock.anchor_event,
+            anchor_at=clock.anchor_at,
+        )
+    if provisional:
+        return NextStep(
+            action=row.next_action,
+            missing=gaps,
+            milestone=f"{provisional.framework.upper()} {provisional.deadline.label.lower()}",
+            due_at=provisional.deadline.due_at,
+            state=PROVISIONAL,
+            basis=provisional.deadline.basis,
+            anchor_event=provisional.anchor_event,
+            anchor_at=provisional.anchor_at,
+        )
+    return NextStep(action=row.next_action, missing=gaps)

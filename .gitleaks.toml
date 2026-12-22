@@ -1,0 +1,19 @@
+# Secret scan of the whole history (CI job "security"). The default rules, plus
+# the values below: published on purpose, and accepted nowhere real. The app
+# refuses to start in production with the demo secrets (app/config.py).
+# Values, not files, so a real key pasted next to them is still found.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Demo and test values published in this repository"
+regexTarget = "line"
+regexes = [
+  '''whsec_Y29ydmluLWRlbW8tb25seS13ZWJob29rLXNlY3JldCE=''',
+  '''TEMP_PASSWORD = "temporary-pass-2026"''',
+  '''key: Ed25519PrivateKey$''',
+]
+
+[[allowlists]]
+description = "The frozen sample trail: keys made for it and used nowhere else"
+paths = ['''^tests/fixtures/sample-trail/''']

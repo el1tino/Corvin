@@ -63,7 +63,7 @@ class ReminderStage:
             return due_at
         if self.token == "half":
             return starts_at + (due_at - starts_at) / 2 if starts_at is not None else None
-        return due_at - self.before
+        return due_at - self.before if self.before is not None else None
 
 
 def parse_reminder_stages(text: str) -> tuple[ReminderStage, ...]:
@@ -186,7 +186,7 @@ class Settings(BaseSettings):
     # item C3): how long the team has to re-confirm or replace the decision
     # before the review is reported overdue.
     review_window_minutes: int = 240
-    reminder_interval_seconds: int = Field(60, ge=0)  # 0: no loop (use the CLI from cron)
+    reminder_interval_seconds: int = Field(default=60, ge=0)  # 0: no loop (use the CLI from cron)
     reminder_include_title: bool = False
     reminder_webhook_url: str = ""  # Slack-compatible incoming webhook
     reminder_email_to: str = ""  # comma-separated
@@ -194,11 +194,11 @@ class Settings(BaseSettings):
     # Each channel is tried this many times, waiting 1, 2, 4, 8... minutes
     # (at most 30) between tries, before it counts as failed for good and
     # the other channels and the management contact are told.
-    reminder_max_attempts: int = Field(6, ge=1, le=20)
+    reminder_max_attempts: int = Field(default=6, ge=1, le=20)
     # Nobody acknowledged a reminder on the incident page within this many
     # minutes: it goes to the deputy contact, and after twice as long to
     # management. A contact with no channel is skipped.
-    reminder_escalate_after_minutes: int = Field(15, ge=1, le=1440)
+    reminder_escalate_after_minutes: int = Field(default=15, ge=1, le=1440)
     reminder_deputy_email: str = ""  # comma-separated; sent through SMTP_HOST
     reminder_deputy_webhook_url: str = ""
     reminder_management_email: str = ""

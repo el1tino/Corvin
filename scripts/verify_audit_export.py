@@ -572,7 +572,7 @@ def load_public_keys(texts: list[str]) -> dict:
 def check_checkpoint(checkpoint: dict, links: list[dict], keys: dict) -> None:
     from cryptography.exceptions import InvalidSignature
 
-    fields = CHECKPOINT_SIGNED_FIELDS.get(checkpoint.get("format"))
+    fields = CHECKPOINT_SIGNED_FIELDS.get(str(checkpoint.get("format")))
     if fields is None:
         raise Failure(f"a checkpoint has an unknown format {checkpoint.get('format')!r}")
     public_key = keys.get(checkpoint.get("key_id"))

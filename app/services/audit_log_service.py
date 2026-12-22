@@ -14,7 +14,7 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -43,7 +43,9 @@ MAX_QUERY_LENGTH = 200
 
 # What the filter tabs mean, by event-type prefix.
 KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "all": ("All", ()),
+    # What the Audit page opens on: everything but the record commitments,
+    # which are half the trail and say nothing to a reader.
+    "activity": ("Activity", ()),
     "incidents": ("Incidents", ("incident.", "classification.", "draft.", "reminder.")),
     "accounts": ("Accounts", ("user.",)),
     "settings": ("Settings", ("config.",)),
@@ -53,8 +55,10 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     # The keyed hashes committing incidents, classification runs, drafts
     # and checks to the chain (brief item H4).
     "records": ("Record commitments", ("records.",)),
+    "all": ("Everything", ()),
 }
 DEFAULT_KIND = "all"
+PAGE_KIND = "activity"
 
 # The daily check from another host (scripts/daily_verify.py). It has a token,
 # not an account.
@@ -78,13 +82,16 @@ class AuditPage:
         return min(self.number * self.size, self.total)
 
 
-def normalize_kind(kind: str | None) -> str:
-    return kind if kind in KINDS else DEFAULT_KIND
+def normalize_kind(kind: str | None, default: str = DEFAULT_KIND) -> str:
+    return kind if kind in KINDS else default
 
 
 def filter_clause(db: Session, kind: str, query: str) -> ColumnElement[bool]:
     clauses = []
-    prefixes = KINDS[normalize_kind(kind)][1]
+    kind = normalize_kind(kind)
+    prefixes = KINDS[kind][1]
+    if kind == "activity":
+        clauses.append(~AuditEvent.event_type.startswith("records.", autoescape=True))
     if prefixes:
         clauses.append(or_(*(AuditEvent.event_type.startswith(p, autoescape=True) for p in prefixes)))
     term = query.strip()[:MAX_QUERY_LENGTH]
@@ -194,6 +201,9 @@ class CheckpointStatus:
     signer: str | None = None
     previous_public_keys: tuple[str, ...] = ()
     timestamps_from: str | None = None  # the timestamp authority's host
+    unsigned: int = 0  # events after the last checkpoint
+    unsigned_since: datetime | None = None  # the oldest of them
+    stopped: bool = False  # the app should have signed them by now
 
     @property
     def last_stamped_at(self) -> datetime | None:
@@ -243,14 +253,34 @@ def first_timestamps(db: Session, incident_id: str) -> list[dict[str, Any]]:
     return found
 
 
-def checkpoint_status(db: Session, settings: Settings) -> CheckpointStatus:
+def _unsigned(db: Session, last: dict[str, Any] | None) -> tuple[int, datetime | None]:
+    """How many events no checkpoint covers yet, and since when. A
+    checkpoint's own log entry comes after what it covers and doesn't count."""
+    later = (AuditEvent.seq > (last["seq"] if last else 0), AuditEvent.event_type != "audit.checkpoint")
+    count = db.scalar(select(func.count()).select_from(AuditEvent).where(*later)) or 0
+    since = db.scalar(select(AuditEvent.created_at).where(*later).order_by(AuditEvent.seq).limit(1))
+    return count, since
+
+
+def checkpoint_status(db: Session, settings: Settings, *, now: datetime | None = None) -> CheckpointStatus:
     signer = signer_for(settings)
     last = latest_checkpoint(db)
     if signer is None:
         return CheckpointStatus(on=False, last=last)
     keys = public_keys(settings)
+    unsigned, since = _unsigned(db, last)
+    stored = (
+        settings.audit_checkpoint_file or settings.audit_checkpoint_webhook_url or settings.audit_signer_url
+    )
+    interval = settings.audit_checkpoint_interval_seconds
+    overdue = since is not None and (now or datetime.now(UTC)) - since > timedelta(seconds=3 * interval)
     return CheckpointStatus(
         on=True,
+        unsigned=unsigned,
+        unsigned_since=since,
+        # Without somewhere to keep checkpoints, or run by cron, the app does
+        # not sign by itself, so it cannot be late.
+        stopped=bool(interval and overdue and stored),
         public_key=signer.public_key,
         key_id=key_id(signer.public_key),
         last=last,

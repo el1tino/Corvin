@@ -46,8 +46,12 @@ does not contain or fix incidents: your incident-response tools keep doing that.
   - A standalone script lets anyone verify an export offline.
 - **Personal data that can be erased.** Incident content is encrypted with a
   key per incident; erasing destroys the keys, and the chain still verifies.
-- **Tested.** Over 900 tests on SQLite and Postgres with 97% coverage, plus a
-  JavaScript cross-check of the hash format, all in CI.
+- **Ready for a bad day.** Blank report forms and the authority contacts can
+  be printed beforehand, and a dead alert channel or a stopped signer shows on
+  the page.
+- **Tested.** Over 1,000 tests on SQLite and Postgres with 97% coverage, plus a
+  JavaScript cross-check of the hash format, all in CI. A table ties
+  [each legal rule to its article and its test](docs/rules.md).
 
 ## Try it in five minutes
 
@@ -222,11 +226,12 @@ ruff check . && ruff format --check .
 CORVIN_TEST_DATABASE_URL=postgresql+psycopg://corvin:corvin@localhost:5432/corvin pytest
 ```
 
-CI runs lint, a `pip-audit` scan of every pinned dependency, the suite on SQLite
-with coverage (failing below 95%), the suite again on Postgres 16 with the app's
-restricted database role, and a Docker image that must run as a non-root user and
-start under Docker Compose. Dependabot proposes dependency,
-GitHub Actions and base-image updates weekly.
+CI runs lint, type checks, a `pip-audit` scan of every dependency, a secret scan
+of the whole history, the suite on SQLite with coverage (failing below 95%), the
+suite again on Postgres 16 with the app's restricted database role, the export
+verifier on a frozen sample trail, and a Docker image that must run as a non-root
+user and start under Docker Compose. Dependabot proposes dependency, GitHub
+Actions and base-image updates weekly.
 
 Screenshots in `docs/screenshots/` are regenerated with
 `python -m scripts.capture_screenshots` (needs `playwright` and a Chromium).
@@ -238,7 +243,9 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | Page | What it covers |
 |---|---|
 | [What Corvin does](docs/features.md) | The full feature tour |
-| [Design decisions](docs/design-decisions.md) | The choices behind Corvin, and why |
+| [Rules, sources and tests](docs/rules.md) | Every legal rule with its article and the test that guards it |
+| [Decision records](docs/decisions.md) | The big choices, what they cost, and what is still open |
+| [Design decisions](docs/design-decisions.md) | How the parts work, and why they are built that way |
 | [Webhook contract](docs/webhook-contract.md) | How alert sources send incidents |
 | [Configuration](docs/configuration.md) | Every setting |
 | [Tests](docs/testing.md) | What each test file covers |
@@ -251,7 +258,6 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | [Threat model](docs/threat-model.md) | What Corvin protects, from whom, and what is still open |
 | [Security policy](SECURITY.md) | How to report a vulnerability |
 | [Roadmap](docs/roadmap.md) | What is done, next and postponed |
-| [Phase 0 status](docs/phase0-status.md) | Each improvement-brief item and its fix |
 
 ## License
 

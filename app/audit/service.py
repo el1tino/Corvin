@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, object_session
 
 from ..config import get_settings
+from ..database import rows_changed
 from ..models.audit_event import CHAIN_HEAD_ID, AuditChainHead, AuditEvent
 from . import content
 from .checkpoint import SIG_ALG, key_id, load_signing_key, public_key_text
@@ -63,7 +64,7 @@ def _advance_head(db: Session) -> tuple[int, str]:
     advanced = db.execute(
         update(AuditChainHead).where(AuditChainHead.id == CHAIN_HEAD_ID).values(seq=AuditChainHead.seq + 1)
     )
-    if advanced.rowcount == 0:
+    if rows_changed(advanced) == 0:
         # A schema without the row (created outside create_all and the
         # migrations): rebuild it from the newest event, then advance it.
         last = db.execute(
@@ -128,7 +129,7 @@ def _append(
         db.info[CHECKPOINT_DUE] = True
 
     stored_summary, stored_payload, mac, content_row = summary, payload, None, None
-    if content.carries_content(event_type, incident_id):
+    if incident_id is not None and content.carries_content(event_type, incident_id):
         mac, content_row = content.seal_content(
             db, seq=seq, incident_id=incident_id, summary=summary, payload=payload
         )

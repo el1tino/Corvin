@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,6 +29,7 @@ from ..models import (
     User,
 )
 from ..models.customer_config import SINGLETON_ID
+from ..plain_text import one_line, readable
 from ..rules_engine import evaluate_all, load_all_rulesets
 from . import (
     approval_service,
@@ -44,6 +46,27 @@ from .permissions import Action
 from .review_service import ProposalPendingError, ReviewOpenError
 
 _RULESETS = load_all_rulesets()
+
+
+class IncidentInputError(ValueError):
+    """Something a person entered can't be right (the message says why)."""
+
+
+MAX_TITLE_LENGTH = Incident.title.type.length
+# An alert is never turned away for having no title anyone can read.
+UNTITLED = "Untitled alert"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _refuse_future(**times: datetime | None) -> None:
+    """The clocks run from these times, so one still to come would show
+    deadlines later than they are."""
+    for name, value in times.items():
+        if value is not None and value > _now() + CLOCK_SKEW:
+            raise IncidentInputError(f"The {_TIME_NAMES[name]} is in the future")
 
 
 def create_incident(
@@ -64,12 +87,18 @@ def create_incident(
     claimed_detected_at: datetime | None = None,
     claimed_awareness_at: datetime | None = None,
 ) -> Incident:
+    title, description = one_line(title), readable(description)
     if created_by is not None:
         permissions.require(created_by, Action.CREATE_INCIDENT)
+        _refuse_future(detected_at=detected_at, awareness_at=awareness_at)
+        if not title:
+            raise IncidentInputError("The title is empty")
+        if len(title) > MAX_TITLE_LENGTH:
+            raise IncidentInputError(f"The title is longer than {MAX_TITLE_LENGTH} characters")
     # A person who enters an awareness time has confirmed it, by name.
     confirmed = created_by is not None and awareness_at is not None
     incident = Incident(
-        title=title,
+        title=title or UNTITLED,
         description=description,
         source=source,
         source_system=source_system,
@@ -82,7 +111,7 @@ def create_incident(
         received_at=received_at,
         claimed_detected_at=claimed_detected_at,
         claimed_awareness_at=claimed_awareness_at,
-        awareness_confirmed_by_id=created_by.id if confirmed else None,
+        awareness_confirmed_by_id=created_by.id if confirmed and created_by else None,
         awareness_confirmed_at=datetime.now(UTC) if confirmed else None,
         created_by_id=created_by.id if created_by else None,
     )
@@ -92,7 +121,7 @@ def create_incident(
     append_event(
         db,
         event_type="incident.created",
-        summary=f"Incident '{title}' created via {source.value}"
+        summary=f"Incident '{incident.title}' created via {source.value}"
         + (f" ({source_system})" if source_system else ""),
         payload={
             "source": source.value,
@@ -171,6 +200,7 @@ def _record_repeat_delivery(
     ).hexdigest()
     actor_label = f"webhook:{incident.source_system or 'unknown'}"
     proposed, evaluation, reasons = _propose_from_repeat(db, incident, facts)
+    governing = latest_confirmed_run(incident)
     summary = f"Repeat delivery of {incident.source_system} alert {incident.source_reference}; "
     if reasons:
         summary += "its facts would change the classification and wait to be accepted or rejected"
@@ -193,7 +223,7 @@ def _record_repeat_delivery(
             incident_id=incident.id,
             actor_label=actor_label,
         )
-        if reasons:
+        if reasons and evaluation is not None and governing is not None:
             now = datetime.now(UTC)
             incident.fact_proposal = {
                 "facts": proposed,
@@ -214,7 +244,7 @@ def _record_repeat_delivery(
                 db,
                 incident,
                 reasons=reasons,
-                governing=latest_confirmed_run(incident),
+                governing=governing,
                 trigger="a repeat alert",
                 actor_id=None,
                 actor_label=actor_label,
@@ -320,6 +350,7 @@ def update_facts(
         for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
         if new_value is not None and getattr(incident, name) != new_value
     }
+    _refuse_future(**changed_times)
     moves, reason = _time_moves(incident, changed_times, reason)
 
     before = dict(incident.facts)
@@ -346,11 +377,7 @@ def update_facts(
     return check
 
 
-class AwarenessError(ValueError):
-    """An awareness time that cannot be confirmed (the message says why)."""
-
-
-class AwarenessClosedError(AwarenessError):
+class AwarenessClosedError(IncidentInputError):
     """The incident is closed; its times no longer change."""
 
 
@@ -375,9 +402,8 @@ def confirm_awareness(
         raise AwarenessClosedError("The incident is closed")
     target = awareness_at or incident.awareness_at
     if target is None:
-        raise AwarenessError("Give the time the organisation became aware of the incident")
-    if target > datetime.now(UTC) + CLOCK_SKEW:
-        raise AwarenessError("The awareness time is in the future")
+        raise IncidentInputError("Give the time the organisation became aware of the incident")
+    _refuse_future(awareness_at=target)
     if target != incident.awareness_at:
         changed = {"awareness_at": target}
         moves, reason = _time_moves(incident, changed, reason)
@@ -456,13 +482,13 @@ def _hold_or_set_times(
         effects=[m.text for m in moves],
         frameworks=list(dict.fromkeys(m.framework for m in looser)),
         actor=actor,
-        reason=reason,
+        reason=reason or "",
         now=datetime.now(UTC),
     )
 
 
 def _set_times(
-    db: Session, incident: Incident, values: dict[str, datetime | None], *, actor: User, how: str = ""
+    db: Session, incident: Incident, values: Mapping[str, datetime | None], *, actor: User, how: str = ""
 ) -> None:
     """Detection and awareness times anchor the statutory clocks, so a change
     to either is audited with both values, separately from the facts, and
@@ -486,15 +512,14 @@ def _set_times(
         incident.awareness_confirmed_by_id = actor.id if confirmed else None
         incident.awareness_confirmed_at = datetime.now(UTC) if confirmed else None
     described = "; ".join(
-        f"{name.replace('_at', '').replace('detected', 'detection')} time "
-        f"{change['from'] or 'unset'} -> {change['to'] or 'unset'}"
+        f"the {_TIME_NAMES[name]} from {_shown(change['from'])} to {_shown(change['to'])}"
         for name, change in timestamp_changes.items()
     )
     append_event(
         db,
         event_type="incident.timestamps_changed",
         summary=(
-            f"{actor.display_label()} changed {described} (deadlines move with these)"
+            f"{actor.display_label()} changed {described} (the deadlines move with it)"
             + (f", {how}" if how else "")
         ),
         payload=timestamp_changes,
@@ -510,8 +535,10 @@ def _held_times(db: Session, check: Approval) -> dict[str, str | None]:
 
 
 def _apply_held_times(db: Session, check: Approval, values: dict, actor: User, how: str) -> None:
-    times = {name: datetime.fromisoformat(iso) if iso else None for name, iso in values.items()}
-    _set_times(db, check.incident, times, actor=actor, how=how)
+    times: dict[str, datetime | None] = {
+        name: datetime.fromisoformat(iso) if iso else None for name, iso in values.items()
+    }
+    _set_times(db, check.about(), times, actor=actor, how=how)
 
 
 approval_service.register(approval_service.KIND_TIMESTAMPS, current=_held_times, apply=_apply_held_times)
@@ -820,7 +847,9 @@ def confirm_classification(
         )
     approval_service.lapse_replaced(db, incident, run, actor=actor, now=now)
     if contested:
-        approval_service.request_check(db, incident, run, contested, actor=actor, reason=reason, now=now)
+        approval_service.request_check(
+            db, incident, run, contested, actor=actor, reason=reason or "", now=now
+        )
     deadline_service.record(db, incident, trigger="classification confirmed", actor=actor)
     db.commit()
     db.refresh(run)

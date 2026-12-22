@@ -64,18 +64,19 @@ mail providers may be outside the EU, and a title can describe the breach.
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import ColumnElement, and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..audit.service import append_event
 from ..clocks.utils import to_local
 from ..config import ReminderStage, Settings, get_settings, parse_reminder_stages
-from ..database import get_session_factory
+from ..database import get_session_factory, rows_changed
 from ..models import (
     Approval,
     ApprovalStatus,
@@ -99,6 +100,7 @@ from ..notifications import (
     check_heartbeat_url,
     ping_heartbeat,
 )
+from ..plain_text import one_line
 from . import (
     approval_service,
     clock_service,
@@ -146,6 +148,8 @@ DEFAULT_STAGES = parse_reminder_stages(Settings.model_fields["reminder_stages"].
 CLAIM_FOR = timedelta(minutes=5)
 LEASE_FOR = timedelta(minutes=5)
 MAX_BACKOFF = timedelta(minutes=30)
+# Failures in a row after which a pass leaves a channel alone.
+GIVE_UP_AFTER = 3
 
 Audiences = Mapping[str, Sequence[Notifier]]
 
@@ -229,6 +233,8 @@ def _signoff_reminder(
 def _review_reminders(incident: Incident, now: datetime) -> list[DueReminder]:
     """The alert when a review opens (due at once, whatever the time) and
     the one when its clock passes."""
+    if incident.review_opened_at is None or incident.review_due_at is None:
+        return []
     due = [DueReminder(incident, REVIEW_OPENED, REVIEW, REVIEW_MILESTONE, incident.review_opened_at)]
     if now >= incident.review_due_at:
         due.append(DueReminder(incident, REVIEW_OVERDUE, REVIEW, REVIEW_MILESTONE, incident.review_due_at))
@@ -327,6 +333,7 @@ def find_due_reminders(
 
 def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: str) -> tuple[str, str]:
     first = reminder.provisional
+    assert first is not None  # set for every sign-off reminder
     what = f"{first.framework.upper()} {first.deadline.label.lower()}"
     if reminder.kind == SIGNOFF_PASSED:
         when = dashboard_service.provisional_due(reminder.due_at, now)
@@ -334,16 +341,19 @@ def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: 
     else:
         when = relative_due(reminder.due_at, now)
         status = f"is at {local} ({when})"
-    opening = (
-        f"Classification not confirmed for incident {name}. "
-        f"Its earliest provisional deadline, {what}, {status}."
-    )
-    subject = f"Corvin: classification not confirmed, provisional deadline {when}"
+    regime = first.framework.upper()
+    if first.framework in approval_service.undecided_regimes(reminder.incident):
+        subject = f"Corvin: {regime} undecided, provisional deadline {when}"
+        opening = f"The confirmed classification of incident {name} left {regime} undecided."
+        until = f"Add the missing facts, then run and confirm the classification again to settle {regime}."
+    else:
+        subject = f"Corvin: classification not confirmed, provisional deadline {when}"
+        opening = f"Classification not confirmed for incident {name}."
+        until = "No deadline clock runs until a person confirms the classification."
     lines = [
-        opening,
+        f"{opening} Its earliest provisional deadline, {what}, {status}.",
         "This is a provisional deadline, not a confirmed legal deadline: it is the earliest the deadline can "
-        "fall if the incident is reportable. No deadline clock runs until a person confirms the "
-        "classification.",
+        f"fall if the incident is reportable. {until}",
     ]
     return subject, "\n".join(lines)
 
@@ -355,6 +365,7 @@ def _compose_review(reminder: DueReminder, *, now: datetime, name: str, tz_name:
     # describe the breach, and the provider may be outside the EU.
     regimes = " and ".join(review_service.frameworks_in(incident.review_reasons or [])) or "its regimes"
     governs = "The confirmed decision still governs the deadlines until someone re-confirms or replaces it."
+    assert incident.review_due_at is not None  # open reviews have one
     local_due = to_local(incident.review_due_at, tz_name).strftime("%Y-%m-%d %H:%M %Z")
     if reminder.kind == REVIEW_OVERDUE:
         subject = f"Corvin: classification review overdue for incident {name}"
@@ -426,7 +437,7 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
 def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name: str) -> tuple[str, str]:
     """(subject, text) for one reminder."""
     incident = reminder.incident
-    name = f'"{incident.title}"' if settings.reminder_include_title else f"#{incident.id[:8]}"
+    name = f'"{one_line(incident.title)}"' if settings.reminder_include_title else f"#{incident.id[:8]}"
     link = f"Open it: {settings.app_base_url.rstrip('/')}/incidents/{incident.id}"
     local_due = to_local(reminder.due_at, tz_name).strftime("%Y-%m-%d %H:%M %Z")
 
@@ -448,6 +459,7 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
         return subject, f"{text}\n{link}"
 
     d = reminder.open_deadline
+    assert d is not None  # what is left is about a statutory deadline
     what = f"{d.framework.upper()} {d.deadline.label.lower()}"
     when = relative_due(d.deadline.due_at, now)
     subject = f"Corvin: {what} {when}" if reminder.kind == OVERDUE else f"Corvin: {what} due {when}"
@@ -631,14 +643,19 @@ def escalate(
     return escalated
 
 
+def _short_subject(reminder: DeadlineReminder) -> str:
+    """The subject without the name of the app, to quote in another message."""
+    return (reminder.subject or "").removeprefix("Corvin: ")
+
+
 def message_for(delivery: NotificationDelivery) -> tuple[str, str]:
     """(subject, text) for one delivery: the reminder itself for the team,
     marked as escalated for the deputy and management."""
     reminder = delivery.reminder
     if delivery.audience == TEAM:
-        return reminder.subject, reminder.body
+        return reminder.subject or "", reminder.body or ""
     role = "deputy" if delivery.audience == DEPUTY else "management"
-    subject = f"Corvin: not acknowledged: {reminder.subject.removeprefix('Corvin: ')}"
+    subject = f"Corvin: not acknowledged: {_short_subject(reminder)}"
     text = (
         f"Nobody has acknowledged this reminder in Corvin, so it now goes to you as the {role} contact. "
         "Whoever takes it on acknowledges it on the incident page.\n"
@@ -651,6 +668,34 @@ def _backoff(attempts: int) -> timedelta:
     return min(timedelta(minutes=2 ** max(attempts - 1, 0)), MAX_BACKOFF)
 
 
+def _to_send(now: datetime) -> ColumnElement[bool]:
+    """Deliveries whose time to be tried has come, or whose worker died. A
+    time further ahead than Corvin ever sets was written while the clock
+    was ahead, so it has come too."""
+    status, next_try = NotificationDelivery.status, NotificationDelivery.next_attempt_at
+    claimed_until = NotificationDelivery.claimed_until
+    return or_(
+        and_(status == DeliveryStatus.PENDING.value, or_(next_try <= now, next_try > now + 2 * MAX_BACKOFF)),
+        and_(
+            status == DeliveryStatus.SENDING.value,
+            or_(claimed_until <= now, claimed_until > now + 2 * CLAIM_FOR),
+        ),
+    )
+
+
+def _send(notifier: Notifier, subject: str, text: str) -> str | None:
+    """Send one message; the error if it failed. Whatever went wrong is this
+    message's problem: the others must still go out in this pass."""
+    try:
+        notifier.send(subject, text)
+    except NotificationFailed as exc:
+        return str(exc)
+    except Exception as exc:
+        logger.exception("Sending by %s failed unexpectedly", notifier.name)
+        return f"{notifier.name} failed ({type(exc).__name__})"
+    return None
+
+
 def _claim(db: Session, delivery: NotificationDelivery, now: datetime) -> bool:
     """Take a delivery for sending; False if another worker has it or it is
     not due. One conditional update, so two workers cannot both win."""
@@ -658,16 +703,7 @@ def _claim(db: Session, delivery: NotificationDelivery, now: datetime) -> bool:
         update(NotificationDelivery)
         .where(
             NotificationDelivery.id == delivery.id,
-            or_(
-                and_(
-                    NotificationDelivery.status == DeliveryStatus.PENDING.value,
-                    NotificationDelivery.next_attempt_at <= now,
-                ),
-                and_(
-                    NotificationDelivery.status == DeliveryStatus.SENDING.value,
-                    NotificationDelivery.claimed_until <= now,
-                ),
-            ),
+            _to_send(now),
         )
         .values(
             status=DeliveryStatus.SENDING.value,
@@ -677,7 +713,7 @@ def _claim(db: Session, delivery: NotificationDelivery, now: datetime) -> bool:
         .execution_options(synchronize_session=False)
     )
     db.commit()
-    if result.rowcount != 1:
+    if rows_changed(result) != 1:
         return False
     db.refresh(delivery)
     return True
@@ -698,15 +734,15 @@ def _payload(delivery: NotificationDelivery) -> dict:
 
 def _alert_dead_letter(delivery: NotificationDelivery, audiences: Audiences, settings: Settings) -> list[str]:
     """Tell every other channel and contact that a delivery failed for good.
-    One try each: if all of them fail too, the dashboard and the heartbeat
-    are what is left."""
+    One try each: if all of them fail too, the dashboard and the heartbeat,
+    which then stops (`nobody_reached`), are what is left."""
     reminder = delivery.reminder
     link = f"{settings.app_base_url.rstrip('/')}/incidents/{reminder.incident_id}"
     subject = "Corvin: a reminder could not be delivered"
     text = (
         f"Corvin tried {delivery.attempts} times to send a reminder to the {delivery.audience} contact by "
         f"{delivery.channel} and gave up. Last error: {delivery.last_error}.\n"
-        f"The reminder was: {reminder.subject.removeprefix('Corvin: ')}\n"
+        f"The reminder was: {_short_subject(reminder)}\n"
         f"Check the {delivery.channel} settings. Open the incident: {link}"
     )
     alerted = []
@@ -714,15 +750,15 @@ def _alert_dead_letter(delivery: NotificationDelivery, audiences: Audiences, set
         for notifier in audiences.get(audience) or []:
             if (audience, notifier.name) == (delivery.audience, delivery.channel):
                 continue
-            try:
-                notifier.send(subject, text)
+            error = _send(notifier, subject, text)
+            if error is None:
                 alerted.append(f"{audience} {notifier.name}")
-            except NotificationFailed as exc:
+            else:
                 logger.error(
                     "Telling the %s contact by %s about a dead letter failed: %s",
                     audience,
                     notifier.name,
-                    exc,
+                    error,
                 )
     return alerted
 
@@ -756,7 +792,7 @@ def _failed(
             event_type="reminder.delivery_failed",
             summary=(
                 f"Reminder could not be delivered to the {delivery.audience} contact by {delivery.channel} "
-                f"after {delivery.attempts} tries ({error}): {reminder.subject.removeprefix('Corvin: ')}"
+                f"after {delivery.attempts} tries ({error}): {_short_subject(reminder)}"
             ),
             payload={**_payload(delivery), "error": delivery.last_error, "alerted": alerted},
             incident_id=reminder.incident_id,
@@ -781,28 +817,21 @@ def deliver_pending(
     db: Session, audiences: Audiences, *, now: datetime, settings: Settings
 ) -> list[NotificationDelivery]:
     """Send every delivery that is due, each channel on its own; returns
-    the ones sent."""
+    the ones sent. A channel that fails GIVE_UP_AFTER times in a row is left
+    until the next pass: each try can take its whole timeout, and the other
+    channels' messages are waiting behind it."""
     due = list(
         db.execute(
             select(NotificationDelivery)
-            .where(
-                or_(
-                    and_(
-                        NotificationDelivery.status == DeliveryStatus.PENDING.value,
-                        NotificationDelivery.next_attempt_at <= now,
-                    ),
-                    and_(
-                        NotificationDelivery.status == DeliveryStatus.SENDING.value,
-                        NotificationDelivery.claimed_until <= now,
-                    ),
-                )
-            )
+            .where(_to_send(now))
             .order_by(NotificationDelivery.next_attempt_at, NotificationDelivery.created_at)
         ).scalars()
     )
     sent = []
+    failures_in_a_row: Counter[tuple[str, str]] = Counter()
     for delivery in due:
-        if not _claim(db, delivery, now):
+        channel = (delivery.audience, delivery.channel)
+        if failures_in_a_row[channel] >= GIVE_UP_AFTER or not _claim(db, delivery, now):
             continue
         notifier = next(
             (n for n in audiences.get(delivery.audience) or [] if n.name == delivery.channel), None
@@ -819,11 +848,12 @@ def deliver_pending(
             )
             continue
         subject, text = message_for(delivery)
-        try:
-            notifier.send(subject, text)
-        except NotificationFailed as exc:
-            _failed(db, delivery, str(exc), now=now, audiences=audiences, settings=settings)
+        error = _send(notifier, subject, text)
+        if error is not None:
+            failures_in_a_row[channel] += 1
+            _failed(db, delivery, error, now=now, audiences=audiences, settings=settings)
             continue
+        failures_in_a_row[channel] = 0
         delivery.status = DeliveryStatus.SENT.value
         delivery.sent_at = now
         delivery.claimed_until = None
@@ -975,13 +1005,28 @@ def health(db: Session, settings: Settings, *, now: datetime | None = None) -> R
     return ReminderHealth(
         configured=True,
         last_completed_at=last,
-        stale=last is None or now - last > stale_after(settings),
+        # Either way: a last run in the future was recorded by a wrong clock.
+        stale=last is None or abs(now - last) > stale_after(settings),
         failed=failed,
         unacknowledged=sorted(incidents.values(), key=lambda i: i.created_at),
     )
 
 
 # --- running it ----------------------------------------------------------------------
+
+
+def nobody_reached(db: Session) -> list[str]:
+    """Incidents with an open reminder that was tried and has reached nobody,
+    on any channel or contact. While there is one, the heartbeat stays
+    silent, so that the outside monitor raises the alarm Corvin cannot."""
+    return sorted(
+        {
+            row.incident_id
+            for row in _open_reminders(db)
+            if any(d.attempts for d in row.deliveries)
+            and not any(d.status == DeliveryStatus.SENT.value for d in row.deliveries)
+        }
+    )
 
 
 def check_settings(settings: Settings) -> dict[str, list[Notifier]]:
@@ -1013,6 +1058,7 @@ def run_once(now: datetime | None = None) -> int:
         completed = False
         try:
             sent = run_pass(db, audiences, now=now or datetime.now(UTC), settings=settings)
+            unreached = nobody_reached(db)
             completed = True
         finally:
             db.rollback()
@@ -1021,7 +1067,12 @@ def run_once(now: datetime | None = None) -> int:
         db.close()
     if sent:
         logger.info("Sent %d reminder message(s)", len(sent))
-    if settings.reminder_heartbeat_url:
+    if unreached:
+        logger.error(
+            "No channel delivers: reminders on %d incident(s) have reached nobody, so no heartbeat is sent",
+            len(unreached),
+        )
+    elif settings.reminder_heartbeat_url:
         try:
             ping_heartbeat(settings.reminder_heartbeat_url)
         except NotificationFailed as exc:

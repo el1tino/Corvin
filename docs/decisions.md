@@ -1,0 +1,95 @@
+# Decision records
+
+The big choices, why they were made and what they cost. How things work in
+detail: [design-decisions.md](design-decisions.md).
+
+## 1. Deadlines run from recorded events
+
+*December 2026.*
+
+**Problem.** The DORA clock ran from the first confirmation of any
+classification. An incident confirmed "not reportable" and later upgraded
+to major showed as a day overdue when it was not.
+
+**Decision.** Each clock runs from the event its law names, taken from the
+record: DORA from the first confirmed decision that called the incident
+major, follow-up reports from the report actually sent, NIS2 from the event
+the country's law names, GDPR from awareness. Until a person decides, a
+provisional deadline shows for every regime that may apply. The regulatory
+profile (entity type, country, regimes) is frozen when a classification is
+first confirmed, so a later change to Settings moves no running deadline.
+
+**What it costs.** Someone has to record the events: a report sent and not
+recorded keeps its deadline open. A correction to a frozen profile takes a
+reason, and one that would move a deadline later waits for a second person.
+
+## 2. Personal data is erased by destroying keys
+
+*December 2026.*
+
+**Problem.** An audit trail must never change, and personal data must be
+erasable. Rewriting old events would break the chain that makes the trail
+worth having.
+
+**Decision.** The text of an incident's audit events is encrypted under a
+key of that incident, and the chain holds only a keyed hash of it. Erasing
+the incident destroys its keys and its text. The chain still verifies, and
+the text can no longer be read or guessed. Erasing takes a legal basis, a
+note and a second person, and nothing is erased automatically.
+
+**What it costs.** Backups made before an erasure still hold the keys until
+they expire. Events from before this format keep their text; the owner
+confirmed that they are demo data. Who did what stays: staff names are part
+of the evidence.
+
+## 3. Corvin does not contain or fix incidents
+
+*December 2026.*
+
+**Problem.** Tools beside Corvin isolate machines and block accounts. Adding
+that here was an obvious next step.
+
+**Decision.** Corvin records, decides, counts down and drafts. It has no
+connection that changes another system, and it sends nothing to an
+authority by itself.
+
+**Why.** Acting on machines and accounts risks destroying evidence, needs
+far more rights than listening does, and is a different product. What the
+team did elsewhere is recorded here as facts, with its time.
+
+**What it costs.** People move between two tools, and a person submits each
+report and records it.
+
+## What the owner decided
+
+The numbers are the ones the code refers to.
+
+| No. | Question | Answer |
+|---|---|---|
+| 1 | One legal entity per deployment, or a group? | One legal entity |
+| 2 | Second-person check with one person on duty? | An emergency path: one person goes ahead with a reason, and it is flagged and reviewed afterwards |
+| 3 | Does any database hold real personal data? | No |
+| 4 | Who is the demo for? | A Finnish bank under DORA and GDPR |
+| 8 | Does malicious access alone make a DORA incident major? | Yes (2024/1772 Articles 8(1) and 9(5)(b)) |
+| 10 | Who approves the final text of a report? | One compliance user; a second person then checks the recorded submission |
+| 11 | Who gets a reminder nobody acknowledges? | A deputy, then management, set in the environment |
+| 12 | Who confirms when the entity became aware? | Anyone who edits facts, by name; moving it later needs a second person |
+| 13 | How are alert sources recognised? | A secret per source; the shared token is gone |
+| 15 | How long are records kept? | An admin sets a period per kind of record; what is past it is listed, never erased automatically |
+| 16 | Who may erase an incident? | A compliance user asks and a different person agrees; no emergency path |
+| 17 | Which legal bases can an erasure name? | Retention period ended, erasure request upheld, data entered by mistake, plus a note |
+| 18 | Do staff names stay after an erasure? | Yes |
+| | Which timestamp authority? | Sectigo as the documented example; off until a deployment sets one |
+| | May production run on SQLite? | No: only Postgres refuses changes to the audit trail |
+
+## Still open
+
+- **Reopening.** A closed incident still takes new facts and a new
+  classification, and confirming that one opens it again. Should closing lock
+  it, or should reopening be a recorded step of its own?
+- **Closing undecided.** An incident may be closed while nobody has confirmed
+  its classification, which ends its provisional deadlines.
+- **A rejected report.** When an authority rejects a DORA initial
+  notification, the next deadline keeps running from the rejected one, the
+  stricter reading.
+- **Sign-in.** Two-factor sign-in and CSRF tokens were set aside.
