@@ -1,5 +1,5 @@
-"""Brief item M8: a double click or retried request on confirm, submit or
-close must not create two records.
+"""Brief item M8: a double click, a retried request or two people at once
+must not create two records, nor undo what the other just did.
 
 Two cases. The second request arrives after the first finished (a retry,
 or a double click the browser sent one after the other). Or it was read
@@ -30,9 +30,18 @@ from conftest import (
 )
 from sqlalchemy import func, select
 
+from app.api.deps import get_customer_config
 from app.audit.service import verify_full_trail
-from app.models import Approval, AuditEvent, Draft, Incident, User
-from app.services import approval_service, deadline_service, draft_service, incident_lock, incident_service
+from app.models import Approval, AuditEvent, Draft, Incident, Role, User
+from app.services import (
+    approval_service,
+    deadline_service,
+    draft_service,
+    incident_lock,
+    incident_service,
+    user_service,
+)
+from app.services.permissions import PermissionDenied
 
 NOTHING_REPORTABLE = {
     **DEMO_WEBHOOK_PAYLOAD["facts"],
@@ -278,3 +287,105 @@ def test_a_close_that_arrives_mid_way_waits_for_the_first(app_client, factory):
     assert _events(factory, incident_id).count("incident.closed") == 1
     with factory() as db:
         assert db.get(Incident, incident_id).closed_by.email == USERS["compliance"][0]
+
+
+def test_two_drafts_started_at_once_get_their_own_versions(app_client, factory):
+    incident_id, _ = _classified(app_client)
+    classify_and_confirm(app_client, incident_id, bearer(app_client, "compliance"))
+
+    def generate(db, incident, role):
+        return draft_service.generate_incident_draft(
+            db,
+            incident,
+            get_customer_config(db),
+            framework="dora",
+            stage="dora_initial",
+            actor=_user(db, role),
+        ).version
+
+    with factory() as first, factory() as second:
+        incident, late = first.get(Incident, incident_id), second.get(Incident, incident_id)
+        assert late.drafts == []
+        assert [generate(first, incident, "compliance"), generate(second, late, "admin")] == [1, 2]
+
+
+def test_an_approval_does_not_cover_text_changed_just_before_it(app_client, factory):
+    """The late one read a complete draft; by now it has an open placeholder."""
+    compliance = bearer(app_client, "compliance")
+    incident_id, _ = _classified(app_client)
+    classify_and_confirm(app_client, incident_id, compliance)
+    url = f"/api/incidents/{incident_id}/drafts"
+    draft_id = app_client.post(
+        url, json={"framework": "dora", "stage": "dora_initial"}, headers=compliance
+    ).json()["id"]
+    app_client.patch(f"{url}/{draft_id}", json={"content": "All filled in."}, headers=compliance)
+    with factory() as first, factory() as second:
+        draft, late = first.get(Draft, draft_id), second.get(Draft, draft_id)
+        assert late.placeholders == []
+        draft_service.edit_draft(
+            first, draft, content="Contact: [PLACEHOLDER: name]", actor=_user(first, "admin")
+        )
+        with pytest.raises(draft_service.DraftNotAllowedError, match="placeholder"):
+            draft_service.approve_draft(second, late, actor=_user(second, "compliance"))
+
+
+def test_an_export_does_not_withdraw_an_approval_given_just_before_it(app_client, factory):
+    incident_id, draft_id = _approved_draft(app_client)
+    with factory() as first, factory() as second:
+        draft = first.get(Draft, draft_id)
+        draft_service.edit_draft(first, draft, content="All filled in.", actor=_user(first, "admin"))
+        late = second.get(Draft, draft_id)
+        assert late.status.value == "edited"
+        draft_service.approve_draft(first, draft, actor=_user(first, "compliance"))
+        draft_service.export_draft(second, late, late.incident, fmt="pdf", actor=_user(second, "admin"))
+    with factory() as db:
+        assert db.get(Draft, draft_id).status.value == "approved"
+
+
+def test_a_check_is_decided_once(app_client, factory):
+    incident_id, _ = _classified(app_client, NOTHING_REPORTABLE)
+    classify_and_confirm(app_client, incident_id, bearer(app_client, "compliance"))
+    with factory() as first, factory() as second:
+        check = first.get(Incident, incident_id).approvals[0]
+        late = second.get(Incident, incident_id).approvals[0]
+        assert late.is_open
+        approval_service.approve(first, check, actor=_user(first, "admin"))
+        with pytest.raises(approval_service.ApprovalClosedError, match="already approved"):
+            approval_service.reject(
+                second, late, actor=_user(second, "admin"), note="I do not agree with this decision at all."
+            )
+
+
+def test_two_admins_cannot_remove_each_other_at_once(app_client, factory):
+    with factory() as db:
+        user_service.create_user(
+            db,
+            email="second.admin@corvin.demo",
+            full_name="Second Admin",
+            role=Role.ADMIN,
+            password="A-long-enough-password-1",
+            actor=None,
+        )
+    refused = []
+
+    def the_second_one():
+        with factory() as db:
+            other, me = _user(db, "admin"), user_service.find_by_email(db, "second.admin@corvin.demo")
+            try:
+                user_service.update_user(db, other, full_name="Admin", role=Role.ANALYST, actor=me)
+            except (user_service.UserError, PermissionDenied) as exc:
+                refused.append(exc)
+
+    with factory() as db:
+        other, me = user_service.find_by_email(db, "second.admin@corvin.demo"), _user(db, "admin")
+        user_service.update_user(
+            db, other, full_name="Second Admin", role=Role.ANALYST, actor=me, commit=False
+        )
+        thread = threading.Thread(target=the_second_one)
+        thread.start()
+        thread.join(0.5)
+        db.commit()
+    thread.join(10)
+    with factory() as db:
+        assert _user(db, "admin").role is Role.ADMIN
+    assert len(refused) == 1

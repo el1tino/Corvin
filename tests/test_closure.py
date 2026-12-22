@@ -230,7 +230,10 @@ def test_only_the_incident_service_closes_incidents():
             # The one UPDATE of incidents allowed: the row lock that keeps a
             # double click from recording twice (brief item M8). It sets
             # nothing but created_at to itself.
-            assert re.findall(r"\.values\(([^)]*)\)", source) == ["created_at=Incident.created_at"]
+            assert re.findall(r"\.values\(([^)]*)\)", source) == [
+                "created_at=Incident.created_at",
+                "entity_name=CustomerConfig.entity_name",
+            ]
             continue
         assert not re.search(r"update\(\s*Incident\b|UPDATE\s+incidents", source, re.I), path
     assert writers == {"app/services/incident_service.py": 1}

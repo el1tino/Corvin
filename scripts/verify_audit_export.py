@@ -197,6 +197,13 @@ def jcs(value) -> str:
     raise TypeError(f"{type(value).__name__} is not a JSON value")
 
 
+def whole_number(digits: str) -> int | float:
+    """An integer beyond 2**53 - 1 in an export is a double some program
+    wrote without its exponent; Corvin records no such integer."""
+    value = int(digits)
+    return value if abs(value) <= MAX_SAFE_INTEGER else float(value)
+
+
 def jcs_number(value: float) -> str:
     if not math.isfinite(value):
         raise ValueError(f"{value} cannot be written")
@@ -966,7 +973,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         with open(args.export, encoding="utf-8") as handle:
-            export = json.load(handle)
+            export = json.load(handle, parse_int=whole_number)
         checkpoints = read_checkpoints(args.checkpoints) if args.checkpoints else []
         timestamp_ca = None
         if args.timestamp_ca:

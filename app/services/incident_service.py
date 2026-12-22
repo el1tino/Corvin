@@ -271,13 +271,14 @@ def _record_repeat_delivery(
 
     False if the write hit a constraint anyway (a safety net: concurrent
     audit appends queue rather than collide); the caller tries again."""
-    differing = sorted(k for k, v in facts.items() if incident.facts.get(k) != v)
     payload_hash = hashlib.sha256(
         json.dumps(raw_payload or {}, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
     actor_label = f"webhook:{incident.source_system or 'unknown'}"
+    incident_lock.hold(db, incident.id)
     proposed, evaluation, reasons = _propose_from_repeat(db, incident, facts)
     governing = latest_confirmed_run(incident)
+    differing = sorted(k for k, v in facts.items() if incident.facts.get(k) != v)
     summary = f"Repeat delivery of {incident.source_system} alert {incident.source_reference}; "
     if reasons:
         summary += "its facts would change the classification and wait to be accepted or rejected"
@@ -404,6 +405,10 @@ def _shown(iso: str | None) -> str:
     return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M UTC") if iso else "unset"
 
 
+def facts_version(incident: Incident) -> str:
+    return incident_lock.version_of(incident.facts, incident.detected_at, incident.awareness_at)
+
+
 def update_facts(
     db: Session,
     incident: Incident,
@@ -413,8 +418,12 @@ def update_facts(
     awareness_at: datetime | None = None,
     actor: User,
     reason: str | None = None,
+    seen: str | None = None,
 ) -> Approval | None:
     """Store new facts and any new detection or awareness time.
+
+    The facts replace all the stored ones, so a page sends what it showed as
+    `seen` (facts_version) and is refused when they changed since.
 
     On a confirmed incident, a time change that would make a deadline still
     to meet fall later or disappear is held for a second person's check
@@ -428,6 +437,13 @@ def update_facts(
         for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
         if new_value is not None and getattr(incident, name) != new_value
     }
+    if seen and seen != facts_version(incident) and (changed_times or facts != incident.facts):
+        raise incident_lock.ChangedMeanwhile(
+            incident.id,
+            "Nothing saved: someone else changed these facts while you had the page open. They are shown as "
+            "they are now. Your browser's Back button shows what you typed",
+            at="facts",
+        )
     _refuse_future(**changed_times)
     moves, reason = _time_moves(incident, changed_times, reason)
 
@@ -867,6 +883,10 @@ def reject_fact_proposal(db: Session, incident: Incident, actor: User, *, reason
     return incident
 
 
+class RunNotFoundError(LookupError):
+    """The classification to confirm is not one of this incident's."""
+
+
 class StaleClassificationError(Exception):
     """Raised when confirming a run whose facts snapshot no longer matches
     the incident's current facts. The facts were edited after this run,
@@ -889,7 +909,7 @@ def confirm_classification(
         )
     ).scalar_one_or_none()
     if run is None:
-        raise ValueError("Classification run not found for this incident")
+        raise RunNotFoundError("Classification run not found for this incident")
     if incident.fact_proposal:
         raise ProposalPendingError(
             "Facts from a repeat alert are waiting: accept or reject them before confirming"
@@ -1018,6 +1038,17 @@ class ClosureBlockedError(Exception):
         )
 
 
+class AwarenessMissingError(Exception):
+    """Reportable, but without the time its deadlines run from. Nothing is
+    listed as open then, only because nothing can be worked out."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This incident is reportable, but it has no awareness time, so its deadlines can't be worked "
+            "out. Set the awareness time before closing it."
+        )
+
+
 class ClosureExceptionError(ValueError):
     """The exception reason or justification is missing or not allowed."""
 
@@ -1031,6 +1062,16 @@ def open_obligations(incident: Incident) -> list[OpenDeadline]:
     soonest first. Closing the incident would drop these."""
     clocks = clock_service.compute_incident_clocks(incident, latest_confirmed_run(incident))
     return clock_service.outstanding_deadlines(incident, clocks)
+
+
+def deadlines_unknown(incident: Incident) -> bool:
+    """Confirmed as reportable, with no awareness time to count from."""
+    run = latest_confirmed_run(incident)
+    return (
+        incident.awareness_at is None
+        and run is not None
+        and any(r.get("result") == "reportable" for r in run.results.values())
+    )
 
 
 def is_undecided_repeat(incident: Incident) -> bool:
@@ -1075,7 +1116,8 @@ def close_incident(
     With deadlines open, only a compliance user can close it, with one of
     CLOSURE_EXCEPTIONS and a written justification; the deadlines stay
     live. Without open deadlines an exception has nothing to cover and is
-    not recorded.
+    not recorded. A reportable incident without an awareness time can't be
+    closed at all: setting that one time shows what is open.
     """
     permissions.require(actor, Action.CLOSE_INCIDENT)
     incident_lock.hold(db, incident.id)
@@ -1092,6 +1134,8 @@ def close_incident(
             "check it, or settle it alone on the emergency path with a reason."
         )
 
+    if deadlines_unknown(incident):
+        raise AwarenessMissingError()
     still_open = open_obligations(incident)
     needs_exception = bool(still_open) or is_undecided_repeat(incident)
     if needs_exception and not exception:

@@ -59,7 +59,7 @@ def test_recording_submission_replaces_provisional_dora_clock(db_session):
     assert intermediate_before.provisional
 
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     sent_at = datetime(2026, 2, 1, 11, 30, tzinfo=UTC)
     record_sent(db_session, draft, user, submitted_at=sent_at)
@@ -75,7 +75,7 @@ def test_recording_submission_replaces_provisional_dora_clock(db_session):
 def test_submission_cannot_be_recorded_twice(db_session):
     user, config, incident, run = _setup(db_session)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     record_sent(db_session, draft, user)
     try:
@@ -143,7 +143,7 @@ def test_classifying_more_than_24h_after_awareness_gives_four_hours_not_a_passed
 def _submit(db, incident, run, config, user, stage, at):
     framework = stage.split("_")[0]
     draft = draft_service.generate_incident_draft(
-        db, incident, run, config, framework=framework, stage=stage, actor=user
+        db, incident, config, framework=framework, stage=stage, actor=user
     )
     record_sent(db, draft, user, submitted_at=at)
     db.refresh(incident)
@@ -198,7 +198,7 @@ def test_draft_timestamps_are_readable_utc_not_raw_iso(db_session):
     not raw ISO with a `T`, an offset and microseconds."""
     user, config, incident, run = _setup(db_session)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     lines = {
         line.split(": ", 1)[0]: line.split(": ", 1)[1]

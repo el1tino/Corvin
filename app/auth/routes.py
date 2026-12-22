@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import User
+from ..schemas.base import RequestBody
 from ..services.permissions import Action
 from ..services.user_service import UserError, change_own_password, end_sessions
 from .deps import api_permission, resolve_user
@@ -71,7 +72,7 @@ def me(user: User = Depends(api_permission(Action.OWN_ACCOUNT))) -> dict:
     }
 
 
-class PasswordChangeIn(BaseModel):
+class PasswordChangeIn(RequestBody):
     current_password: str = Field(max_length=200)
     new_password: str = Field(max_length=200)
 

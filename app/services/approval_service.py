@@ -588,6 +588,14 @@ def status_key(check: Approval) -> str:
     return check.status
 
 
+def _hold(db: Session, check: Approval) -> None:
+    """Two people deciding at once: the second one finds it decided."""
+    if check.incident_id is not None:
+        incident_lock.hold(db, check.incident_id)
+    else:
+        incident_lock.hold_settings(db)
+
+
 def _open(check: Approval) -> None:
     if not check.is_open:
         raise ApprovalClosedError(f"This check is already {check.status}")
@@ -607,6 +615,7 @@ def _asked(check: Approval) -> str:
 def approve(db: Session, check: Approval, *, actor: User, note: str = "") -> Approval:
     """Agree. A held change applies now, unless it was already applied on
     the emergency path."""
+    _hold(db, check)
     _open(check)
     _allowed(actor, check)
     note = (note or "").strip()
@@ -641,6 +650,7 @@ def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
     confirms a decision again; a recorded submission stops counting; a held
     change is not applied, or undone if it was applied alone. A closed
     incident is reopened, unless nothing changed."""
+    _hold(db, check)
     _open(check)
     _allowed(actor, check)
     note = (note or "").strip()
@@ -767,6 +777,7 @@ def reopen(
 def settle_alone(db: Session, check: Approval, *, actor: User, reason: str) -> Approval:
     """The emergency path: one person settles the check with a reason. It
     stays flagged, waiting for someone else's review afterwards."""
+    _hold(db, check)
     _open(check)
     if check.kind in ERASURE_KINDS:
         raise ApprovalNotAllowed("An erasure has no emergency path: another person must check it")

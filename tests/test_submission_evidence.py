@@ -286,7 +286,7 @@ def test_follow_up_clocks_run_from_the_authoritys_time(db_session, monkeypatch):
     run = _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))
     config = db_session.get(CustomerConfig, SINGLETON_ID)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     record_sent(db_session, draft, user, submitted_at=hour(4), authority_reference="R-9")
     db_session.refresh(incident)
@@ -397,10 +397,10 @@ def test_an_answer_needs_a_sent_draft(app_client):
 
 def test_service_refuses_a_draft_that_is_not_ready(db_session, monkeypatch):
     user, incident = _world(db_session, MAJOR)
-    run = _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))
+    _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))
     config = db_session.get(CustomerConfig, SINGLETON_ID)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     with pytest.raises(draft_service.DraftNotAllowedError, match="placeholder"):
         draft_service.mark_draft_submitted(db_session, draft, actor=user, sent_file_sha256=SENT_FILE_SHA256)
@@ -498,10 +498,10 @@ def test_settings_page_saves_which_authorities_give_no_reference(app_client):
 
 def test_service_checks_hashes_and_the_reference_length(db_session, monkeypatch):
     user, incident = _world(db_session, MAJOR)
-    run = _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))
+    _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(1))
     config = db_session.get(CustomerConfig, SINGLETON_ID)
     draft = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     draft_service.edit_draft(db_session, draft, content=filled(draft.content), actor=user)
     draft_service.approve_draft(db_session, draft, actor=user)

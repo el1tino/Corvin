@@ -5,7 +5,9 @@ import pytest
 from dateutil.relativedelta import relativedelta
 
 from app.clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
+from app.clocks.start_dates import MEMBER_STATE_TIMEZONES
 from app.clocks.utils import is_overdue, to_local
+from app.services.working_day_service import weekend_rule
 
 UTC = UTC
 
@@ -85,7 +87,8 @@ def test_nis2_final_report_is_provisional_until_the_notification_is_submitted():
     awareness = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
     final = dl(compute_nis2_clock(awareness), "Final report")
     assert final.provisional
-    assert final.due_at == datetime(2026, 4, 4, 12, 0, tzinfo=UTC)  # (awareness + 72h) + 1 month
+    # (awareness + 72h) + 1 month: 4 April at 13:00 in Brussels, now on summer time
+    assert final.due_at == datetime(2026, 4, 4, 11, 0, tzinfo=UTC)
     assert "provisional" in final.basis
 
 
@@ -94,7 +97,7 @@ def test_nis2_final_report_runs_from_the_submitted_incident_notification():
     notified = datetime(2026, 3, 3, 9, 15, tzinfo=UTC)
     final = dl(compute_nis2_clock(awareness, incident_notification_sent_at=notified), "Final report")
     assert not final.provisional
-    assert final.due_at == datetime(2026, 4, 3, 9, 15, tzinfo=UTC)
+    assert final.due_at == datetime(2026, 4, 3, 8, 15, tzinfo=UTC)  # 10:15 in Brussels, both days
     assert "Article 23(4)(d)" in final.basis
 
 
@@ -198,3 +201,53 @@ def test_naive_timestamp_is_rejected_rather_than_silently_assumed_utc():
     naive = datetime(2026, 1, 1, 0, 0)
     with pytest.raises(ValueError):
         compute_gdpr_clock(naive)
+
+
+# --- "one month" ends on the same date in the entity's country ----------------------------
+
+
+def _local(zone: str, *moment: int) -> datetime:
+    return datetime(*moment, tzinfo=ZoneInfo(zone))
+
+
+@pytest.mark.parametrize(
+    ("country", "zone", "sent", "due"),
+    [
+        # Late in the evening, over the change to summer time. Counted in UTC
+        # this came out as Saturday 00:30, and the weekend rule made it Monday noon.
+        ("FI", "Europe/Helsinki", (2026, 3, 10, 23, 30), (2026, 4, 10, 23, 30)),
+        # Just after midnight on the 31st, which in UTC is still the 30th.
+        ("FI", "Europe/Helsinki", (2027, 3, 31, 1, 30), (2027, 4, 30, 1, 30)),
+        ("HU", "Europe/Budapest", (2028, 1, 30, 0, 54), (2028, 2, 29, 0, 54)),
+        # Over the change to winter time it came out a day early.
+        ("BE", "Europe/Brussels", (2026, 9, 29, 0, 37), (2026, 10, 29, 0, 37)),
+    ],
+)
+def test_one_month_is_the_same_date_in_the_entitys_country(country, zone, sent, due):
+    """Regulation 1182/71 Article 3(2)(c): a period in months ends with the
+    last hour of the day that falls on the same date."""
+    sent_at, due_at = _local(zone, *sent), _local(zone, *due)
+    aware = sent_at - timedelta(days=2)
+    dora = compute_dora_clock(
+        aware,
+        aware,
+        sent_at,
+        sent_at,
+        weekend_rule(country, "credit_institution", False),
+        member_state=country,
+    )
+    assert dora.deadlines[2].due_at == due_at
+    assert dora.deadlines[2].original_due_at is None
+    nis2 = compute_nis2_clock(aware, sent_at, detected_at=aware, member_state=country)
+    assert nis2.deadlines[2].due_at == due_at
+
+
+def test_no_final_report_is_shown_as_due_after_its_legal_day():
+    """Every country, around midnight, on every day of two years."""
+    for country, zone in MEMBER_STATE_TIMEZONES.items():
+        for day in range(730):
+            for hour, minute in ((0, 15), (23, 45)):
+                sent_at = _local(zone, 2026, 1, 1, hour, minute) + timedelta(days=day)
+                due = compute_nis2_clock(sent_at, sent_at, member_state=country).deadlines[2].due_at
+                expected = sent_at.date() + relativedelta(months=1)
+                assert due.astimezone(ZoneInfo(zone)).date() == expected, (country, sent_at)

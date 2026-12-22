@@ -25,6 +25,7 @@ from ..services import (
 )
 from ..services.permissions import Action
 from .deps import get_customer_config
+from .forms import page_number
 from .routes_dashboard import _check_items, _decide_check, _redirect, _render, templates
 
 router = APIRouter(tags=["dashboard"])
@@ -54,7 +55,7 @@ def audit_page(
     request: Request,
     kind: str = audit_log_service.PAGE_KIND,
     q: str = "",
-    page: int = 1,
+    page: str = "",
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.VIEW_AUDIT_TRAIL)),
     config: CustomerConfig = Depends(get_customer_config),
@@ -70,7 +71,7 @@ def audit_page(
         kinds=audit_log_service.KINDS,
         q=q,
         hidden=audit_log_service.count_events(db, "records", q) if kind == audit_log_service.PAGE_KIND else 0,
-        page=audit_log_service.load_page(db, kind, q, page),
+        page=audit_log_service.load_page(db, kind, q, page_number(page)),
         last_check=audit_log_service.last_verification(db),
         last_collected=audit_log_service.last_verifier_export(db),
         signing=audit_log_service.checkpoint_status(db, get_settings()),

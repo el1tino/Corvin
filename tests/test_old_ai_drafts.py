@@ -70,7 +70,7 @@ def test_unaccepted_ai_text_can_not_be_approved_or_exported(db_session):
     with pytest.raises(draft_service.DraftNotAllowedError, match="Generate a new version"):
         draft_service.approve_draft(db_session, draft, actor=user)
     with pytest.raises(draft_service.DraftNotAllowedError, match="Generate a new version"):
-        draft_service.export_draft(db_session, draft, incident, run, fmt="pdf", actor=user)
+        draft_service.export_draft(db_session, draft, incident, fmt="pdf", actor=user)
     # Editing it does not make it accepted either.
     draft_service.edit_draft(db_session, draft, content=AI_TEXT + "More.\n", actor=user)
     with pytest.raises(draft_service.DraftNotAllowedError, match="Generate a new version"):
@@ -82,19 +82,19 @@ def test_a_new_version_is_the_way_on(db_session):
     user, config, incident, run = _setup(db_session)
     _old_draft(db_session, incident.id, user, "pending")
     new = draft_service.generate_incident_draft(
-        db_session, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db_session, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     assert new.version == 2 and new.polish_review is None
     draft_service.edit_draft(db_session, new, content=filled(new.content), actor=user)
     draft_service.approve_draft(db_session, new, actor=user)
-    assert draft_service.export_draft(db_session, new, incident, run, fmt="pdf", actor=user)
+    assert draft_service.export_draft(db_session, new, incident, fmt="pdf", actor=user)
 
 
 def test_accepted_ai_text_works_as_before_and_a_correction_keeps_who_accepted_it(db_session):
     user, _config, incident, run = _setup(db_session)
     draft = _old_draft(db_session, incident.id, user, "accepted")
     draft_service.approve_draft(db_session, draft, actor=user)
-    assert draft_service.export_draft(db_session, draft, incident, run, fmt="pdf", actor=user)
+    assert draft_service.export_draft(db_session, draft, incident, fmt="pdf", actor=user)
     draft_service.mark_draft_submitted(db_session, draft, actor=user, authority_reference="R-1")
     correction = draft_service.start_correction(db_session, draft, actor=user)
     assert correction.polish_review == "accepted" and correction.polish_accepted_by_id == user.id

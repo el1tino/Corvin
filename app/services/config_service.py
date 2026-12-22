@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..audit.service import append_event
 from ..models import Approval, ApprovalStatus, CustomerConfig, User
 from ..schemas.config import REGIMES
-from . import applicability_service, approval_service, permissions
+from . import applicability_service, approval_service, incident_lock, permissions
 from .permissions import Action
 
 
@@ -50,6 +50,7 @@ def update_customer_config(
     held: until then every regime is evaluated in case it applies.
     """
     permissions.require(actor, Action.CHANGE_SETTINGS)
+    incident_lock.hold_settings(db)
     error = applicability_service.validate(
         values.get("entity_type", config.entity_type), values.get("regimes", config.regimes or [])
     )

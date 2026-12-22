@@ -52,7 +52,7 @@
     {{ next.anchor_at|localtime(tz) }}. {{ next.basis[:1]|upper }}{{ next.basis[1:].rstrip('.') }}.
     <a href="#deadlines">All deadlines</a></p>
   {% else %}
-  <p class="muted">No deadline is open.</p>
+  <p class="muted">{{ "Its deadlines can't be worked out yet." if deadlines_unknown else "No deadline is open." }}</p>
   {% endif %}
   {% if next.missing %}
   <h3>Still missing</h3>
@@ -97,7 +97,7 @@
     <dd>{{ incident.classification_confirmed_at|localtime(tz) }}</dd>
     {% if major_at %}
     <dt>Classified as DORA major</dt>
-    <dd>{{ major_at|localtime(tz) }} <span class="muted">({{ awareness_to_major }} after awareness)</span></dd>
+    <dd>{{ major_at|localtime(tz) }}{% if awareness_to_major %} <span class="muted">({{ awareness_to_major }} after awareness)</span>{% endif %}</dd>
     {% endif %}
     {% if incident.status.value == 'closed' %}
     <dt>Closed</dt>
@@ -264,7 +264,8 @@
   {% if not locked %}
   <details>
     <summary class="spaced">Edit facts and times</summary>
-    <form method="post" action="/incidents/{{ incident.id }}/facts">
+    <form method="post" action="/incidents/{{ incident.id }}/facts" data-unsaved>
+      <input type="hidden" name="seen" value="{{ facts_version(incident) }}">
       <div class="grid">
         {{ time_box("detected_at", "Detected", tz, incident.detected_at, id="edit-detected_at") }}
         {{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="edit-awareness_at") }}
@@ -545,7 +546,8 @@
     {% else %}
     <details>
       <summary>View / edit content</summary>
-      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/edit">
+      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/edit" data-unsaved>
+        <input type="hidden" name="seen" value="{{ version_of(draft.content) }}">
         <label class="visually-hidden" for="draft-content-{{ draft.id }}">Draft text</label>
         <textarea id="draft-content-{{ draft.id }}" name="content" rows="18">{{ draft.content }}</textarea>
         <button class="btn secondary" type="submit">Save edits</button>
@@ -566,6 +568,7 @@
       {% if life == 'drafted' and can('approve_draft') and not draft.placeholders and draft.polish_review != 'pending' %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/approve"
             data-confirm="Approve this text as what will be sent to the authority?">
+        <input type="hidden" name="seen" value="{{ version_of(draft.content) }}">
         <button class="btn secondary" type="submit">Approve the final text as {{ user.full_name }}</button>
       </form>
       {% endif %}
@@ -771,7 +774,10 @@
 
 <section class="card" id="closing" aria-labelledby="closing-heading">
   <h2 id="closing-heading">Closing this incident</h2>
-  {% if incident.status.value != 'closed' and (open_obligations or undecided_repeat) %}
+  {% if incident.status.value != 'closed' and deadlines_unknown %}
+  <p>It can't be closed yet: it is reportable, and without an awareness time its deadlines can't be worked out.
+    <a href="#times">Set the awareness time</a> first.</p>
+  {% elif incident.status.value != 'closed' and (open_obligations or undecided_repeat) %}
     {% if undecided_repeat %}
     <p>It can't be closed until someone confirms its classification or a compliance user says it is not a repeat.</p>
     {% else %}

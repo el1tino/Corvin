@@ -227,6 +227,8 @@ def test_every_fact_the_dora_rules_use_has_a_way_to_combine():
     [
         (_day(3, 10), _day(9, 10), True),  # 184 days, and six calendar months exactly
         (_day(3, 10), _day(9, 11), False),
+        # The whole last day belongs to the six months (1182/71 Article 3(2)(c)).
+        (datetime(2026, 3, 10, 6, tzinfo=UTC), datetime(2026, 9, 10, 20, tzinfo=UTC), True),
         (_day(2, 28), _day(8, 28), True),
         (
             datetime(2025, 8, 31, 12, tzinfo=UTC),

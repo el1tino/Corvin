@@ -53,6 +53,7 @@ from ..services import (
     draft_service,
     erasure_service,
     fallback_service,
+    incident_lock,
     incident_service,
     lease_service,
     next_step_service,
@@ -68,7 +69,7 @@ from ..services.permissions import Action
 from ..services.user_service import end_sessions
 from . import form_times, incident_view
 from .deps import get_customer_config
-from .forms import posted_form, text
+from .forms import page_number, posted_form, text
 
 router = APIRouter(tags=["dashboard"])
 templates = Jinja2Templates(directory="app/templates")
@@ -111,6 +112,8 @@ def dashboard_url(view: str = dashboard_service.DEFAULT_VIEW, q: str = "", page:
 
 
 templates.env.globals["dashboard_url"] = dashboard_url
+templates.env.globals["facts_version"] = incident_service.facts_version
+templates.env.globals["version_of"] = incident_lock.version_of
 
 _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
@@ -281,8 +284,7 @@ def dashboard(
         db,
         view=view,
         query=q,
-        # A hand-edited ?page=abc shows the first page rather than an error.
-        page=int(page) if page.isdigit() else 1,
+        page=page_number(page),
         now=now,
     )
     return _render(
@@ -640,6 +642,7 @@ def incident_detail(
         no_awareness_note=clock_service.NO_AWARENESS_NOTE,
         missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
+        deadlines_unknown=incident_service.deadlines_unknown(incident),
         major_at=major_at,
         awareness_to_major=(
             _span(major_at - incident.awareness_at) if major_at and incident.awareness_at else None
@@ -798,6 +801,7 @@ def incident_facts_submit(
             awareness_at=form_times.read(form, "awareness_at", current=incident.awareness_at),
             actor=user,
             reason=text(form, "change_reason"),
+            seen=text(form, "seen"),
         )
     except (
         FactsFormError,
@@ -919,6 +923,7 @@ def incident_confirm_submit(
     try:
         incident_service.confirm_classification(db, incident, run_id, user, reason=reason)
     except (
+        incident_service.RunNotFoundError,
         incident_service.StaleClassificationError,
         incident_service.ProposalPendingError,
         approval_service.ApprovalReasonError,
@@ -1170,6 +1175,7 @@ def incident_close_submit(
         incident_service.ClosureExceptionError,
         incident_service.RootCauseError,
         incident_service.ReviewOpenError,
+        incident_service.AwarenessMissingError,
         approval_service.ApprovalPendingError,
     ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
@@ -1241,7 +1247,6 @@ def incident_generate_draft_submit(
         draft = draft_service.generate_incident_draft(
             db,
             incident,
-            incident_service.latest_confirmed_run(incident),
             config,
             framework=framework,
             stage=stage,
@@ -1261,6 +1266,7 @@ def incident_edit_draft_submit(
     incident_id: str,
     draft_id: str,
     content: str = Form(...),
+    seen: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.EDIT_DRAFT)),
 ):
@@ -1268,7 +1274,7 @@ def incident_edit_draft_submit(
     if isinstance(draft, RedirectResponse):
         return draft
     try:
-        draft_service.edit_draft(db, draft, content=content, actor=user)
+        draft_service.edit_draft(db, draft, content=content, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return _redirect(f"/incidents/{incident_id}", msg="Draft updated", at=f"draft-{draft_id}")
@@ -1299,6 +1305,7 @@ def incident_start_correction_submit(
 def incident_approve_draft(
     incident_id: str,
     draft_id: str,
+    seen: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.APPROVE_DRAFT)),
 ):
@@ -1306,7 +1313,7 @@ def incident_approve_draft(
     if isinstance(draft, RedirectResponse):
         return draft
     try:
-        draft_service.approve_draft(db, draft, actor=user)
+        draft_service.approve_draft(db, draft, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return _redirect(
@@ -1451,9 +1458,7 @@ def incident_export_draft_submit(
         return draft
     incident = draft.incident
     try:
-        data = draft_service.export_draft(
-            db, draft, incident, incident_service.latest_confirmed_run(incident), fmt=fmt, actor=user
-        )
+        data = draft_service.export_draft(db, draft, incident, fmt=fmt, actor=user)
     except (draft_service.DraftNotAllowedError, ValueError) as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return Response(

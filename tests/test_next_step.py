@@ -202,3 +202,33 @@ def test_closing_without_a_classification_says_what_that_means(client):
 )
 def test_facts_are_shown_as_people_write_numbers(value, kind, shown):
     assert fact_value(value, kind) == shown
+
+
+def test_a_reportable_incident_without_an_awareness_time_cannot_be_closed(client):
+    """No deadline can be worked out, which is not the same as none being open."""
+    incident_id = _create(client, facts=MAJOR, aware_hours_ago=None)
+    compliance = bearer(client, "compliance")
+    classify_and_confirm(client, incident_id, compliance)
+
+    text = _panel(client, incident_id)[1]
+    assert "Set the awareness time" in text and "No deadline is open" not in text
+    page = client.get(f"/incidents/{incident_id}").text
+    assert "No statutory deadline is open" not in page and "None after awareness" not in page
+    closing = re.search(r'<section class="card" id="closing".*?</section>', page, re.S).group(0)
+    assert "awareness time" in closing and "<form" not in closing
+
+    url = f"/api/incidents/{incident_id}/close"
+    for extra in ({}, {"exception": "reported_elsewhere", "justification": "Handled by the parent company."}):
+        refused = client.post(url, json={"root_cause": "failed_change", **extra}, headers=compliance)
+        assert refused.status_code == 409, refused.text
+        assert "awareness time" in refused.json()["detail"]["message"]
+    back = client.post(
+        f"/incidents/{incident_id}/close", data={"root_cause": "failed_change"}, follow_redirects=False
+    )
+    assert "err=" in back.headers["location"] and "awareness" in back.headers["location"]
+
+    # With the time given, the deadlines appear and the usual rule applies.
+    aware = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    client.post(f"/api/incidents/{incident_id}/awareness", json={"awareness_at": aware}, headers=compliance)
+    refused = client.post(url, json={"root_cause": "failed_change"}, headers=compliance)
+    assert refused.status_code == 409 and len(refused.json()["detail"]["open_deadlines"]) == 3

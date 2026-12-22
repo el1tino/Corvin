@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from .models import Deadline, DoraClock
-from .start_dates import in_force, legal_day
+from .start_dates import in_force, legal_day, legal_zone
 from .utils import add_calendar_month, add_hours, ensure_utc, months_text
 from .working_days import WeekendRule, apply_weekend_rule
 
@@ -181,7 +181,7 @@ def compute_dora_clock(
     deadlines.append(
         _deadline(
             "Final report",
-            add_calendar_month(final_basis_at, limits.final_months),
+            add_calendar_month(final_basis_at, limits.final_months, zone=legal_zone(member_state)),
             final_basis,
             "final",
             weekend_rule,

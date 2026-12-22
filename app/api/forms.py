@@ -21,3 +21,9 @@ def text(form: Mapping[str, Any], name: str) -> str:
     file under its name."""
     value = form.get(name)
     return value if isinstance(value, str) else ""
+
+
+def page_number(typed: str) -> int:
+    """A hand-edited ?page=abc shows the first page rather than an error; a
+    number past the end shows the last."""
+    return int(typed) if typed.isdecimal() and len(typed) < 10 else 1

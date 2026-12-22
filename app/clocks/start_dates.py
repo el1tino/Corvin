@@ -66,11 +66,15 @@ class Version(Protocol):
 V = TypeVar("V", bound=Version)
 
 
+def legal_zone(member_state: str | None) -> ZoneInfo:
+    """Whose midnight ends a day for the entity."""
+    return ZoneInfo(MEMBER_STATE_TIMEZONES.get((member_state or "").strip().upper(), _NO_COUNTRY))
+
+
 def legal_day(moment: datetime, member_state: str | None) -> date:
     """The calendar day of `moment` in the entity's country: a law starts at
     midnight there, not at midnight UTC."""
-    timezone = MEMBER_STATE_TIMEZONES.get((member_state or "").strip().upper(), _NO_COUNTRY)
-    return ensure_utc(moment).astimezone(ZoneInfo(timezone)).date()
+    return ensure_utc(moment).astimezone(legal_zone(member_state)).date()
 
 
 def in_force(versions: Iterable[V], day: date) -> V:

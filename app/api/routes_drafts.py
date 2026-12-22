@@ -8,7 +8,7 @@ from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import CustomerConfig, Draft, Incident, User
 from ..schemas.incident import AuthorityAnswerIn, DraftGenerateIn, DraftUpdateIn, SubmissionIn
-from ..services import draft_service, incident_service
+from ..services import draft_service
 from ..services.permissions import Action
 from .deps import get_customer_config, get_incident_or_404
 from .serializers import serialize_draft
@@ -37,7 +37,6 @@ def generate_draft_endpoint(
         draft = draft_service.generate_incident_draft(
             db,
             incident,
-            incident_service.latest_confirmed_run(incident),
             customer,
             framework=payload.framework,
             stage=payload.stage,
@@ -135,9 +134,7 @@ def export_draft_endpoint(
 ) -> Response:
     incident = draft.incident
     try:
-        data = draft_service.export_draft(
-            db, draft, incident, incident_service.latest_confirmed_run(incident), fmt=fmt, actor=user
-        )
+        data = draft_service.export_draft(db, draft, incident, fmt=fmt, actor=user)
     except draft_service.DraftNotAllowedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except ValueError as exc:

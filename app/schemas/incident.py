@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import Field
 
+from .base import RequestBody, Time
 from .facts import IncidentFacts
 
-# A time without an offset is read as UTC, as in the webhook's.
-Time = Annotated[datetime, AfterValidator(lambda t: t if t.tzinfo else t.replace(tzinfo=UTC))]
 
-
-class IncidentCreateManual(BaseModel):
+class IncidentCreateManual(RequestBody):
     title: str
     description: str = ""
     detected_at: Time | None = None
@@ -19,7 +16,7 @@ class IncidentCreateManual(BaseModel):
     facts: IncidentFacts = IncidentFacts()
 
 
-class IncidentFactsUpdate(BaseModel):
+class IncidentFactsUpdate(RequestBody):
     facts: IncidentFacts
     awareness_at: Time | None = None
     detected_at: Time | None = None
@@ -28,45 +25,45 @@ class IncidentFactsUpdate(BaseModel):
     reason: str | None = Field(default=None, max_length=5000)
 
 
-class AwarenessIn(BaseModel):
+class AwarenessIn(RequestBody):
     # Omitted: confirm the awareness time as it stands (brief item H2).
     awareness_at: Time | None = None
     reason: str | None = Field(default=None, max_length=5000)
 
 
-class ClassificationConfirmIn(BaseModel):
+class ClassificationConfirmIn(RequestBody):
     classification_run_id: str
     # Needed when the decision settles a regime as not reportable while one
     # of its criteria is met, or drops one found reportable (brief item C6).
     reason: str | None = Field(default=None, max_length=5000)
 
 
-class ApprovalNoteIn(BaseModel):
+class ApprovalNoteIn(RequestBody):
     """A second person's answer to a check: why they agree (optional) or
     disagree (at least 20 characters)."""
 
     note: str | None = Field(default=None, max_length=5000)
 
 
-class ApprovalEmergencyIn(BaseModel):
+class ApprovalEmergencyIn(RequestBody):
     """Settle a check alone: why nobody else can check it now."""
 
     reason: str | None = Field(default=None, max_length=5000)
 
 
-class DraftGenerateIn(BaseModel):
+class DraftGenerateIn(RequestBody):
     framework: str
     stage: str
 
 
-class DraftUpdateIn(BaseModel):
+class DraftUpdateIn(RequestBody):
     content: str
 
 
 _SHA256 = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
-class SubmissionIn(BaseModel):
+class SubmissionIn(RequestBody):
     """Record an approved draft as sent (brief item H1). Every field is
     optional: the time defaults to now and the file to the latest export of
     the approved text."""
@@ -80,7 +77,7 @@ class SubmissionIn(BaseModel):
     receipt_sha256: str | None = _SHA256
 
 
-class AuthorityAnswerIn(BaseModel):
+class AuthorityAnswerIn(RequestBody):
     """What the authority answered: "accepted", "rejected" (say why in
     `note`) or only a "receipt" or reference that came later."""
 
@@ -90,7 +87,7 @@ class AuthorityAnswerIn(BaseModel):
     note: str = Field(default="", max_length=5000)
 
 
-class ProfileCorrectionIn(BaseModel):
+class ProfileCorrectionIn(RequestBody):
     """Correct the regulatory profile frozen on a confirmed incident. Fields
     left out keep their value; `reason` is required."""
 
@@ -102,7 +99,7 @@ class ProfileCorrectionIn(BaseModel):
     reason: str
 
 
-class ErasureIn(BaseModel):
+class ErasureIn(RequestBody):
     """Ask for an incident to be erased (brief item H5): one of
     erasure_service.BASES and a note of why, which stays in the audit trail."""
 
@@ -110,27 +107,27 @@ class ErasureIn(BaseModel):
     note: str = Field(default="", max_length=5000)
 
 
-class PayloadErasureIn(BaseModel):
+class PayloadErasureIn(RequestBody):
     """Ask for the quarantined webhook payloads past their retention period
     to be erased; `note` says why and stays in the audit trail."""
 
     note: str = Field(default="", max_length=5000)
 
 
-class ProposalRejectIn(BaseModel):
+class ProposalRejectIn(RequestBody):
     """Reject the facts a repeat alert proposed; `reason` says why."""
 
     reason: str
 
 
-class IncidentReopenIn(BaseModel):
+class IncidentReopenIn(RequestBody):
     """Reopen a closed incident; `reason` says why and goes in the audit
     trail."""
 
     reason: str = Field(default="", max_length=5000)
 
 
-class IncidentCloseIn(BaseModel):
+class IncidentCloseIn(RequestBody):
     """`root_cause` is one of incident_service.ROOT_CAUSES. The rest is needed
     only when statutory deadlines are still open: then a compliance user gives
     one of incident_service.CLOSURE_EXCEPTIONS and a written justification."""

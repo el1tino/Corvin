@@ -119,13 +119,13 @@ def test_next_action_follows_the_workflow_to_the_end(world):
     incident = _incident(db, user, facts=DORA_ONLY, aware_hours_ago=30)
     assert _row(incident, db).next_action.label == "Run classification"
 
-    run = incident_service.run_classification(db, incident, user)
+    incident_service.run_classification(db, incident, user)
     assert _row(incident, db).next_action.label == "Confirm classification"
 
     incident_service.update_facts(db, incident, facts={**DORA_ONLY, "downtime_minutes": 400}, actor=user)
     assert _row(incident, db).next_action.label == "Facts changed: re-run classification"
 
-    run = _confirm(db, incident, user, classified_hours_ago=20)
+    _confirm(db, incident, user, classified_hours_ago=20)
     row = _row(incident, db)
     # Aware 30h ago and classified within 24h of that, so the 24h cap
     # governs and has passed: the next step is urgent.
@@ -133,7 +133,7 @@ def test_next_action_follows_the_workflow_to_the_end(world):
     assert row.next_action.tone == "urgent" and row.is_overdue
 
     draft = draft_service.generate_incident_draft(
-        db, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     assert _row(incident, db).next_action.label == "Approve DORA initial notification"
     draft_service.edit_draft(db, draft, content=filled(draft.content), actor=user)
@@ -189,7 +189,7 @@ def test_submitted_milestone_is_never_reported_as_due_again(world):
     incident = _incident(db, user, facts=DORA_ONLY, aware_hours_ago=48)
     run = _confirm(db, incident, user)
     draft = draft_service.generate_incident_draft(
-        db, incident, run, config, framework="dora", stage="dora_initial", actor=user
+        db, incident, config, framework="dora", stage="dora_initial", actor=user
     )
     record_sent(db, draft, user)
     _second_person_agrees(db, incident)

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
+
+from .base import RequestBody
 
 _TEXT = Field(default="", max_length=200)
 
@@ -36,7 +38,7 @@ RETENTION_TYPES: dict[str, str] = {
 MAX_RETENTION_DAYS = 36500
 
 
-class CustomerConfigIn(BaseModel):
+class CustomerConfigIn(RequestBody):
     entity_name: str = _TEXT
     # ISO 3166-1 alpha-2, e.g. "NL"; the column holds exactly two characters.
     member_state: str = Field(default="", pattern=r"^([A-Z]{2})?$")

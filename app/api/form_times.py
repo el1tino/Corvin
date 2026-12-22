@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..schemas.base import check_year
 from .forms import text
 
 BOX_FORMAT = "%Y-%m-%dT%H:%M"
@@ -53,8 +54,10 @@ def read(form: Mapping[str, Any], name: str, *, current: datetime | None = None)
         value = datetime.fromisoformat(typed)
     except ValueError:
         raise FormTimeError(f"{label} is not a date and time") from None
-    if value.year < 2000:
-        raise FormTimeError(f"{label} is in the year {value.year}: check the year")
+    try:
+        check_year(value)
+    except ValueError as exc:
+        raise FormTimeError(f"{label} {exc}") from None
     if value.tzinfo is not None:
         return value.astimezone(UTC)
 

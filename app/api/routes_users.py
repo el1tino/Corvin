@@ -4,13 +4,14 @@ services.user_service."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import Role, User
+from ..schemas.base import RequestBody
 from ..services import user_service
 from ..services.permissions import Action
 from ..services.user_service import UserError, UserExists
@@ -18,20 +19,20 @@ from ..services.user_service import UserError, UserExists
 router = APIRouter(prefix="/api/users", tags=["users"])
 
 
-class UserCreateIn(BaseModel):
+class UserCreateIn(RequestBody):
     email: str = Field(max_length=320)
     full_name: str = Field(max_length=200)
     role: Role
     password: str = Field(max_length=200)
 
 
-class UserUpdateIn(BaseModel):
+class UserUpdateIn(RequestBody):
     full_name: str | None = Field(default=None, max_length=200)
     role: Role | None = None
     is_active: bool | None = None
 
 
-class PasswordResetIn(BaseModel):
+class PasswordResetIn(RequestBody):
     password: str = Field(max_length=200)
 
 

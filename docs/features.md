@@ -88,7 +88,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     deadlines can't be closed (the API answers 409 with the list). A compliance
     user can close it anyway with a reason from a fixed list and a written
     justification; it then appears under "Closed with exceptions" and its
-    deadline reminders keep running. Closing takes a root cause from a short
+    deadline reminders keep running. A reportable incident without an
+    awareness time can't be closed either, because its deadlines can't be
+    worked out until someone gives that time. Closing takes a root cause from a short
     fixed list; incidents closed before Corvin asked for one are shown as
     having none. While an incident is closed its facts, times, classification
     and profile can't change (409); a compliance user or an admin reopens it
@@ -202,7 +204,12 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     a submission or closing an incident a second time, from a double click,
     a retried request or two people on the same page, records nothing more.
     The second request waits for the first and then finds the work done;
-    a second submission of the same draft is refused with a notice.
+    a second submission of the same draft is refused with a notice. Every
+    change to an incident waits its turn like this, so two drafts never get
+    the same version and one check is never both approved and rejected. A page
+    left open can't undo a colleague's newer change: saving facts or draft
+    text, or approving a draft, is refused when what the page showed has
+    changed since, and the page asks before unsaved edits are left behind.
 21. **Personal data can be erased, and records past their time are listed.**
     An admin sets a retention period per kind of record in Settings (closed
     incidents, quarantined webhook payloads); none is set until someone fills
