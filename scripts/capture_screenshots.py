@@ -232,6 +232,10 @@ def main() -> None:
                 page.fill("input[name=password]", PASSWORD)
                 page.click("button[type=submit]")
                 page.wait_for_url(f"{base}/dashboard")
+                # The monthly check, so the dashboard shows its result.
+                page.get_by_role("button", name="Check now").click()
+                page.wait_for_url(f"{base}/dashboard?msg=*")
+                page.goto(f"{base}/dashboard")
                 page.screenshot(path=str(OUT_DIR / "dashboard.png"))
 
                 page.goto(f"{base}/incidents/{incident_id}")
