@@ -19,6 +19,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from ..audit import records
@@ -56,6 +57,7 @@ from ..services.permissions import Action
 from ..services.user_service import end_sessions
 from . import form_times, incident_view
 from .deps import get_customer_config
+from .forms import posted_form, text
 
 router = APIRouter(tags=["dashboard"])
 templates = Jinja2Templates(directory="app/templates")
@@ -408,27 +410,27 @@ def settings_page(
 
 
 @router.post("/settings")
-async def settings_submit(
+def settings_submit(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CHANGE_SETTINGS)),
     config: CustomerConfig = Depends(get_customer_config),
+    form: FormData = Depends(posted_form),
 ):
-    form = await request.form()
-    values = {field: (form.get(field) or "").strip() for field in _SETTINGS_FIELDS}
+    values: dict[str, Any] = {field: text(form, field).strip() for field in _SETTINGS_FIELDS}
     # An unticked checkbox is simply absent from the form.
     values["allow_non_eu_llm"] = form.get("allow_non_eu_llm") == "true"
-    values["entity_type"] = (form.get("entity_type") or "").strip()
+    values["entity_type"] = text(form, "entity_type").strip()
     values["regimes"] = form.getlist("regimes")
-    values["nis2_override_reason"] = (form.get("nis2_override_reason") or "").strip()
+    values["nis2_override_reason"] = text(form, "nis2_override_reason").strip()
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
     for field in REFERENCE_FLAGS:
         values[field] = form.get(field) == "true"
     # An empty box means no period (brief item H5).
     values["retention_days"] = {
-        name: (form.get(f"retention_{name}") or "").strip() or None for name in RETENTION_TYPES
+        name: text(form, f"retention_{name}").strip() or None for name in RETENTION_TYPES
     }
-    values["reason"] = (form.get("reason") or "").strip()
+    values["reason"] = text(form, "reason").strip()
     try:
         validated = CustomerConfigIn(**values)
     except ValidationError as exc:
@@ -472,18 +474,18 @@ def incident_new_page(
 
 
 @router.post("/incidents/new")
-async def incident_new_submit(
+def incident_new_submit(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
     config: CustomerConfig = Depends(get_customer_config),
+    form: FormData = Depends(posted_form),
 ):
-    form = await request.form()
     try:
         incident = incident_service.create_incident(
             db,
-            title=str(form.get("title") or "").strip() or "Untitled incident",
-            description=str(form.get("description") or ""),
+            title=text(form, "title").strip() or "Untitled incident",
+            description=text(form, "description"),
             source=IncidentSource.MANUAL,
             facts=_validated_facts(form),
             detected_at=form_times.read(form, "detected_at"),
@@ -683,27 +685,24 @@ def _deadline_versions(events: list[AuditEvent]) -> list[dict[str, Any]]:
 
 
 @router.post("/incidents/{incident_id}/profile")
-async def incident_profile_submit(
+def incident_profile_submit(
     incident_id: str,
-    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CORRECT_PROFILE)),
+    form: FormData = Depends(posted_form),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
-    form = await request.form()
     changes = {
-        "entity_type": str(form.get("entity_type") or ""),
-        "member_state": str(form.get("member_state") or "").strip(),
+        "entity_type": text(form, "entity_type"),
+        "member_state": text(form, "member_state").strip(),
         "regimes": form.getlist("regimes"),
         "nis2_identified_entity": form.get("nis2_identified_entity") == "true",
-        "nis2_override_reason": str(form.get("nis2_override_reason") or "").strip(),
+        "nis2_override_reason": text(form, "nis2_override_reason").strip(),
     }
     try:
-        held = profile_service.correct(
-            db, incident, actor=user, changes=changes, reason=str(form.get("reason") or "")
-        )
+        held = profile_service.correct(db, incident, actor=user, changes=changes, reason=text(form, "reason"))
     except profile_service.ProfileCorrectionError as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc), at="profile")
     if held is not None:
@@ -716,22 +715,21 @@ async def incident_profile_submit(
     db.refresh(incident)
     return _redirect(
         f"/incidents/{incident.id}",
-        msg=f"Regulatory profile corrected to version {incident.regulatory_profile['version']}",
+        msg=f"Regulatory profile corrected to version {(incident.regulatory_profile or {}).get('version')}",
         at="profile",
     )
 
 
 @router.post("/incidents/{incident_id}/facts")
-async def incident_facts_submit(
+def incident_facts_submit(
     incident_id: str,
-    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.EDIT_FACTS)),
+    form: FormData = Depends(posted_form),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
-    form = await request.form()
     try:
         held = incident_service.update_facts(
             db,
@@ -740,7 +738,7 @@ async def incident_facts_submit(
             detected_at=form_times.read(form, "detected_at", current=incident.detected_at),
             awareness_at=form_times.read(form, "awareness_at", current=incident.awareness_at),
             actor=user,
-            reason=str(form.get("change_reason") or ""),
+            reason=text(form, "change_reason"),
         )
     except (
         FactsFormError,
@@ -1090,23 +1088,22 @@ def incident_proposal_reject(
 
 
 @router.post("/incidents/{incident_id}/close")
-async def incident_close_submit(
+def incident_close_submit(
     incident_id: str,
-    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CLOSE_INCIDENT)),
+    form: FormData = Depends(posted_form),
 ):
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
-    form = await request.form()
     try:
         incident_service.close_incident(
             db,
             incident,
             actor=user,
-            exception=str(form.get("exception") or "") or None,
-            justification=str(form.get("justification") or ""),
+            exception=text(form, "exception") or None,
+            justification=text(form, "justification"),
         )
     except (
         incident_service.ClosureBlockedError,
@@ -1288,7 +1285,7 @@ async def incident_mark_draft_submitted(
     async with request.form() as form:
         try:
             submitted_at = form_times.read(form, "submitted_at")
-            choice = str(form.get("sent_file") or "upload")
+            choice = text(form, "sent_file") or "upload"
             sent_name = None
             if choice == "upload":
                 upload = await _uploaded(form.get("sent_upload"))
@@ -1300,7 +1297,7 @@ async def incident_mark_draft_submitted(
             return _redirect(
                 f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}"
             )
-        reference = str(form.get("authority_reference") or "")
+        reference = text(form, "authority_reference")
     try:
         draft = draft_service.mark_draft_submitted(
             db,
@@ -1353,7 +1350,7 @@ async def incident_authority_answer(
     if isinstance(draft, RedirectResponse):
         return draft
     async with request.form() as form:
-        outcome = str(form.get("outcome") or "")
+        outcome = text(form, "outcome")
         if outcome not in draft_service.ANSWERS:
             return _redirect(
                 f"/incidents/{incident_id}",
@@ -1367,9 +1364,9 @@ async def incident_authority_answer(
                 draft,
                 outcome=outcome,
                 actor=user,
-                authority_reference=str(form.get("authority_reference") or ""),
+                authority_reference=text(form, "authority_reference"),
                 receipt_sha256=receipt[0] if receipt else None,
-                note=str(form.get("note") or ""),
+                note=text(form, "note"),
             )
         except (ValueError, draft_service.DraftNotAllowedError) as exc:
             return _redirect(

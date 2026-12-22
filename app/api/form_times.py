@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .forms import text
+
 BOX_FORMAT = "%Y-%m-%dT%H:%M"
 LABELS = {
     "detected_at": "The detection time",
@@ -36,11 +38,11 @@ def read(form: Mapping[str, Any], name: str, *, current: datetime | None = None)
     A form without `time_zone` is read as UTC, as every form was before the
     choice existed.
     """
-    typed = str(form.get(name) or "").strip()
+    typed = text(form, name).strip()
     if not typed:
         return None
     label = LABELS.get(name, name)
-    zone_name = str(form.get("time_zone") or "UTC")
+    zone_name = text(form, "time_zone") or "UTC"
     try:
         zone = ZoneInfo(zone_name)
     except (ZoneInfoNotFoundError, ValueError, OSError):
