@@ -17,8 +17,8 @@ Two checks keep it that way:
 - `python -m scripts.migrate` signs in as the app's role when it is done, and
   fails if that role could switch the protection off.
 - The app checks its own role every time it starts. With `APP_ENV=production`
-  it refuses to start if the role could, if that cannot be checked, or if the
-  owner's login is in its environment. Otherwise it logs a warning.
+  it refuses to start if the role could, if that cannot be checked, if the
+  database is not Postgres, or if the owner's login is in its environment. Otherwise it logs a warning.
 
 "Could" covers being a superuser; owning the audit tables, the functions their
 triggers call, the schema or the database, directly or through another role;
@@ -92,4 +92,5 @@ the app's role its privileges on a new table.
   name. They cannot change or remove the earlier ones.
 - **Deleting encrypted event text.** The app's role needs this for erasure.
   Verification reports any deletion that no recorded erasure explains.
-- **SQLite** has no roles and no such triggers. It is for development.
+- **SQLite** has no roles and no such triggers. It is for development: with
+  `APP_ENV=production` the app refuses to start on it.

@@ -198,11 +198,11 @@ Copy `.env.example` to `.env`. The settings most deployments touch:
 | Variable | Purpose | Default |
 |---|---|---|
 | `CORVIN_DB_OWNER_PASSWORD`, `CORVIN_DB_APP_PASSWORD` | Docker Compose's two database logins: one owns the tables, and the app's cannot switch off the audit trail's protection ([docs/database-roles.md](docs/database-roles.md)) | published ones (the owner's is refused in production) |
-| `DATABASE_URL` | Without Compose: the SQLAlchemy URL the app signs in with (Postgres in prod, SQLite works for local/tests) | Postgres on `localhost` |
+| `DATABASE_URL` | Without Compose: the SQLAlchemy URL the app signs in with (Postgres in prod, SQLite for local use and tests only) | Postgres on `localhost` |
 | `JWT_SECRET_KEY` | Session signing (HS256, at least 32 bytes) | a placeholder (refused in production) |
 | `WEBHOOK_SOURCES` | The systems allowed to post alerts, as JSON: `{"name": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}`, one or two secrets each (24 to 64 random bytes, base64). A malformed entry stops startup | the demo `phishing-scanner` source with a published secret (refused in production) |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
-| `APP_ENV` | `production` enables the secret check and secure cookies | `development` |
+| `APP_ENV` | `production` enables the secret check, the database check and secure cookies | `development` |
 | `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
 | `AUDIT_CHECKPOINT_FILE`, `AUDIT_CHECKPOINT_WEBHOOK_URL` | Where scheduled checkpoints go: a file appended one JSON line per checkpoint (the format `verify_audit_export.py --checkpoints` reads), and/or a URL each one is POSTed to as JSON (a secret if it carries a token). Either turns the schedule on and needs `AUDIT_SIGNING_KEY`; a file that cannot be opened stops startup | unset (no schedule) |
 

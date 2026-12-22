@@ -67,8 +67,8 @@ The [threat model](docs/threat-model.md) explains each of these.
 - **Erasable personal data.** Incident content is encrypted with a key per
   incident, and erasure destroys the keys.
 - **Safe production start.** With `APP_ENV=production` the app refuses to
-  start on placeholder or short secrets, or with a database role that could
-  switch off the audit protection. The container runs as an unprivileged
+  start on placeholder or short secrets, on SQLite, or with a database role
+  that could switch off the audit protection. The container runs as an unprivileged
   user.
 
 ## Running it safely

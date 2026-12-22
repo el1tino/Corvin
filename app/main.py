@@ -135,18 +135,25 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def _check_database_role(settings: Settings) -> None:
     """The app must not be able to switch off the audit trail's triggers
     (brief item M4). Production refuses to start when it could, or when that
-    cannot be checked; anywhere else it is a warning."""
+    cannot be checked; anywhere else it is a warning. It also refuses SQLite,
+    which has no such triggers."""
     problems = []
     if settings.migration_database_url:
         problems.append("MIGRATION_DATABASE_URL, the login of the tables' owner, is in the app's environment")
     try:
-        with get_engine().connect() as conn:
+        engine = get_engine()
+        with engine.connect() as conn:
             powers = powers_over_audit_trail(conn)
     except SQLAlchemyError as exc:
         problems.append(f"the role in DATABASE_URL could not be checked ({exc})")
     else:
         if powers:
             problems.append(f"the role in DATABASE_URL {', '.join(powers)}")
+        if settings.is_production and engine.dialect.name != "postgresql":
+            problems.append(
+                f"the database is {engine.dialect.name}, where nothing stops an audit event being "
+                "changed or deleted (production needs Postgres)"
+            )
     if not problems:
         return
     message = f"The app's database access could undo the audit trail's protection: {'; '.join(problems)}"

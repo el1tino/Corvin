@@ -4,7 +4,7 @@ Every setting Corvin reads from its environment. [`.env.example`](../.env.exampl
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `DATABASE_URL` | SQLAlchemy URL the app signs in with (Postgres in prod, SQLite works for local/tests). Its role must not own the tables; production refuses to start if it could switch off the audit triggers ([`docs/database-roles.md`](database-roles.md)) | Postgres on `localhost`; Docker Compose sets it |
+| `DATABASE_URL` | SQLAlchemy URL the app signs in with (Postgres in prod, SQLite for local use and tests only). Its role must not own the tables; production refuses to start if it could switch off the audit triggers ([`docs/database-roles.md`](database-roles.md)) | Postgres on `localhost`; Docker Compose sets it |
 | `MIGRATION_DATABASE_URL` | The login of the role that owns the tables (a secret), for `python -m scripts.migrate` only. Production refuses to start when the app has it | unset; Docker Compose sets it for the `migrate` service only |
 | `CORVIN_DB_OWNER_PASSWORD`, `CORVIN_DB_APP_PASSWORD` | Docker Compose only: the passwords of those two roles, from which it builds the URLs | published ones (the owner's is refused in production) |
 | `JWT_SECRET_KEY` | Session signing (HS256, at least 32 bytes) | a placeholder (refused in production) |
@@ -14,7 +14,7 @@ Every setting Corvin reads from its environment. [`.env.example`](../.env.exampl
 | `LLM_PROVIDER`, `VERTEX_PROJECT_ID`, `VERTEX_REGION` | Which endpoint drafting calls: the Claude API, or Claude on Vertex AI (Google credentials). Only Vertex AI with `VERTEX_REGION=eu` counts as EU | `anthropic`, unset, unset |
 | `ALLOW_NON_EU_LLM` | Data-residency gate for any endpoint without an EU guarantee (the environment key; an admin must also confirm in Settings) | `false` |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
-| `APP_ENV` | `production` enables the secret check and secure cookies | `development` |
+| `APP_ENV` | `production` enables the secret check, the database check and secure cookies | `development` |
 | `LOGIN_MAX_FAILURES_PER_ACCOUNT`, `LOGIN_MAX_FAILURES_PER_IP`, `LOGIN_LOCKOUT_MINUTES` | Sign-in brute-force limits within a sliding window | `5`, `50`, `15` |
 | `TRUSTED_ORIGINS` | Extra origins whose form posts are accepted, only needed if a proxy rewrites the Host header | unset |
 | `REMINDER_WEBHOOK_URL` | Slack-compatible incoming webhook for deadline reminders (a secret) | unset (off) |
