@@ -2,6 +2,7 @@
 {% block title %}{{ incident.title }}{% endblock %}
 {% block content %}
 {% from "_fact_fields.html" import fact_inputs %}
+{% from "_time_fields.html" import zone_choice, time_box %}
 
 {% if incident.erased_at %}
 <p class="flash flash-warn erased-banner" role="note">This incident was erased on {{ incident.erased_at|localtime(tz) }}.
@@ -22,7 +23,7 @@
     </div>
     {% if incident.status.value != 'closed' and not open_obligations and not incident.review_opened_at %}
     <form method="post" action="/incidents/{{ incident.id }}/close"
-          data-confirm="Close this incident? It stays in the audit trail and can no longer be edited here.">
+          data-confirm="Close this incident? It leaves the list of open incidents and stays in the audit trail.">
       <button class="btn secondary mt-0" type="submit">Close incident</button>
     </form>
     {% endif %}
@@ -69,9 +70,10 @@
       one: the deadlines run from it.</p>
     {% endif %}
     <form method="post" action="/incidents/{{ incident.id }}/awareness">
-      <label for="awareness-at">Awareness at (UTC)</label>
-      <input type="datetime-local" id="awareness-at" name="awareness_at"
-             value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') }}">
+      <div class="time-row">
+        {{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="awareness-at") }}
+        {{ zone_choice(tz, id="awareness-zone") }}
+      </div>
       {% if incident.classification_confirmed_at %}
       <label for="awareness-reason">Reason, if the new time moves a deadline later</label>
       <textarea id="awareness-reason" name="change_reason" rows="2" maxlength="5000"></textarea>
@@ -289,14 +291,9 @@
     <summary class="spaced">Edit facts &amp; timestamps</summary>
     <form method="post" action="/incidents/{{ incident.id }}/facts">
       <div class="grid">
-        <div>
-          <label for="edit-detected_at">Detected at (UTC)</label>
-          <input type="datetime-local" id="edit-detected_at" name="detected_at" value="{{ incident.detected_at.strftime('%Y-%m-%dT%H:%M') if incident.detected_at else '' }}">
-        </div>
-        <div>
-          <label for="edit-awareness_at">Awareness at (UTC)</label>
-          <input type="datetime-local" id="edit-awareness_at" name="awareness_at" value="{{ incident.awareness_at.strftime('%Y-%m-%dT%H:%M') if incident.awareness_at else '' }}">
-        </div>
+        {{ time_box("detected_at", "Detected", tz, incident.detected_at, id="edit-detected_at") }}
+        {{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="edit-awareness_at") }}
+        {{ zone_choice(tz, id="edit-zone") }}
       </div>
       {% if incident.classification_confirmed_at %}
       <div class="field">
@@ -703,10 +700,10 @@
     <details class="send-form"{{ ' open' if choices }}>
       <summary>Record as sent</summary>
       <form method="post" enctype="multipart/form-data" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted">
-        <div class="field">
-          <label for="sent-at-{{ draft.id }}">Time the authority shows for the submission (UTC)</label>
-          <input type="datetime-local" id="sent-at-{{ draft.id }}" name="submitted_at" aria-describedby="sent-at-help-{{ draft.id }}">
-          <p class="field-msg" id="sent-at-help-{{ draft.id }}">Leave empty for now. A time more than 15 minutes ago needs the authority's reference or receipt, or the record is marked unverified.</p>
+        <div class="grid">
+          {{ time_box("submitted_at", "Time the authority shows for the submission", tz, id="sent-at-" ~ draft.id,
+                      help="Leave empty for now. A time more than 15 minutes ago needs the authority's reference or receipt, or the record is marked unverified.") }}
+          {{ zone_choice(tz, id="sent-zone-" ~ draft.id) }}
         </div>
         <fieldset class="field">
           <legend>The file you sent</legend>

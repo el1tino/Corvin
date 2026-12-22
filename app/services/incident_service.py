@@ -46,6 +46,25 @@ from .review_service import ProposalPendingError, ReviewOpenError
 _RULESETS = load_all_rulesets()
 
 
+class IncidentInputError(ValueError):
+    """Something a person entered can't be right (the message says why)."""
+
+
+MAX_TITLE_LENGTH = Incident.title.type.length
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _refuse_future(**times: datetime | None) -> None:
+    """The clocks run from these times, so one still to come would show
+    deadlines later than they are."""
+    for name, value in times.items():
+        if value is not None and value > _now() + CLOCK_SKEW:
+            raise IncidentInputError(f"The {_TIME_NAMES[name]} is in the future")
+
+
 def create_incident(
     db: Session,
     *,
@@ -66,6 +85,9 @@ def create_incident(
 ) -> Incident:
     if created_by is not None:
         permissions.require(created_by, Action.CREATE_INCIDENT)
+        _refuse_future(detected_at=detected_at, awareness_at=awareness_at)
+        if len(title) > MAX_TITLE_LENGTH:
+            raise IncidentInputError(f"The title is longer than {MAX_TITLE_LENGTH} characters")
     # A person who enters an awareness time has confirmed it, by name.
     confirmed = created_by is not None and awareness_at is not None
     incident = Incident(
@@ -320,6 +342,7 @@ def update_facts(
         for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
         if new_value is not None and getattr(incident, name) != new_value
     }
+    _refuse_future(**changed_times)
     moves, reason = _time_moves(incident, changed_times, reason)
 
     before = dict(incident.facts)
@@ -346,11 +369,7 @@ def update_facts(
     return check
 
 
-class AwarenessError(ValueError):
-    """An awareness time that cannot be confirmed (the message says why)."""
-
-
-class AwarenessClosedError(AwarenessError):
+class AwarenessClosedError(IncidentInputError):
     """The incident is closed; its times no longer change."""
 
 
@@ -375,9 +394,8 @@ def confirm_awareness(
         raise AwarenessClosedError("The incident is closed")
     target = awareness_at or incident.awareness_at
     if target is None:
-        raise AwarenessError("Give the time the organisation became aware of the incident")
-    if target > datetime.now(UTC) + CLOCK_SKEW:
-        raise AwarenessError("The awareness time is in the future")
+        raise IncidentInputError("Give the time the organisation became aware of the incident")
+    _refuse_future(awareness_at=target)
     if target != incident.awareness_at:
         changed = {"awareness_at": target}
         moves, reason = _time_moves(incident, changed, reason)

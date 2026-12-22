@@ -70,16 +70,19 @@ def create_incident_manual(
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.CREATE_INCIDENT)),
 ) -> dict:
-    incident = incident_service.create_incident(
-        db,
-        title=payload.title,
-        description=payload.description,
-        source=IncidentSource.MANUAL,
-        facts=payload.facts.to_engine_dict(),
-        detected_at=payload.detected_at,
-        awareness_at=payload.awareness_at,
-        created_by=user,
-    )
+    try:
+        incident = incident_service.create_incident(
+            db,
+            title=payload.title,
+            description=payload.description,
+            source=IncidentSource.MANUAL,
+            facts=payload.facts.to_engine_dict(),
+            detected_at=payload.detected_at,
+            awareness_at=payload.awareness_at,
+            created_by=user,
+        )
+    except incident_service.IncidentInputError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)
 
 
@@ -111,7 +114,7 @@ def update_incident_facts(
             actor=user,
             reason=payload.reason,
         )
-    except approval_service.ApprovalReasonError as exc:
+    except (incident_service.IncidentInputError, approval_service.ApprovalReasonError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     if held is not None:
         response.status_code = status.HTTP_202_ACCEPTED
@@ -136,9 +139,7 @@ def confirm_awareness(
         )
     except incident_service.AwarenessClosedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    except incident_service.AwarenessError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
-    except approval_service.ApprovalReasonError as exc:
+    except (incident_service.IncidentInputError, approval_service.ApprovalReasonError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     if held is not None:
         response.status_code = status.HTTP_202_ACCEPTED

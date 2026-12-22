@@ -48,15 +48,15 @@
   </header>
   <main class="container" id="main" tabindex="-1">
     {% if request.query_params.get('msg') %}
-      <div class="flash" role="status">{{ request.query_params.get('msg') }}</div>
+      <div class="flash flash-page" role="status" data-flash>{{ request.query_params.get('msg') }}</div>
     {% endif %}
     {% if request.query_params.get('err') %}
-      <div class="flash flash-error" role="alert">{{ request.query_params.get('err') }}</div>
+      <div class="flash flash-error flash-page" role="alert" data-flash>{{ request.query_params.get('err') }}</div>
     {% endif %}
     {% block content %}{% endblock %}
   </main>
   <footer class="footer">
-    Data residency: EU &middot; Times shown in {{ tz }} &middot; Every screen is decision support:
+    Times shown in {{ tz }} &middot; Every screen is decision support:
     a named human must confirm classification before any clock or draft is authoritative.
   </footer>
 </body>

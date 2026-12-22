@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -300,8 +301,21 @@ async def _erased(request: Request, exc: IncidentErased):
 
 
 @app.exception_handler(LoginRequired)
-async def _redirect_to_login(_: Request, __: LoginRequired) -> RedirectResponse:
-    return RedirectResponse("/login", status_code=303)
+async def _redirect_to_login(request: Request, __: LoginRequired) -> RedirectResponse:
+    """To the login page, and back to where they were going afterwards: most
+    people arrive from the link in a deadline reminder."""
+    path = request.url.path
+    if request.method == "GET":
+        params = {"next": f"{path}?{request.url.query}" if request.url.query else path}
+    else:
+        incident = re.match(r"/incidents/[0-9a-f-]{36}(?=/)", path)
+        params = {
+            "err": "You were signed out, so what you just sent was not saved. Log in and send it again",
+            "next": incident.group(0) if incident else "/dashboard",
+        }
+    if params["next"] in ("/", "/dashboard"):
+        del params["next"]
+    return RedirectResponse(f"/login?{urlencode(params)}" if params else "/login", status_code=303)
 
 
 @app.get("/healthz")

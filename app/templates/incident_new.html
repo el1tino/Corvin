@@ -2,31 +2,31 @@
 {% block title %}New incident{% endblock %}
 {% block content %}
 {% from "_fact_fields.html" import fact_inputs %}
+{% from "_time_fields.html" import zone_choice, time_box %}
 <div class="card">
-  <h2>New incident (manual intake)</h2>
+  <h1 class="page-title">New incident</h1>
+  <p class="muted">Only the title is needed. Everything else can be added on the incident's page later.</p>
+  {% if error %}<p class="flash flash-error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/incidents/new">
     <label for="title">Title</label>
-    <input type="text" id="title" name="title" required>
+    <input type="text" id="title" name="title" required maxlength="300" value="{{ typed.title }}">
 
-    <label for="description">Description</label>
-    <textarea id="description" name="description"></textarea>
+    <label for="description">What happened</label>
+    <textarea id="description" name="description">{{ typed.description }}</textarea>
 
     <div class="grid">
-      <div>
-        <label for="detected_at">Detected at (UTC)</label>
-        <input type="datetime-local" id="detected_at" name="detected_at">
-      </div>
-      <div>
-        <label for="awareness_at">Awareness at (UTC)</label>
-        <input type="datetime-local" id="awareness_at" name="awareness_at">
-      </div>
+      {{ time_box("detected_at", "Detected", tz, typed=typed.detected_at, help="When the problem was first noticed.") }}
+      {{ time_box("awareness_at", "Aware", tz, typed=typed.awareness_at,
+                  help="When your organisation became aware of the incident. The legal deadlines run from this time.") }}
+      {{ zone_choice(tz, typed.time_zone) }}
     </div>
 
-    <h3>Facts for the classification engine</h3>
-    <p class="muted">Leave a field blank or on "Unknown" if you do not know yet; the engine marks the
-      affected frameworks as "needs human input" rather than guessing.</p>
-
-    {{ fact_inputs({}) }}
+    <details class="facts-later"{{ ' open' if facts }}>
+      <summary>Add facts for the classification now</summary>
+      <p class="muted">Leave a field blank or on "Unknown" if you do not know yet; the engine marks the
+        affected frameworks as "needs human input" rather than guessing.</p>
+      {{ fact_inputs(facts) }}
+    </details>
 
     <button class="btn" type="submit">Create incident</button>
   </form>

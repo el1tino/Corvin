@@ -8,6 +8,7 @@ clicking through the UI produce identical audit events and behavior.
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -51,6 +52,7 @@ from ..services import (
 from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
 from ..services.permissions import Action
 from ..services.user_service import end_sessions
+from . import form_times
 from .deps import get_customer_config
 
 router = APIRouter(tags=["dashboard"])
@@ -65,6 +67,7 @@ def _localtime(dt: datetime | None, tz_name: str, fmt: str = "%Y-%m-%d %H:%M %Z"
 
 
 templates.env.filters["localtime"] = _localtime
+templates.env.filters["in_box"] = form_times.in_box
 templates.env.globals["relative_due"] = dashboard_service.relative_due
 templates.env.globals["provisional_due"] = dashboard_service.provisional_due
 
@@ -133,13 +136,6 @@ def _render(request: Request, name: str, user: User | None, config: CustomerConf
     )
 
 
-def _parse_form_datetime(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    dt = datetime.fromisoformat(value)
-    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
-
-
 def _facts_from_form(form) -> dict:
     facts: dict = {}
     for field in IncidentFacts.model_fields:
@@ -172,7 +168,7 @@ def _validated_facts(form) -> dict:
     except ValidationError as exc:
         err = exc.errors()[0]
         field = ".".join(str(part) for part in err["loc"]) or "facts"
-        raise FactsFormError(f"Nothing saved. {field}: {err['msg'].removeprefix('Value error, ')}") from None
+        raise FactsFormError(f"{field}: {err['msg'].removeprefix('Value error, ')}") from None
 
 
 def _incident_or_redirect(db: Session, incident_id: str) -> Incident | RedirectResponse:
@@ -183,22 +179,34 @@ def _incident_or_redirect(db: Session, incident_id: str) -> Incident | RedirectR
 # --- auth -----------------------------------------------------------------
 
 
+def _local_page(target: str) -> str:
+    """`target` when it is a page of this Corvin, else the dashboard: a login
+    link must not send anyone to another site."""
+    ok = re.fullmatch(r"/(?![/\\])[^\\\s\x00-\x1f]*", target)
+    return target if ok else "/dashboard"
+
+
 @router.get("/login")
-def login_page(request: Request, config: CustomerConfig = Depends(get_customer_config)):
-    return _render(request, "login.html", None, config)
+def login_page(request: Request, next: str = "", config: CustomerConfig = Depends(get_customer_config)):
+    return _render(request, "login.html", None, config, next=_local_page(next) if next else "")
 
 
 @router.post("/login")
 def login_submit(
-    request: Request, username: str = Form(...), password: str = Form(...), db: Session = Depends(get_db)
+    request: Request,
+    username: str = Form(...),
+    password: str = Form(...),
+    next: str = Form(""),
+    db: Session = Depends(get_db),
 ):
+    login = f"/login?{urlencode({'next': _local_page(next)})}" if next else "/login"
     try:
         user = sign_in(db, username, password, request.client.host if request.client else None)
     except SignInThrottled as exc:
-        return _redirect("/login", err=str(exc))
+        return _redirect(login, err=str(exc))
     if user is None:
-        return _redirect("/login", err="Incorrect email or password")
-    response = _redirect("/account" if user.must_change_password else "/dashboard")
+        return _redirect(login, err="Incorrect email or password")
+    response = _redirect("/account" if user.must_change_password else _local_page(next or "/dashboard"))
     set_session_cookie(response, issue_token(user))
     return response
 
@@ -433,7 +441,7 @@ def incident_new_page(
     user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
     config: CustomerConfig = Depends(get_customer_config),
 ):
-    return _render(request, "incident_new.html", user, config)
+    return _render(request, "incident_new.html", user, config, typed={}, facts={}, error=None)
 
 
 @router.post("/incidents/new")
@@ -441,22 +449,33 @@ async def incident_new_submit(
     request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.CREATE_INCIDENT)),
+    config: CustomerConfig = Depends(get_customer_config),
 ):
     form = await request.form()
     try:
-        facts = _validated_facts(form)
-    except FactsFormError as exc:
-        return _redirect("/incidents/new", err=str(exc))
-    incident = incident_service.create_incident(
-        db,
-        title=form.get("title", "").strip() or "Untitled incident",
-        description=form.get("description", ""),
-        source=IncidentSource.MANUAL,
-        facts=facts,
-        detected_at=_parse_form_datetime(form.get("detected_at")),
-        awareness_at=_parse_form_datetime(form.get("awareness_at")),
-        created_by=user,
-    )
+        incident = incident_service.create_incident(
+            db,
+            title=str(form.get("title") or "").strip() or "Untitled incident",
+            description=str(form.get("description") or ""),
+            source=IncidentSource.MANUAL,
+            facts=_validated_facts(form),
+            detected_at=form_times.read(form, "detected_at"),
+            awareness_at=form_times.read(form, "awareness_at"),
+            created_by=user,
+        )
+    except (FactsFormError, form_times.FormTimeError, incident_service.IncidentInputError) as exc:
+        # The form again with everything typed, not a redirect to an empty one.
+        response = _render(
+            request,
+            "incident_new.html",
+            user,
+            config,
+            typed=form,
+            facts=_facts_from_form(form),
+            error=f"Nothing saved. {exc}",
+        )
+        response.status_code = 422
+        return response
     return _redirect(f"/incidents/{incident.id}", msg="Incident created")
 
 
@@ -678,20 +697,21 @@ async def incident_facts_submit(
         return incident
     form = await request.form()
     try:
-        facts = _validated_facts(form)
-    except FactsFormError as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc))
-    try:
         held = incident_service.update_facts(
             db,
             incident,
-            facts=facts,
-            detected_at=_parse_form_datetime(form.get("detected_at")),
-            awareness_at=_parse_form_datetime(form.get("awareness_at")),
+            facts=_validated_facts(form),
+            detected_at=form_times.read(form, "detected_at", current=incident.detected_at),
+            awareness_at=form_times.read(form, "awareness_at", current=incident.awareness_at),
             actor=user,
             reason=str(form.get("change_reason") or ""),
         )
-    except approval_service.ApprovalReasonError as exc:
+    except (
+        FactsFormError,
+        form_times.FormTimeError,
+        incident_service.IncidentInputError,
+        approval_service.ApprovalReasonError,
+    ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}")
     if held is not None:
         return _redirect(
@@ -710,6 +730,7 @@ async def incident_facts_submit(
 def incident_awareness_submit(
     incident_id: str,
     awareness_at: str = Form(""),
+    time_zone: str = Form("UTC"),
     use: str = Form(""),
     change_reason: str = Form(""),
     db: Session = Depends(get_db),
@@ -720,17 +741,21 @@ def incident_awareness_submit(
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
+    typed = {"awareness_at": awareness_at, "time_zone": time_zone}
     try:
-        target = incident.claimed_awareness_at if use == "claim" else _parse_form_datetime(awareness_at)
-    except ValueError:
-        return _redirect(
-            f"/incidents/{incident.id}", err="Nothing saved. Give the time as date and time (UTC)"
+        target = (
+            incident.claimed_awareness_at
+            if use == "claim"
+            else form_times.read(typed, "awareness_at", current=incident.awareness_at)
         )
-    try:
         held = incident_service.confirm_awareness(
             db, incident, awareness_at=target, actor=user, reason=change_reason
         )
-    except (incident_service.AwarenessError, approval_service.ApprovalReasonError) as exc:
+    except (
+        form_times.FormTimeError,
+        incident_service.IncidentInputError,
+        approval_service.ApprovalReasonError,
+    ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}")
     if held is not None:
         return _redirect(
@@ -1201,7 +1226,7 @@ async def incident_mark_draft_submitted(
     # Closing the form removes the temporary files of the uploads.
     async with request.form() as form:
         try:
-            submitted_at = _parse_form_datetime(str(form.get("submitted_at") or ""))
+            submitted_at = form_times.read(form, "submitted_at")
             choice = str(form.get("sent_file") or "upload")
             sent_name = None
             if choice == "upload":
