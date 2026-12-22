@@ -175,6 +175,18 @@ def test_a_breach_under_review_stays_until_the_review_is_settled(app_client, db)
     assert "Perhaps not a breach" not in _page(app_client)
 
 
+def test_it_gives_no_reason_that_nobody_decided(app_client, db):
+    compliance = bearer(app_client, "compliance")
+    incident_id = _incident(app_client, "Turned out to be a breach", {"personal_data_involved": False})
+    classify_and_confirm(app_client, incident_id, compliance)
+    _write(app_client, incident_id, {**NOT_REPORTABLE, **TEXTS})
+    page = _page(app_client)
+    assert "No report needed" in page and "under review" in page
+    assert "a risk to people is unlikely" not in page
+    classify_and_confirm(app_client, incident_id, compliance)
+    assert "No report needed: a risk to people is unlikely" in _page(app_client)
+
+
 def test_only_where_gdpr_applies(app_client, db):
     _incident(app_client, "A breach elsewhere", REPORTABLE)
     assert 'href="/breaches"' in _page(app_client, "/dashboard")

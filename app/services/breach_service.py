@@ -34,10 +34,7 @@ BREACH_FACT = "personal_data_involved"
 EFFECTS, ACTION = "gdpr_likely_consequences", "gdpr_measures_taken"
 NOT_RECORDED = "Not recorded yet"
 
-_DECISIONS = {
-    "reportable": "Must be reported",
-    "not_reportable": "No report needed: a risk to people is unlikely",
-}
+_DECISIONS = {"reportable": "Must be reported", "not_reportable": "No report needed"}
 
 
 def _written(incident: Incident, name: str) -> str | None:
@@ -97,9 +94,14 @@ def _entry(incident: Incident, confirmed: ClassificationRun | None) -> Breach:
     result = (confirmed.results.get("gdpr") or {}).get("result") if confirmed else None
     clock = clock_service.compute_incident_clocks(incident, confirmed).get("gdpr")
     decided = confirmed if result in _DECISIONS else None
+    decision = _DECISIONS.get(result or "", "Not decided yet")
+    # A breach needs no report only when a risk is unlikely (Article 33(1)),
+    # unless the decision is from before anyone knew it was one.
+    if result == "not_reportable" and confirmed and confirmed.facts_snapshot.get(BREACH_FACT):
+        decision += ": a risk to people is unlikely"
     return Breach(
         incident=incident,
-        decision=_DECISIONS.get(result or "", "Not decided yet"),
+        decision=decision,
         decided_by=decided.confirmed_by.display_label() if decided and decided.confirmed_by else None,
         decided_at=decided.confirmed_at if decided else None,
         must_report=result == "reportable",
