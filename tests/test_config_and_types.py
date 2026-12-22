@@ -56,14 +56,6 @@ def test_a_misconfigured_webhook_source_fails_at_startup(sources, message):
         Settings(webhook_sources=sources)
 
 
-def test_misspelled_effort_fails_at_startup_not_on_every_draft():
-    from pydantic import ValidationError
-
-    assert Settings(anthropic_effort="high").anthropic_effort == "high"
-    with pytest.raises(ValidationError, match="anthropic_effort"):
-        Settings(anthropic_effort="hgih")
-
-
 def test_settings_that_did_nothing_or_misled_are_gone(app_client, monkeypatch):
     """HOSTING_REGION was never read (the page always said EU), the declared
     LLM_PROVIDER_REGION was shown but never trusted, and JWT_ALGORITHM had one
@@ -79,10 +71,10 @@ def test_settings_that_did_nothing_or_misled_are_gone(app_client, monkeypatch):
 
     admin = bearer(app_client, "admin")  # signed with HS256 whatever JWT_ALGORITHM says
     config = app_client.get("/api/config", headers=admin).json()
-    assert "hosting_region" not in config and "provider_region" not in config["llm_residency"]
+    assert "hosting_region" not in config
     app_client.post("/login", data={"username": "admin@example.com", "password": "password123"})
     page = app_client.get("/settings").text
-    assert "LLM endpoint" in page and "Hosting region" not in page and "LLM_PROVIDER_REGION" not in page
+    assert "Save settings" in page and "Hosting region" not in page and "LLM_PROVIDER_REGION" not in page
 
 
 def test_short_jwt_secret_is_rejected():

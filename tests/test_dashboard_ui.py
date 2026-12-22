@@ -176,6 +176,7 @@ def test_full_walkthrough_through_the_html_forms(app_client):
     resp = app_client.post(
         f"{url}/close",
         data={
+            "root_cause": "software_fault",
             "exception": "reported_outside_corvin",
             "justification": "Later reports go through the authority portal directly.",
         },

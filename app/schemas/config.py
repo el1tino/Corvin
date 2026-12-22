@@ -47,7 +47,6 @@ class CustomerConfigIn(BaseModel):
     nis2_csirt_or_authority_contact: str = _TEXT
     gdpr_supervisory_authority_name: str = _TEXT
     gdpr_supervisory_authority_contact: str = _TEXT
-    allow_non_eu_llm: bool = False
     # Which regimes apply. Left empty, every framework is evaluated and the
     # incident page says so (see app/services/applicability_service.py).
     entity_type: str = Field(default="", max_length=40)
@@ -58,6 +57,9 @@ class CustomerConfigIn(BaseModel):
     # Identified under NIS2 Article 3: no weekend relief for initial and
     # intermediate DORA reports (2025/301 Article 5(5)).
     nis2_identified_entity: bool = False
+    # A microenterprise or a DORA Article 16(1) entity: no monthly check for
+    # repeat incidents (2024/1772 Article 8(2)).
+    repeats_exempt: bool = False
     # Per authority: may a report be sent without a reference or receipt?
     # Off, a submission recorded without one is unverified (brief item H1).
     dora_reference_optional: bool = False

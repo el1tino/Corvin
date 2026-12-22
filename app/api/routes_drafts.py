@@ -76,34 +76,6 @@ def start_correction_endpoint(
     return serialize_draft(correction)
 
 
-@router.post("/{draft_id}/accept-polish")
-def accept_polish_endpoint(
-    draft: Draft = Depends(get_draft_or_404),
-    db: Session = Depends(get_db),
-    user: User = Depends(api_permission(Action.REVIEW_POLISH)),
-) -> dict:
-    """Accept AI-polished text after reviewing `polish_diff`; required before export."""
-    try:
-        draft = draft_service.accept_polish(db, draft, actor=user)
-    except draft_service.DraftNotAllowedError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    return serialize_draft(draft)
-
-
-@router.post("/{draft_id}/discard-polish")
-def discard_polish_endpoint(
-    draft: Draft = Depends(get_draft_or_404),
-    db: Session = Depends(get_db),
-    user: User = Depends(api_permission(Action.REVIEW_POLISH)),
-) -> dict:
-    """Throw the AI polish away and keep the template text."""
-    try:
-        draft = draft_service.discard_polish(db, draft, actor=user)
-    except draft_service.DraftNotAllowedError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    return serialize_draft(draft)
-
-
 @router.post("/{draft_id}/approve")
 def approve_endpoint(
     draft: Draft = Depends(get_draft_or_404),

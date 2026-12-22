@@ -51,11 +51,10 @@ def test_deterministic_render_fills_known_facts_and_placeholders_unknowns():
     assert "[PLACEHOLDER: percentage of clients affected]" not in content
 
 
-def test_generate_draft_without_llm_client_falls_back_to_deterministic():
-    result = generate_draft(stage="dora_initial", context=_context(), llm_client=None)
-    assert result.model_used == "deterministic-template"
-    assert "No LLM configured" in result.llm_note
-    assert len(result.placeholders) > 0
+def test_generate_draft_is_the_template_and_its_open_placeholders():
+    result = generate_draft(stage="dora_initial", context=_context())
+    assert result.content == render_deterministic("dora_initial", _context())
+    assert result.placeholders == extract_placeholders(result.content) != []
 
 
 def test_placeholder_extraction():

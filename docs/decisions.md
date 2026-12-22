@@ -60,6 +60,23 @@ team did elsewhere is recorded here as facts, with its time.
 **What it costs.** People move between two tools, and a person submits each
 report and records it.
 
+## 4. No AI writes or rewords a report
+
+*22 December 2026.*
+
+**Problem.** Corvin could send a finished draft to an AI model to make its
+prose read better. A report is mostly fixed fields the model was not allowed
+to touch, so there was little to improve. In return, the text of an incident
+that might still be going on left the company, and a person had to compare
+two versions while a deadline was running.
+
+**Decision.** The feature is gone, with its settings and packages. Drafts
+come from templates and the incident's own data only.
+
+**What it costs.** Someone fixes an awkward paragraph by hand. Drafts an AI
+reworded before this keep their text and who accepted it. One that nobody
+accepted cannot be approved or exported; a new version replaces it.
+
 ## What the owner decided
 
 The numbers are the ones the code refers to.
@@ -79,14 +96,14 @@ The numbers are the ones the code refers to.
 | 16 | Who may erase an incident? | A compliance user asks and a different person agrees; no emergency path |
 | 17 | Which legal bases can an erasure name? | Retention period ended, erasure request upheld, data entered by mistake, plus a note |
 | 18 | Do staff names stay after an erasure? | Yes |
+| | Who may reopen a closed incident? | A compliance user or an admin, with a written reason and no second person; until then it takes no changes, and its open deadlines keep running |
+| | Is a root cause required to close an incident? | Yes, from Corvin's own short list, which names no country's law and allows "not established" |
+| | How are DORA repeat incidents handled? | Corvin checks every month and proposes a combined incident; a person confirms it, or a compliance user or an admin closes it as not a repeat, with a written reason. Awareness is when the last of them was detected, as 2025/302 Annex II field 2.2 says, so the first report is due 4 hours after the confirmation |
 | | Which timestamp authority? | Sectigo as the documented example; off until a deployment sets one |
 | | May production run on SQLite? | No: only Postgres refuses changes to the audit trail |
 
 ## Still open
 
-- **Reopening.** A closed incident still takes new facts and a new
-  classification, and confirming that one opens it again. Should closing lock
-  it, or should reopening be a recorded step of its own?
 - **Closing undecided.** An incident may be closed while nobody has confirmed
   its classification, which ends its provisional deadlines.
 - **A rejected report.** When an authority rejects a DORA initial

@@ -28,7 +28,7 @@ def test_the_readme_states_the_known_limits_and_links_the_full_list():
 
 def test_limitations_are_stated():
     for phrase in (
-        "Recurring incidents",
+        "Repeat incidents",
         "progress reports for ongoing",
         "Deadline lengths",
         "Finnish guidance",
@@ -43,8 +43,7 @@ def test_behaviour_sections_describe_the_review_changes():
         "noon",  # weekend and bank holiday rule
         "classification not confirmed",  # sign-off reminders
         "repeat_delivery",  # duplicate alerts
-        "VERTEX_REGION=eu",  # EU data check by endpoint
-        "named person",  # AI polish acceptance
+        "named compliance user",  # approval of the final text
     ):
         assert phrase in EVERYTHING, phrase
 

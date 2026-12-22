@@ -157,6 +157,7 @@ def test_next_action_follows_the_workflow_to_the_end(world):
         db,
         incident,
         actor=user,
+        root_cause="software_fault",
         exception="reported_outside_corvin",
         justification="Intermediate report filed through the authority portal.",
     )
@@ -213,7 +214,7 @@ def test_urgency_order_summary_and_views(world):
     awaiting = _incident(db, user, title="awaiting", facts=DORA_ONLY, aware_hours_ago=1)
     incident_service.run_classification(db, awaiting, user)
     closed = _incident(db, user, title="closed")
-    incident_service.close_incident(db, closed, actor=user)
+    incident_service.close_incident(db, closed, actor=user, root_cause="software_fault")
 
     rows = [_row(i, db) for i in (unclassified, overdue, soon, awaiting, closed)]
     titles = lambda view: [r.incident.title for r in dashboard_service.filter_rows(rows, view)]  # noqa: E731

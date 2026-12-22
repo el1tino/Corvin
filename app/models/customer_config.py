@@ -33,12 +33,6 @@ class CustomerConfig(Base):
     gdpr_supervisory_authority_name: Mapped[str] = mapped_column(String(200), default="")
     gdpr_supervisory_authority_contact: Mapped[str] = mapped_column(String(200), default="")
 
-    # Data residency: allow_non_eu_llm is the admin's half of a two-key
-    # control. Non-EU LLM drafting needs it AND ALLOW_NON_EU_LLM in the
-    # environment (see app/drafting/llm_client.py), so it can only narrow
-    # what the deployment permits, never widen it.
-    allow_non_eu_llm: Mapped[bool] = mapped_column(Boolean, default=False)
-
     # Which incident-reporting regimes apply (app/services/applicability_service.py).
     # Empty entity_type or regimes means "not set": every framework is
     # evaluated and each run carries a warning. nis2_override_reason, when
@@ -51,6 +45,11 @@ class CustomerConfig(Base):
     # and holiday relief for initial and intermediate DORA reports
     # (Delegated Regulation 2025/301 Article 5(5)).
     nis2_identified_entity: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+    # A microenterprise, or an entity under the simplified ICT risk framework
+    # (DORA Article 16(1)): Delegated Regulation 2024/1772 Article 8(2) then
+    # asks for no monthly check for repeat incidents.
+    repeats_exempt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Whether the authority may leave a report without a reference or receipt
     # (brief item H1). Off: a submission recorded without one is unverified.

@@ -137,7 +137,7 @@ flowchart LR
     API[FastAPI] --> S[services]
     S --> RE[rules_engine<br/>pure Python + YAML rules]
     S --> CL[clocks<br/>pure Python, UTC]
-    S --> DR[drafting<br/>Jinja2 templates, optional LLM polish]
+    S --> DR[drafting<br/>Jinja2 templates]
     S --> AU[audit<br/>hash chain]
     S --> DB[(PostgreSQL)]
     AU --> DB
@@ -150,7 +150,7 @@ app/
   rules_engine/   classification logic; rules are versioned YAML data, not code
   clocks/         deadline arithmetic per framework (no web/DB deps)
   audit/          hash-chaining + verification (no web/DB deps) and the DB service
-  drafting/       templates, deterministic renderer, EU-gated LLM client, exporters
+  drafting/       templates, deterministic renderer, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
   models/         SQLAlchemy ORM · migrations/  Alembic · tests/  over 900 tests, 6 realistic fixtures
@@ -213,7 +213,7 @@ Copy `.env.example` to `.env`. The settings most deployments touch:
 | `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
 | `AUDIT_CHECKPOINT_FILE`, `AUDIT_CHECKPOINT_WEBHOOK_URL` | Where scheduled checkpoints go: a file appended one JSON line per checkpoint (the format `verify_audit_export.py --checkpoints` reads), and/or a URL each one is POSTed to as JSON (a secret if it carries a token). Either turns the schedule on and needs `AUDIT_SIGNING_KEY`; a file that cannot be opened stops startup | unset (no schedule) |
 
-Reminders, the AI provider, sign-in limits, the separate signer and the rest: [docs/configuration.md](docs/configuration.md).
+Reminders, sign-in limits, the separate signer and the rest: [docs/configuration.md](docs/configuration.md).
 
 ## Development
 

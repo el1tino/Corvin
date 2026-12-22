@@ -105,7 +105,7 @@
         <tr class="{{ 'row-overdue' if row.is_overdue }}">
           <td class="cell-title">
             <a class="incident-link" href="{{ url }}">{{ row.incident.title }}</a>
-            <span class="muted">{{ row.incident.source_system or row.incident.source.value }}
+            <span class="muted">{{ row.incident.source_system or row.incident.source.value.replace('_', ' ') }}
               &middot; {{ row.incident.created_at|localtime(tz) }}</span>
           </td>
           <td class="cell-frameworks" data-label="Frameworks">
@@ -155,5 +155,26 @@
   {% endif %}
   {% endif %}
 </div>
+{% endif %}
+
+{% if repeats and has_any %}
+<section class="card repeats" aria-labelledby="repeats-heading">
+  <h2 id="repeats-heading">Repeat incidents</h2>
+  <p>{% if repeats.checked_at %}Last checked {{ repeats.checked_at|localtime(tz) }}: {{ repeats.compared }} incident{{ '' if repeats.compared == 1 else 's' }} compared,
+    {% if repeats.proposed %}{{ repeats.proposed|length }} combined incident{{ '' if repeats.proposed|length == 1 else 's' }} proposed:
+    {% for id in repeats.proposed %}<a href="/incidents/{{ id }}">#{{ id[:8] }}</a>{{ ', ' if not loop.last }}{% endfor %}.
+    {%- elif repeats.undecided %}none proposed.{% else %}nothing to combine.{% endif %}
+    {%- else %}Not checked yet.{% endif %}</p>
+  {% for group in repeats.undecided %}
+  <p class="flash flash-warn" role="note">Can't tell for {% for i in group.incidents %}<a href="/incidents/{{ i.id }}">{{ i.title }}</a>{{ ', ' if not loop.last }}{% endfor %}.
+    They share the root cause "{{ group.cause }}", but these facts are missing: {{ group.missing|join('; ') }}.
+    Reopen the incident to add them, then check again.</p>
+  {% endfor %}
+  <p class="muted">Incidents that are not major on their own count as one major DORA incident when at least two happen
+    within six months, share a root cause and together meet the criteria. Corvin looks every month.</p>
+  {% if can('classify') %}
+  <form method="post" action="/repeat-check"><button class="btn secondary btn-sm" type="submit">Check now</button></form>
+  {% endif %}
+</section>
 {% endif %}
 {% endblock %}

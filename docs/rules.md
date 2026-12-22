@@ -13,15 +13,17 @@ the rules against the official texts and your national law before real use.
 | Law | Applies from | Read in the official text |
 |---|---|---|
 | DORA, Regulation (EU) 2022/2554 | 17 January 2025 | No, see below |
-| DORA classification, Delegated Regulation (EU) 2024/1772 | With DORA | No |
-| DORA time limits, Delegated Regulation (EU) 2025/301 | 12 March 2025 | No |
+| DORA classification, Delegated Regulation (EU) 2024/1772 | With DORA | Yes, 22 December 2026 |
+| DORA time limits, Delegated Regulation (EU) 2025/301 | 12 March 2025 | Yes, 22 December 2026 |
+| DORA report forms, Implementing Regulation (EU) 2025/302 | 12 March 2025 | Only the parts on repeat incidents, 22 December 2026 |
 | NIS2, Directive (EU) 2022/2555 | 18 October 2024, through national law | No |
 | Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026 |
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | No |
 
-EUR-Lex refuses automated access. The DORA rows follow the review of
-18 December 2026, which used reproductions of the official texts; the NIS2
-Directive and GDPR rows come from the code reviews. Two sources are still
+The official texts come from the EU Publications Office
+(publications.europa.eu), since EUR-Lex refuses automated access. The DORA
+Regulation, NIS2 Directive and GDPR rows still rest on the earlier reviews,
+which used reproductions. Two sources are still
 unread: NIS2 Article 41(1), for the date in the table, and ESA Q&A 2026_7779
 on malicious access.
 
@@ -46,6 +48,8 @@ on malicious access.
 | `dora.geographical_spread`: two or more Member States | 2024/1772 Article 9(4) | `test_dora_v2.py::test_thresholds_are_strict` |
 | `dora.data_losses`: with an adverse impact | 2024/1772 Article 9(5)(a) | `test_dora_v2.py::test_data_losses_need_an_adverse_impact` |
 | `dora.economic_impact`: over EUR 100,000 | 2024/1772 Article 9(6) | `test_dora_v2.py::test_thresholds_are_strict` |
+| Two or more incidents that are not major on their own count as one major incident when they fall within six calendar months, share an apparent root cause and together meet the criteria | 2024/1772 Article 8(2) | `test_repeats.py::test_two_minor_incidents_with_one_cause_are_proposed_as_one_major`, `test_repeats.py::test_six_calendar_months_not_180_days`, `test_repeats.py::test_incidents_that_do_not_belong_together_are_left_alone`, `test_repeats.py::test_together_they_must_meet_the_criteria` |
+| That is checked every month, except by microenterprises and entities under DORA Article 16(1) | 2024/1772 Article 8(2) | `test_repeats.py::test_it_runs_once_in_each_calendar_month`, `test_repeats.py::test_who_it_does_not_apply_to` |
 | `nis2.severe_operational_or_financial`: severe disruption or financial loss | NIS2 Article 23(3)(a) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
 | `nis2.affects_other_persons`: considerable damage to others | NIS2 Article 23(3)(b) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
 | `gdpr.breach_occurred`: a personal data breach | GDPR Articles 4(12) and 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |
@@ -56,6 +60,7 @@ on malicious access.
 | Report | Source | Tests |
 |---|---|---|
 | `dora_initial`: 4 hours from classification as major, no later than 24 hours from awareness | 2025/301 Article 5(1)(a) | `test_clocks.py::test_dora_normal_case_four_hours_from_classification`, `test_clocks.py::test_dora_24_hour_cap_kicks_in_when_classification_is_late`, `test_phase0_baseline.py::test_c1_not_reportable_first_then_major_runs_from_the_major_call` |
+| For repeat incidents, awareness is when the last one was detected | 2025/302 Article 3 and Annex II, field 2.2 | `test_repeats.py::test_the_deadline_follows_the_last_incident`, `test_repeats.py::test_before_that_the_page_counts_from_the_check_not_from_weeks_ago` |
 | `dora_initial`, classified more than 24 hours after awareness: 4 hours from classification | 2025/301 Article 5(2) | `test_clocks.py::test_dora_classified_more_than_24h_after_awareness_gets_four_hours` |
 | `dora_intermediate`: 72 hours from the initial notification sent | 2025/301 Article 5(1)(b) | `test_clocks.py::test_dora_intermediate_and_final_run_from_previous_report_not_awareness` |
 | `dora_final`: one month from the latest intermediate report sent | 2025/301 Article 5(1)(c) | `test_clocks.py::test_dora_final_report_uses_calendar_month_not_thirty_days` |

@@ -175,8 +175,9 @@ def _seed_demo_incident(base: str) -> str:
         hook("Credential stuffing against the customer portal", "cloudflare", "CF-5531", 3, outage), False
     )
     hook("Unusual outbound traffic spike from reporting database", "wazuh", "WZ-118823")
+    cause = {"root_cause": "human_error"}
     closed = hook("Single laptop briefly off VPN", "intune", "IN-2210")
-    requests.post(f"{base}/api/incidents/{closed}/close", headers=auth, timeout=5)
+    requests.post(f"{base}/api/incidents/{closed}/close", headers=auth, json=cause, timeout=5)
 
     run = requests.post(f"{base}/api/incidents/{incident_id}/classify", headers=auth, timeout=5).json()
     requests.post(
@@ -231,6 +232,10 @@ def main() -> None:
                 page.fill("input[name=password]", PASSWORD)
                 page.click("button[type=submit]")
                 page.wait_for_url(f"{base}/dashboard")
+                # The monthly check, so the dashboard shows its result.
+                page.get_by_role("button", name="Check now").click()
+                page.wait_for_url(f"{base}/dashboard?msg=*")
+                page.goto(f"{base}/dashboard")
                 page.screenshot(path=str(OUT_DIR / "dashboard.png"))
 
                 page.goto(f"{base}/incidents/{incident_id}")

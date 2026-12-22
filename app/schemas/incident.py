@@ -123,10 +123,18 @@ class ProposalRejectIn(BaseModel):
     reason: str
 
 
-class IncidentCloseIn(BaseModel):
-    """Optional body for closing. Needed only when statutory deadlines are
-    still open: then a compliance user gives one of the fixed reasons in
-    incident_service.CLOSURE_EXCEPTIONS and a written justification."""
+class IncidentReopenIn(BaseModel):
+    """Reopen a closed incident; `reason` says why and goes in the audit
+    trail."""
 
+    reason: str = Field(default="", max_length=5000)
+
+
+class IncidentCloseIn(BaseModel):
+    """`root_cause` is one of incident_service.ROOT_CAUSES. The rest is needed
+    only when statutory deadlines are still open: then a compliance user gives
+    one of incident_service.CLOSURE_EXCEPTIONS and a written justification."""
+
+    root_cause: str | None = None
     exception: str | None = None
     justification: str = ""

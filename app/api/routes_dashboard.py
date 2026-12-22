@@ -30,8 +30,16 @@ from ..clocks.utils import to_local
 from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL
-from ..drafting.llm_client import llm_configured, residency_status
-from ..models import Approval, CustomerConfig, Draft, DraftStatus, Incident, IncidentSource, User
+from ..models import (
+    Approval,
+    CustomerConfig,
+    Draft,
+    DraftStatus,
+    Incident,
+    IncidentSource,
+    IncidentStatus,
+    User,
+)
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
@@ -51,6 +59,7 @@ from ..services import (
     permissions,
     profile_service,
     reminder_service,
+    repeat_service,
     review_service,
 )
 from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
@@ -105,7 +114,6 @@ _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
 }
 templates.env.globals["fact_fields"] = FACT_FIELDS
-templates.env.globals["polish_diff"] = draft_service.polish_diff
 # For _check.html, on the incident and settings pages (brief item C6).
 templates.env.globals["check_status_text"] = approval_service.STATUS_TEXT
 templates.env.globals["check_kind_labels"] = approval_service.KIND_LABELS
@@ -286,7 +294,34 @@ def dashboard(
         now=now,
         held_settings=(len(settings_checks(db)) if permissions.allowed(user, Action.CHANGE_SETTINGS) else 0),
         reminder_health=reminder_service.health(db, get_settings(), now=now),
+        repeats=_repeats(db, config),
     )
+
+
+def _repeats(db: Session, config: CustomerConfig) -> dict[str, Any] | None:
+    """What the last check for DORA repeat incidents found; None where the
+    check does not apply."""
+    if not repeat_service.applies(config):
+        return None
+    last = repeat_service.last_check(db)
+    found = last.payload if last else {}
+    wanted = {i for group in found.get("undecided", []) for i in group["incidents"]}
+    titles = {i.id: i for i in db.scalars(select(Incident).where(Incident.id.in_(wanted)))} if wanted else {}
+    return {
+        "checked_at": last.created_at if last else None,
+        "compared": found.get("compared", 0),
+        "proposed": found.get("proposed", []),
+        "undecided": [
+            {
+                "cause": incident_service.ROOT_CAUSES.get(group["root_cause"], group["root_cause"]),
+                "incidents": [titles[i] for i in group["incidents"] if i in titles],
+                "missing": [
+                    next_step_service.fact_label(n) for n in next_step_service.in_form_order(group["missing"])
+                ],
+            }
+            for group in found.get("undecided", [])
+        ],
+    }
 
 
 # --- settings (admin) --------------------------------------------------------
@@ -335,11 +370,11 @@ REFERENCE_FLAGS = {f"{key}_reference_optional": label for key, label in _REGIME_
 
 def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values: dict[str, Any] = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
-    values["allow_non_eu_llm"] = config.allow_non_eu_llm
     values["entity_type"] = config.entity_type or ""
     values["regimes"] = list(config.regimes or [])
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
+    values["repeats_exempt"] = bool(config.repeats_exempt)
     for field in REFERENCE_FLAGS:
         values[field] = bool(getattr(config, field))
     values["retention_days"] = dict(config.retention_days or {})
@@ -364,7 +399,7 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         reference_flags=REFERENCE_FLAGS,
         retention_types=RETENTION_TYPES,
         max_retention_days=MAX_RETENTION_DAYS,
-        # Judged on the form's values, like the residency result below.
+        # Judged on the form's values, so a re-rendered form stays consistent.
         applicability=applicability_service.assess(
             values["entity_type"], values["regimes"], values["nis2_override_reason"]
         ),
@@ -381,20 +416,6 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
             },
             "heartbeat": bool(settings.reminder_heartbeat_url),
             "last_completed_at": lease_service.last_completed(db, lease_service.REMINDERS),
-        },
-        residency={
-            "environment_allows_non_eu": settings.allow_non_eu_llm,
-            # Judged on the form's value so a re-rendered form stays consistent.
-            "status": residency_status(settings, admin_allows_non_eu=values["allow_non_eu_llm"]),
-            "drafting": (
-                f"{settings.anthropic_model}, effort {settings.anthropic_effort}"
-                if llm_configured(settings)
-                else (
-                    "off: Vertex AI needs VERTEX_PROJECT_ID and VERTEX_REGION, deterministic templates only"
-                    if settings.llm_provider == "vertex"
-                    else "off: no API key, deterministic templates only"
-                )
-            ),
         },
     )
     response.status_code = status_code
@@ -420,12 +441,12 @@ def settings_submit(
     form: FormData = Depends(posted_form),
 ):
     values: dict[str, Any] = {field: text(form, field).strip() for field in _SETTINGS_FIELDS}
-    # An unticked checkbox is simply absent from the form.
-    values["allow_non_eu_llm"] = form.get("allow_non_eu_llm") == "true"
     values["entity_type"] = text(form, "entity_type").strip()
     values["regimes"] = form.getlist("regimes")
     values["nis2_override_reason"] = text(form, "nis2_override_reason").strip()
+    # An unticked checkbox is simply absent from the form.
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
+    values["repeats_exempt"] = form.get("repeats_exempt") == "true"
     for field in REFERENCE_FLAGS:
         values[field] = form.get(field) == "true"
     # An empty box means no period (brief item H5).
@@ -616,7 +637,14 @@ def incident_detail(
         deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
         anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
+        allowed_exceptions=incident_service.allowed_exceptions(incident),
+        undecided_repeat=incident_service.is_undecided_repeat(incident),
+        combined_from=repeat_service.members(db, incident),
+        combined_into=repeat_service.combined_with(db, incident),
+        root_causes=incident_service.ROOT_CAUSES,
         erasure_bases=erasure_service.BASES,
+        # A closed incident takes no changes until it is reopened.
+        locked=incident.status is IncidentStatus.CLOSED,
         # An erased incident can't be changed (brief item H5): offer nothing.
         **({"can": lambda action: False} if incident.erased_at else {}),
         erasure_waiting=any(
@@ -1118,12 +1146,14 @@ def incident_close_submit(
             db,
             incident,
             actor=user,
+            root_cause=text(form, "root_cause"),
             exception=text(form, "exception") or None,
             justification=text(form, "justification"),
         )
     except (
         incident_service.ClosureBlockedError,
         incident_service.ClosureExceptionError,
+        incident_service.RootCauseError,
         incident_service.ReviewOpenError,
         approval_service.ApprovalPendingError,
     ) as exc:
@@ -1131,6 +1161,43 @@ def incident_close_submit(
     if incident.closure_exception:
         return _redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")
     return _redirect(f"/incidents/{incident.id}", msg="Incident closed")
+
+
+@router.post("/repeat-check")
+def repeat_check_submit(
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.CLASSIFY)),
+    config: CustomerConfig = Depends(get_customer_config),
+):
+    """Look for DORA repeat incidents now, besides the monthly check."""
+    if not repeat_service.applies(config):
+        return _redirect("/dashboard", err="The repeat check does not apply to this organisation")
+    result = repeat_service.run_now(db, actor=user)
+    if result is None:
+        return _redirect("/dashboard", err="A check for repeat incidents is already running")
+    if not result.proposed:
+        return _redirect("/dashboard", msg="No new repeat incidents found")
+    return _redirect(
+        f"/incidents/{result.proposed[0].id}",
+        msg="These incidents may count as one major incident. Check the figures, then confirm",
+    )
+
+
+@router.post("/incidents/{incident_id}/reopen")
+def incident_reopen_submit(
+    incident_id: str,
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.REOPEN_INCIDENT)),
+):
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        incident_service.reopen_incident(db, incident, actor=user, reason=reason)
+    except (incident_service.NotClosedError, approval_service.ApprovalReasonError) as exc:
+        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
+    return _redirect(f"/incidents/{incident.id}", msg="Incident reopened. It can be changed again")
 
 
 # --- drafts -----------------------------------------------------------------
@@ -1190,41 +1257,6 @@ def incident_edit_draft_submit(
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return _redirect(f"/incidents/{incident_id}", msg="Draft updated", at=f"draft-{draft_id}")
-
-
-def _polish_action(db: Session, incident_id: str, draft_id: str, user: User, action, done: str):
-    draft = _draft_or_redirect(db, incident_id, draft_id)
-    if isinstance(draft, RedirectResponse):
-        return draft
-    try:
-        action(db, draft, actor=user)
-    except draft_service.DraftNotAllowedError as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
-    return _redirect(f"/incidents/{incident_id}", msg=done, at=f"draft-{draft_id}")
-
-
-@router.post("/incidents/{incident_id}/drafts/{draft_id}/accept-polish")
-def incident_accept_polish_submit(
-    incident_id: str,
-    draft_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(page_permission(Action.REVIEW_POLISH)),
-):
-    return _polish_action(
-        db, incident_id, draft_id, user, draft_service.accept_polish, "Polished text accepted"
-    )
-
-
-@router.post("/incidents/{incident_id}/drafts/{draft_id}/discard-polish")
-def incident_discard_polish_submit(
-    incident_id: str,
-    draft_id: str,
-    db: Session = Depends(get_db),
-    user: User = Depends(page_permission(Action.REVIEW_POLISH)),
-):
-    return _polish_action(
-        db, incident_id, draft_id, user, draft_service.discard_polish, "Polish discarded; template text kept"
-    )
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/correction")

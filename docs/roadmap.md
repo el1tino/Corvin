@@ -38,20 +38,27 @@ rules in [`rules.md`](rules.md). Updated 22 December 2026.
     what is missing;
   - printable fallback forms with the authority contacts.
 
+- **After the polish:** AI rewording removed; reopening a closed incident is
+  its own recorded step; M10, part: a root cause required at closure;
+  section 6, item 1: a monthly check for DORA repeat incidents.
+
 ## Next, up to the brief's cut line
 
 The brief says to stop adding features here and make Corvin presentable.
 
-- **M10, part:** a root-cause category required at closure. The DORA
-  recurring-incident check depends on it.
-- **DORA recurring incidents (section 6, item 1):** a monthly check of two
-  or more incidents in six calendar months with the same root cause.
 - **GDPR breach register (section 6, item 6, part):** every breach,
   including those not notified, and why.
 
 *Ask the owner before building:* multi-factor login was set aside earlier
 ("do not add now"), and page views of incident data are not logged (exports
 are).
+
+## Later: other countries
+
+Nothing is built for them yet. In the order they fit best: the United
+Kingdom, whose new incident reporting rules start on 18 March 2027, then
+Singapore and the United States, then the United Arab Emirates once its rules
+are clearer. Each one needs its official texts read first.
 
 ## Postponed: Phases 4 and 5
 

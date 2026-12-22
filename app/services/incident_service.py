@@ -18,7 +18,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..audit.content import IncidentErased
 from ..audit.service import append_event
+from ..clocks.utils import ensure_utc
 from ..models import (
     Approval,
     ClassificationRun,
@@ -144,6 +146,81 @@ def create_incident(
     )
     db.commit()
     db.refresh(incident)
+    return incident
+
+
+def create_combined(
+    db: Session,
+    members: list[Incident],
+    *,
+    root_cause: str,
+    facts: dict[str, Any],
+    now: datetime,
+    actor: User | None = None,
+) -> Incident:
+    """The combined incident the repeat check proposes (repeat_service), its
+    DORA rules run on the combined facts and waiting to be confirmed. Its
+    profile leaves only DORA, which is what counts repeats together. It
+    copies no text from the incidents, so erasing one leaves nothing here.
+    Does not commit."""
+    label = actor.display_label() if actor else "system"
+    cause = ROOT_CAUSES[root_cause].lower()
+    dates = [ensure_utc(m.detected_at or m.awareness_at or m.created_at) for m in (members[0], members[-1])]
+    first, last = (f"{at.day} {at:%B %Y}" for at in dates)
+    aware_at = dates[1]
+    incident = Incident(
+        title=f"Repeat incidents: {cause} ({len(members)} incidents, {first} to {last})",
+        description=(
+            f"{len(members)} incidents between {first} and {last} with the same apparent root cause "
+            f"({cause}), which together meet the criteria for a major incident (Delegated Regulation "
+            "2024/1772 Article 8(2))."
+        ),
+        source=IncidentSource.REPEAT_CHECK,
+        facts=facts,
+        combines=[m.id for m in members],
+        root_cause=root_cause,
+        # For recurring incidents the form's "became aware" is when the last one
+        # was detected, even if someone became aware of that one later
+        # (Implementing Regulation 2025/302, Annex II, field 2.2).
+        detected_at=members[-1].detected_at,
+        awareness_at=aware_at,
+        regulatory_profile={
+            **profile_service.from_config(db.get(CustomerConfig, SINGLETON_ID)),
+            "regimes": ["dora"],
+            "nis2_override_reason": "",
+            "version": 1,
+            "source": IncidentSource.REPEAT_CHECK.value,
+            "set_at": now.isoformat(),
+            "set_by": label,
+            "reason": "Only DORA counts repeat incidents together.",
+        },
+        created_by_id=actor.id if actor else None,
+    )
+    db.add(incident)
+    db.flush()
+    append_event(
+        db,
+        event_type="incident.created",
+        summary=f"The check for repeat incidents proposed '{incident.title}'",
+        payload={
+            "source": incident.source.value,
+            "combines": incident.combines,
+            "root_cause": root_cause,
+            "awareness_at": _utc_iso(aware_at),
+        },
+        incident_id=incident.id,
+        actor_id=actor.id if actor else None,
+        actor_label=label,
+    )
+    _store_run(
+        db,
+        incident,
+        _evaluate(db, incident, facts),
+        facts,
+        actor_id=actor.id if actor else None,
+        actor_label=label,
+        summary="Classification run on the combined figures",
+    )
     return incident
 
 
@@ -345,6 +422,7 @@ def update_facts(
     is saved. The facts themselves apply at once.
     """
     permissions.require(actor, Action.EDIT_FACTS)
+    incident_lock.hold_open(db, incident)
     changed_times = {
         name: new_value
         for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
@@ -377,10 +455,6 @@ def update_facts(
     return check
 
 
-class AwarenessClosedError(IncidentInputError):
-    """The incident is closed; its times no longer change."""
-
-
 def confirm_awareness(
     db: Session,
     incident: Incident,
@@ -398,8 +472,7 @@ def confirm_awareness(
     reason. Whoever sets the time is recorded as having confirmed it.
     """
     permissions.require(actor, Action.EDIT_FACTS)
-    if incident.status is IncidentStatus.CLOSED:
-        raise AwarenessClosedError("The incident is closed")
+    incident_lock.hold_open(db, incident)
     target = awareness_at or incident.awareness_at
     if target is None:
         raise IncidentInputError("Give the time the organisation became aware of the incident")
@@ -636,6 +709,7 @@ def _store_run(
 
 def run_classification(db: Session, incident: Incident, actor: User) -> ClassificationRun:
     permissions.require(actor, Action.CLASSIFY)
+    incident_lock.hold_open(db, incident)
     run = _store_run(
         db,
         incident,
@@ -708,6 +782,7 @@ def accept_fact_proposal(db: Session, incident: Incident, actor: User) -> Incide
     """Make the facts a repeat alert sent a new version of the incident's
     facts. The review stays open until someone confirms a run."""
     permissions.require(actor, Action.EDIT_FACTS)
+    incident_lock.hold_open(db, incident)
     proposal = incident.fact_proposal
     if not proposal:
         raise NoProposalError("No facts from a repeat alert are waiting on this incident")
@@ -740,6 +815,7 @@ def reject_fact_proposal(db: Session, incident: Incident, actor: User, *, reason
     """Keep the incident's facts and drop what a repeat alert sent. The
     rules are re-run on the facts as they are, ready to be re-confirmed."""
     permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
+    incident_lock.hold_open(db, incident)
     proposal = incident.fact_proposal
     if not proposal:
         raise NoProposalError("No facts from a repeat alert are waiting on this incident")
@@ -785,7 +861,7 @@ def confirm_classification(
     second person's check (brief item C6). It takes effect at once all the
     same, so no clock waits for the check."""
     permissions.require(actor, Action.CONFIRM_CLASSIFICATION)
-    incident_lock.hold(db, incident.id)
+    incident_lock.hold_open(db, incident)
     run = db.execute(
         select(ClassificationRun).where(
             ClassificationRun.id == run_id, ClassificationRun.incident_id == incident.id
@@ -856,6 +932,8 @@ def confirm_classification(
     return run
 
 
+NOT_A_REPEAT = "not_a_repeat"
+
 # Fixed reasons a compliance user may give for closing an incident while
 # statutory deadlines are still open (brief item C4). The deadlines stay
 # live: the incident goes on the "closed with exceptions" register and its
@@ -865,8 +943,28 @@ CLOSURE_EXCEPTIONS: dict[str, str] = {
     "tracked_on_another_incident": "Reported under another incident",
     "authority_confirmed_not_required": "The authority confirmed no report is needed",
     "legal_advice_not_applicable": "Legal advice: the obligation does not apply",
+    NOT_A_REPEAT: "The combined incidents are not repeats of one problem",
 }
 MIN_JUSTIFICATION_LENGTH = 20
+
+NOT_ESTABLISHED = "not_established"
+
+# What caused the incident, asked at closure (brief item M10). Corvin's own
+# list, short on purpose: the check for repeat incidents groups by it. Keep
+# the keys, which are stored, and keep any one country's law out of the labels.
+ROOT_CAUSES: dict[str, str] = {
+    "outside_attack": "Attack from outside",
+    "inside_attack": "Deliberate act by someone inside",
+    "human_error": "Human error",
+    "failed_change": "Change or release that went wrong",
+    "software_fault": "Software fault",
+    "hardware_fault": "Hardware fault",
+    "capacity": "Not enough capacity",
+    "process_failure": "Process or control that failed or was missing",
+    "supplier_failure": "Failure at a supplier",
+    "outside_event": "Outside event, such as a power cut or fire",
+    NOT_ESTABLISHED: "Not established",
+}
 
 
 def describe_deadline(open_deadline: OpenDeadline) -> str:
@@ -880,6 +978,12 @@ class ClosureBlockedError(Exception):
 
     def __init__(self, open_deadlines: list[OpenDeadline]):
         self.open_deadlines = open_deadlines
+        if not open_deadlines:
+            super().__init__(
+                "These incidents may count as one major incident. Confirm or change its classification "
+                "first, or ask a compliance user to close it as not a repeat."
+            )
+            return
         listed = "; ".join(describe_deadline(o) for o in open_deadlines)
         super().__init__(
             f"This incident has open statutory deadlines: {listed}. Record the submissions first, "
@@ -891,6 +995,10 @@ class ClosureExceptionError(ValueError):
     """The exception reason or justification is missing or not allowed."""
 
 
+class RootCauseError(ValueError):
+    """Closing an incident needs one of ROOT_CAUSES."""
+
+
 def open_obligations(incident: Incident) -> list[OpenDeadline]:
     """Statutory deadlines of the confirmed classification not yet met,
     soonest first. Closing the incident would drop these."""
@@ -898,10 +1006,23 @@ def open_obligations(incident: Incident) -> list[OpenDeadline]:
     return clock_service.outstanding_deadlines(incident, clocks)
 
 
-def _validated_exception(exception: str | None, justification: str) -> tuple[str, str]:
-    if exception not in CLOSURE_EXCEPTIONS:
+def is_undecided_repeat(incident: Incident) -> bool:
+    """A combined incident the repeat check proposed that nobody has decided
+    on. Closing it as it is would drop a possible report."""
+    return incident.combines is not None and latest_confirmed_run(incident) is None
+
+
+def allowed_exceptions(incident: Incident) -> dict[str, str]:
+    """The reasons this incident may be closed for with something left open."""
+    if is_undecided_repeat(incident):
+        return CLOSURE_EXCEPTIONS
+    return {code: label for code, label in CLOSURE_EXCEPTIONS.items() if code != NOT_A_REPEAT}
+
+
+def _validated_exception(incident: Incident, exception: str | None, justification: str) -> tuple[str, str]:
+    if exception not in allowed_exceptions(incident):
         raise ClosureExceptionError(
-            "Choose one of the listed reasons to close an incident with open deadlines"
+            "Choose one of the listed reasons to close an incident with something left open"
         )
     justification = justification.strip()
     if len(justification) < MIN_JUSTIFICATION_LENGTH:
@@ -916,11 +1037,13 @@ def close_incident(
     incident: Incident,
     *,
     actor: User,
+    root_cause: str | None = None,
     reason: str = "",
     exception: str | None = None,
     justification: str = "",
 ) -> Incident:
     """Close the incident, unless that would drop an open statutory deadline.
+    Closing it takes a root cause, one of ROOT_CAUSES.
 
     With deadlines open, only a compliance user can close it, with one of
     CLOSURE_EXCEPTIONS and a written justification; the deadlines stay
@@ -943,13 +1066,16 @@ def close_incident(
         )
 
     still_open = open_obligations(incident)
-    if still_open and not exception:
+    needs_exception = bool(still_open) or is_undecided_repeat(incident)
+    if needs_exception and not exception:
         raise ClosureBlockedError(still_open)
-    if still_open:
+    if needs_exception:
         permissions.require(actor, Action.CLOSE_WITH_EXCEPTION)
-        exception, justification = _validated_exception(exception, justification)
+        exception, justification = _validated_exception(incident, exception, justification)
     else:
         exception, justification = None, ""
+    if root_cause not in ROOT_CAUSES:
+        raise RootCauseError("Choose the root cause from the list before closing the incident")
 
     now = datetime.now(UTC)
     incident.status = IncidentStatus.CLOSED
@@ -957,16 +1083,19 @@ def close_incident(
     incident.closed_by_id = actor.id
     incident.closure_exception = exception
     incident.closure_justification = justification or None
+    incident.root_cause = root_cause
     db.flush()
 
-    payload: dict[str, Any] = {"reason": reason}
+    payload: dict[str, Any] = {"reason": reason, "root_cause": root_cause}
     summary = f"{actor.display_label()} closed the incident"
     if exception:
         summary += f" with an exception ({CLOSURE_EXCEPTIONS[exception]})"
     if reason:
         summary += f": {reason}"
-    if exception:
+    summary += f". Root cause: {ROOT_CAUSES[root_cause]}"
+    if still_open:
         summary += ". Deadlines still open: " + "; ".join(describe_deadline(o) for o in still_open)
+    if exception:
         # The justification itself is kept on the incident; the trail holds
         # its hash, so the stored text can be checked against it.
         payload |= {
@@ -989,6 +1118,37 @@ def close_incident(
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
+    )
+    db.commit()
+    db.refresh(incident)
+    return incident
+
+
+class NotClosedError(Exception):
+    """Only a closed incident can be reopened."""
+
+
+def reopen_incident(db: Session, incident: Incident, *, actor: User, reason: str) -> Incident:
+    """Reopen a closed incident, so its facts, times and classification can
+    change again. A compliance user or an admin does it alone, with a written
+    reason. Deadlines still open when it was closed were never stopped."""
+    permissions.require(actor, Action.REOPEN_INCIDENT)
+    incident_lock.hold(db, incident.id)
+    if incident.erased_at is not None:
+        raise IncidentErased(f"Incident {incident.id} was erased")
+    if incident.status is not IncidentStatus.CLOSED:
+        raise NotClosedError("This incident is not closed")
+    reason = (reason or "").strip()
+    if len(reason) < approval_service.MIN_REASON_LENGTH:
+        raise approval_service.ApprovalReasonError(
+            f"Say why the incident is reopened, in at least {approval_service.MIN_REASON_LENGTH} characters"
+        )
+    approval_service.reopen(
+        db,
+        incident,
+        actor=actor,
+        summary=f"{actor.display_label()} reopened the incident: {reason}",
+        payload={"reason": reason},
     )
     db.commit()
     db.refresh(incident)

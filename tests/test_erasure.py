@@ -61,7 +61,11 @@ def _incident(client, title: str = PERSONAL) -> str:
 
 def _closed(client, title: str = PERSONAL) -> str:
     incident_id = _incident(client, title)
-    resp = client.post(f"/api/incidents/{incident_id}/close", json={}, headers=bearer(client, "compliance"))
+    resp = client.post(
+        f"/api/incidents/{incident_id}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(client, "compliance"),
+    )
     assert resp.status_code == 200, resp.text
     return incident_id
 

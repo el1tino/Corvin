@@ -99,6 +99,7 @@ def test_close_incident_is_audited_and_idempotent(db_session):
         db_session,
         incident,
         actor=user,
+        root_cause="software_fault",
         reason="resolved",
         exception="tracked_on_another_incident",
         justification="Reported under the parent incident for the same outage.",

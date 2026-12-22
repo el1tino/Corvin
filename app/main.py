@@ -43,7 +43,7 @@ from .database import get_db, get_engine, get_session_factory
 from .db_roles import powers_over_audit_trail
 from .notifications import TEAM
 from .security_headers import apply_security_headers
-from .services import lease_service, reminder_service
+from .services import lease_service, reminder_service, repeat_service
 from .services.audit_log_service import CheckpointRefused
 from .services.checkpoint_job import (
     CheckpointConfigError,
@@ -52,6 +52,7 @@ from .services.checkpoint_job import (
     build_checkpoint_sinks,
     wait_for_wake,
 )
+from .services.incident_lock import IncidentClosed
 from .services.permissions import PermissionDenied
 
 # Paths answered in JSON: a refusal there is a 403, never a redirect.
@@ -60,16 +61,17 @@ JSON_PREFIXES = ("/api/", "/auth/", "/webhook/")
 logger = logging.getLogger("corvin")
 
 CHECKPOINT_LEASE = timedelta(minutes=10)
+# How often to see whether this month's check for repeat incidents has run.
+REPEAT_CHECK_SECONDS = 3600
 
 
 def _configure_logging() -> None:
     """Print Corvin's own INFO records when nothing else is set up to.
 
     uvicorn configures only its own loggers, so the root logger's WARNING
-    default dropped every INFO record, including the line logged for each
-    external LLM call (provider, endpoint, model, content hashes). Logging
-    a deployment sets up itself, a root handler or handlers on "corvin", is
-    left as it is.
+    default dropped every INFO record, such as the line that says reminders
+    are on. Logging a deployment sets up itself, a root handler or handlers
+    on "corvin", is left as it is.
     """
     corvin = logging.getLogger("corvin")
     if corvin.handlers or logging.getLogger().handlers:
@@ -130,10 +132,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             else "",
         )
         checkpoints = asyncio.create_task(_checkpoint_loop(CheckpointJob(sinks), checkpoint_interval))
+    repeats = asyncio.create_task(_repeat_loop(REPEAT_CHECK_SECONDS))
     try:
         yield
     finally:
-        for task in (reminders, checkpoints):
+        for task in (reminders, checkpoints, repeats):
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -193,6 +196,25 @@ async def _reminder_loop(interval_seconds: int) -> None:
             await asyncio.to_thread(reminder_service.run_once)
         except Exception:
             logger.exception("Deadline reminder pass failed")
+        await asyncio.sleep(interval_seconds)
+
+
+def _repeat_pass() -> None:
+    with get_session_factory()() as db:
+        result = repeat_service.run_due(db)
+    if result is not None:
+        logger.info("Checked for DORA repeat incidents: %s proposed", len(result.proposed))
+
+
+async def _repeat_loop(interval_seconds: float) -> None:
+    """The monthly check for DORA repeat incidents, first looked at a minute
+    after the start so it never slows one down."""
+    await asyncio.sleep(min(60, interval_seconds))
+    while True:
+        try:
+            await asyncio.to_thread(_repeat_pass)
+        except Exception:
+            logger.exception("The check for repeat incidents failed")
         await asyncio.sleep(interval_seconds)
 
 
@@ -301,6 +323,14 @@ async def _erased(request: Request, exc: IncidentErased):
     if request.url.path.startswith(JSON_PREFIXES):
         return JSONResponse({"detail": message}, status_code=409)
     return RedirectResponse(f"/dashboard?err={quote(message)}", status_code=303)
+
+
+@app.exception_handler(IncidentClosed)
+async def _closed(request: Request, exc: IncidentClosed):
+    """A change to a closed incident: say how to reopen it, where that is done."""
+    if request.url.path.startswith(JSON_PREFIXES):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+    return RedirectResponse(f"/incidents/{exc.incident_id}?err={quote(str(exc))}#closing", status_code=303)
 
 
 def _error_page(request: Request, status_code: int, heading: str, *lines: str):

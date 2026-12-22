@@ -34,9 +34,7 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    incident's own data; anything unknown is a visible `[PLACEHOLDER]`. Exported
    as DOCX/PDF. A named compliance user approves the final text once no
    placeholder is left; recording it as sent anchors the follow-up clocks and
-   locks that draft: a correction is a new version. Optional AI polish may
-   reword prose only; it is shown as a diff and must be accepted by a named
-   person before export.
+   locks that draft: a correction is a new version. No AI is involved.
 6. **Audit trail.** Every write, run, sign-off, draft, export and submission is
    an append-only, hash-chained event that keeps a tamper-evident record of
    decisions and actions, with a SHA-256 of every draft text and exported
@@ -64,8 +62,7 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
 8. **Settings for admins.** Authorities, entity, entity type, the regimes that
    apply, and display timezone are edited in the app, validated (an unknown
    timezone is rejected instead of breaking every page) and audited field by
-   field. The admin's half of the data-residency control lives here too, with
-   a plain-language result ("Blocked: no admin has confirmed non-EU drafting").
+   field.
 9. **Reminders, so nobody has to be watching.** As a statutory deadline
    approaches (halfway through its time limit, 2 hours and 30 minutes before,
    by default) and if it passes, Corvin posts to Slack (or any
@@ -88,9 +85,22 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     deadlines can't be closed (the API answers 409 with the list). A compliance
     user can close it anyway with a reason from a fixed list and a written
     justification; it then appears under "Closed with exceptions" and its
-    deadline reminders keep running. One permission policy
+    deadline reminders keep running. Closing takes a root cause from a short
+    fixed list; incidents closed before Corvin asked for one are shown as
+    having none. While an incident is closed its facts, times, classification
+    and profile can't change (409); a compliance user or an admin reopens it
+    with a written reason, on the record. One permission policy
     (`app/services/permissions.py`) covers the API, the dashboard and the
     services, and a test walks every route for every role.
+    **Repeat incidents.** Once a month Corvin compares incidents that were
+    not major on their own. At least two with the same root cause within six
+    calendar months, whose figures together meet the DORA criteria, become
+    one proposed combined incident with links to its parts, waiting for a
+    named person like any other. A compliance user can close it as not a
+    repeat, with a written reason. The dashboard says when it last looked and
+    which incidents it could not judge because facts are missing. An admin
+    turns it off, with a second admin's check, for a microenterprise or a
+    DORA Article 16(1) entity.
 12. **Deadlines run from recorded events, under a frozen profile.** The DORA
     initial clock starts at the first confirmed run that called the incident
     major, not at whichever run is newest, and the page shows how long that

@@ -274,7 +274,6 @@ _CONFIG_INPUT = {
     "nis2_csirt_or_authority_contact",
     "gdpr_supervisory_authority_name",
     "gdpr_supervisory_authority_contact",
-    "allow_non_eu_llm",
     "entity_type",
     "regimes",
     "nis2_override_reason",

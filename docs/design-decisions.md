@@ -28,24 +28,10 @@ The choices behind Corvin, and why. What it does: [features.md](features.md).
   identified under NIS2 Art. 3 don't get this for initial and intermediate
   reports (2025/301 Art. 5(5)); everyone gets it for the final report. With no
   entity type set, Corvin assumes the stricter rule and says why.
-- **Deterministic-first drafting.** The LLM never decides what the facts are.
-  Jinja2 fills every field from the incident and marks gaps as `[PLACEHOLDER]`;
-  the model may only polish prose. Its output is rejected if the placeholder
-  set or any field line changes, or if the prose loses or alters a number,
-  date, name, identifier or negation ([`app/drafting/polish_guard.py`](../app/drafting/polish_guard.py)).
-  Accepted polish still needs a named person to accept the diff before export.
-  No API key configured? Drafting still works. That is a supported mode, not a fallback.
-- **EU data residency is decided by the endpoint, not a label.** A provider
-  counts as EU only when the endpoint the SDK client really connects to
-  guarantees EU processing; today that is Claude on Google Vertex AI with
-  `VERTEX_REGION=eu`. The Claude API has no EU-only option, so it, and any
-  other endpoint, gets incident data only when the deployment permits it
-  (`ALLOW_NON_EU_LLM=true`) *and* an admin confirms it in Settings, a change
-  recorded in the audit trail. Either key alone keeps drafting on the
-  templates. Each external call is logged with provider, endpoint, model and a
-  SHA-256 of what was sent and received, never the content, and the same
-  record goes into the draft's audit event
-  ([`app/drafting/llm_client.py`](../app/drafting/llm_client.py)).
+- **Drafts come from templates only.** Jinja2 fills every field from the
+  incident and marks gaps as `[PLACEHOLDER]`. No AI writes or rewords any of
+  it, so no incident data goes to an AI provider
+  ([decision 4](decisions.md)).
 - **Tamper evidence in five layers.**
   - *The chain.* Each event gets a random salt and a body hash over all its
     fields (who, what, when, sequence number, payload). Its chain hash covers

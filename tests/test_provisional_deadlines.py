@@ -138,7 +138,11 @@ def test_confirmed_incident_shows_its_real_clocks_instead(app_client):
 
 def test_closed_incident_has_no_provisional_deadlines(app_client):
     incident_id = post_webhook(app_client)["id"]
-    resp = app_client.post(f"/api/incidents/{incident_id}/close", headers=bearer(app_client, "compliance"))
+    resp = app_client.post(
+        f"/api/incidents/{incident_id}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(app_client, "compliance"),
+    )
     assert resp.status_code == 200, resp.text
     assert _provisional(app_client, incident_id) is None
 

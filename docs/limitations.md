@@ -12,8 +12,14 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
   the DORA Register of Information (xBRL-CSV), and any direct submission to an
   authority portal are out of scope.
-- Recurring incidents (2024/1772 Art. 8(2)) are not assessed together: each
-  incident is classified on its own facts.
+- Repeat incidents (2024/1772 Art. 8(2)) are found by the kind of root cause
+  chosen at closure, so an incident still open, without one or "not
+  established" is not compared. The law asks for the same specific cause, so a
+  person has to judge that. Their figures are added up, which counts a client
+  hit twice twice; a person corrects them before confirming. An incident
+  counts in one combined incident at a time.
+- An authority can decide that a significant entity gets no weekend or holiday
+  relief (2025/301 Art. 5(6)). Corvin has no setting for that decision.
 - NIS2 intermediate reports on request and progress reports for ongoing
   incidents (Art. 23(4)(c) and (e)) are not tracked.
 - Deadline lengths (4h, 24h, 72h, one month) are in code
@@ -26,8 +32,6 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   has not been reviewed. The weekend rule uses national bank
   holidays from the `holidays` package and the capital's time zone, so
   regional holidays are not included.
-- Only Vertex AI's `eu` multi-region counts as an EU endpoint. Single EU
-  regions are not on the list yet, so they need both consent keys.
 - Who exported an audit trail is recorded, and so is every draft export. Who
   only looked at an incident's page is not.
 - Sign-in is email and password only; there is no two-factor

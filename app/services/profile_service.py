@@ -19,6 +19,7 @@ current profile and its deadlines stay.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -28,7 +29,14 @@ from ..audit.service import append_event
 from ..models import Approval, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
 from ..schemas.config import ENTITY_TYPES, REGIMES
-from . import applicability_service, approval_service, clock_service, deadline_service, permissions
+from . import (
+    applicability_service,
+    approval_service,
+    clock_service,
+    deadline_service,
+    incident_lock,
+    permissions,
+)
 from .applicability_service import Applicability
 from .permissions import Action
 
@@ -76,7 +84,13 @@ def governing(db: Session, incident: Incident) -> dict[str, Any]:
 
 def applicability(profile: dict[str, Any]) -> Applicability:
     f = fields(profile)
-    return applicability_service.assess(f["entity_type"], f["regimes"], f["nis2_override_reason"])
+    result = applicability_service.assess(f["entity_type"], f["regimes"], f["nis2_override_reason"])
+    if profile.get("source") == "repeat_check":
+        # Left out by the repeat check, not by Settings.
+        reason = "Only DORA counts repeat incidents together. Each incident keeps its own GDPR decision."
+        gdpr = applicability_service.FrameworkApplicability(False, "Decided on each incident", reason)
+        return replace(result, frameworks={**result.frameworks, "gdpr": gdpr})
+    return result
 
 
 def run_is_behind(incident: Incident, run: ClassificationRun | None) -> bool:
@@ -154,6 +168,7 @@ def correct(
     the deadline history. A correction that would loosen a deadline or drop
     a regime is held instead, and the check is returned."""
     permissions.require(actor, Action.CORRECT_PROFILE)
+    incident_lock.hold_open(db, incident)
     old = incident.regulatory_profile
     if not old:
         raise ProfileCorrectionError(

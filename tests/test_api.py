@@ -104,7 +104,9 @@ def test_manual_incident_lifecycle(app_client):
     )
     assert resp.status_code == 404
 
-    closed = app_client.post(f"/api/incidents/{incident['id']}/close", headers=analyst).json()
+    closed = app_client.post(
+        f"/api/incidents/{incident['id']}/close", json={"root_cause": "software_fault"}, headers=analyst
+    ).json()
     assert closed["status"] == "closed"
 
 

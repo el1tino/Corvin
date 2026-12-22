@@ -94,11 +94,10 @@ class Draft(Base, UUIDPk, Timestamped):
     authority_answered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     authority_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    # AI polish review. `deterministic_content` is the template text the
-    # model started from, kept for the diff. `polish_review` is "pending"
-    # until a named person accepts the polished text ("accepted"); it is
-    # None when there is nothing to review (template text only). Export is
-    # refused while it is "pending".
+    # Kept from when an AI could reword drafts (removed 22 December 2026) and
+    # empty on every draft since: the template text it started from, and
+    # "accepted" with who accepted it, or "pending" when nobody did. Pending
+    # text is never approved or exported.
     deterministic_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     polish_review: Mapped[str | None] = mapped_column(String(20), nullable=True)
     polish_accepted_by_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"), nullable=True)

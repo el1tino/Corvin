@@ -156,7 +156,9 @@ def test_confirming_submitting_and_closing_ask_for_a_checkpoint(app_client):
 
     other = post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "PS-0002", "facts": {}})
     checkpoint_job.take_wake()
-    resp = app_client.post(f"/api/incidents/{other['id']}/close", json={}, headers=compliance)
+    resp = app_client.post(
+        f"/api/incidents/{other['id']}/close", json={"root_cause": "software_fault"}, headers=compliance
+    )
     assert resp.status_code == 200, resp.text
     assert checkpoint_job.take_wake() is True
 

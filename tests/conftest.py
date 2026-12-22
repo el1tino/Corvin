@@ -112,23 +112,6 @@ def reset_runtime_caches() -> None:
     get_session_factory.cache_clear()
 
 
-@pytest.fixture(autouse=True)
-def _no_llm_endpoint_overrides(monkeypatch):
-    """The EU data check reads the endpoint the SDK client really uses, and
-    the SDKs read these from the environment. A developer's or CI runner's
-    own values must not decide what a test sees."""
-    for name in (
-        "ANTHROPIC_BASE_URL",
-        "ANTHROPIC_VERTEX_BASE_URL",
-        "CLOUD_ML_REGION",
-        "LLM_PROVIDER",
-        "VERTEX_PROJECT_ID",
-        "VERTEX_REGION",
-        "ALLOW_NON_EU_LLM",
-    ):
-        monkeypatch.delenv(name, raising=False)
-
-
 @pytest.fixture()
 def db_session():
     """A bare SQLAlchemy session on a fresh schema, for service-level tests.
@@ -149,12 +132,11 @@ def db_session():
 
 @pytest.fixture()
 def app_env(tmp_path, monkeypatch):
-    """Point the app at a scratch database with known secrets and no LLM key."""
+    """Point the app at a scratch database with known secrets."""
     monkeypatch.setenv("DATABASE_URL", DB_OVERRIDE or f"sqlite:///{tmp_path / 'app.db'}")
     monkeypatch.setenv("JWT_SECRET_KEY", "test-only-jwt-secret-long-enough-for-both-hs256-and-hs512-keys!!")
     monkeypatch.setenv("WEBHOOK_SOURCES", json.dumps(WEBHOOK_SOURCES))
     monkeypatch.setenv("APP_ENV", "development")
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     reset_runtime_caches()
 
     from app.database import get_engine
