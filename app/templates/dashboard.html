@@ -61,7 +61,7 @@
     <h2>No incidents yet</h2>
     <p>Incidents arrive from your SIEM or EDR through the webhook, or you can enter one by hand.</p>
     <a class="btn" href="/incidents/new">+ New incident</a>
-    <p class="muted">To try the demo, send a test event with <code>scripts/phishing_scanner_webhook_client.py</code> (see the README).</p>
+    <p class="muted">To try the demo, send a test event with <code>docker compose exec web python -m scripts.phishing_scanner_webhook_client</code> (see the README).</p>
   </div>
 {% else %}
 

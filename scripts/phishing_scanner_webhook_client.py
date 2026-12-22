@@ -8,8 +8,11 @@ It shows what a system that knows its own facts sends; the sending itself is
 scripts/send_to_corvin.py, which is what a real SIEM uses
 (docs/connect-a-siem.md).
 
-Usage, from the repository's folder:
-    CORVIN_URL=http://localhost:8000 python -m scripts.phishing_scanner_webhook_client
+Usage:
+    docker compose exec web python -m scripts.phishing_scanner_webhook_client
+
+or, without Docker, `python -m scripts.phishing_scanner_webhook_client` from
+the repository's folder, with CORVIN_URL set if Corvin is not on port 8000.
 
 Without CORVIN_WEBHOOK_SECRET it uses the demo source's published secret,
 which a development server accepts and a production server refuses.

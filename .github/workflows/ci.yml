@@ -116,6 +116,8 @@ jobs:
           with get_engine().connect() as conn:
               assert powers_over_audit_trail(conn) == [], powers_over_audit_trail(conn)
           "
+      - name: The README's demo alert arrives
+        run: docker compose exec -T web python -m scripts.phishing_scanner_webhook_client
       - name: Container logs
         if: failure()
         run: docker compose logs

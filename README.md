@@ -57,19 +57,37 @@ does not contain or fix incidents: your incident-response tools keep doing that.
   JavaScript cross-check of the hash format, all in CI. A table ties
   [each legal rule to its article and its test](docs/rules.md).
 
-## Try it in five minutes
+## Try it
+
+You only need Docker. All data is made up: the bank is called Korppi Bank Oyj.
 
 ```bash
 cp .env.example .env
 docker compose up --build
-CORVIN_URL=http://localhost:8000 python scripts/phishing_scanner_webhook_client.py
 ```
 
-Open <http://localhost:8000> and log in as `compliance@corvin.demo` with the
-password `CorvinDemo!2026`. The bank (Korppi Bank Oyj) and all its data are
-synthetic. Confirm the awareness time, run classification, confirm it, and
-watch the deadline clocks appear. More: [Quick start](#quick-start) and the
-[ten-minute demo](#ten-minute-demo).
+Open <http://localhost:8000> and log in. Every account has the password
+`CorvinDemo!2026`:
+
+| Email | Role |
+|---|---|
+| `compliance@corvin.demo` | Compliance: drafts, exports, records submissions, audit trail. **Start here** |
+| `analyst@corvin.demo` | Analyst: facts and classifications |
+| `admin@corvin.demo` | Admin: users and settings, and the second person for checks |
+
+Then send the demo alert, as a phishing scanner would:
+
+```bash
+docker compose exec web python -m scripts.phishing_scanner_webhook_client
+```
+
+An incident opens with the known facts filled in. Confirm the awareness time,
+run the classification and confirm it, and the deadline clocks appear.
+Generate a draft, fill in what is missing, approve and export it, record it as
+sent, and download the audit trail.
+
+For real use, see [Run it for real](#run-it-for-real) and
+[Connect a SIEM](docs/connect-a-siem.md).
 
 ## Known limits
 
@@ -81,14 +99,13 @@ watch the deadline clocks appear. More: [Quick start](#quick-start) and the
   the signer and every checkpoint store could re-sign history. Timestamps by
   an outside authority show when that was done, once you
   [set one up](docs/timestamps.md).
-- **Some reporting flows are not built yet.** For example: DORA reclassification
-  and client notices, and NIS2 progress reports. See
-  [docs/roadmap.md](docs/roadmap.md).
+- **Some reporting flows are not built yet.** For example: NIS2 progress
+  reports and phased GDPR reports. See [docs/roadmap.md](docs/roadmap.md).
 
 The full list: [docs/limitations.md](docs/limitations.md).
 
 **Contents:** [The problem](#the-problem) · [Screenshots](#screenshots) · [Architecture](#architecture) ·
-[Quick start](#quick-start) · [Configuration](#configuration) · [Development](#development) · [Documentation](#documentation)
+[Run it for real](#run-it-for-real) · [Configuration](#configuration) · [Development](#development) · [Documentation](#documentation)
 
 ---
 
@@ -157,50 +174,33 @@ app/
   drafting/       templates, deterministic renderer, exporters
   services/       orchestration: the only layer that mutates state or writes audit events
   api/            JSON routes + the HTML dashboard (both call the same services)
-  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  over 900 tests, 6 realistic fixtures
+  models/         SQLAlchemy ORM · migrations/  Alembic · tests/  the test suite
 ```
 
 The two packages that carry the domain logic, `rules_engine` and `clocks`,
 have no FastAPI, SQLAlchemy, or network dependency and are tested in isolation.
 Everything else is a thin layer around them.
 
-## Quick start
+## Run it for real
 
-```bash
-cp .env.example .env          # set JWT_SECRET_KEY / WEBHOOK_SOURCES for anything beyond a demo
-docker compose up --build     # Postgres, migrations, the app and the reminder worker, with demo data
-```
+With `APP_ENV=production` the app refuses to start on weak secrets: any
+placeholder the repository publishes (the built-in defaults and every value in
+`.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the
+32 bytes RFC 7518 requires for HS256. Generate a JWT secret with
+`python -c 'import secrets; print(secrets.token_urlsafe(48))'` and webhook
+secrets as `.env.example` shows.
 
-Open <http://localhost:8000> and log in with one of the seeded demo accounts:
-
-| Email | Password | Role |
-|---|---|---|
-| `analyst@corvin.demo` | `CorvinDemo!2026` | analyst: confirms classifications |
-| `compliance@corvin.demo` | `CorvinDemo!2026` | compliance: drafts, exports, records submissions, audit trail |
-| `admin@corvin.demo` | `CorvinDemo!2026` | admin: users and customer config (authorities, timezone) |
-
-With `APP_ENV=production` the app refuses to start on weak secrets: any placeholder the repository publishes (the built-in defaults and every value in `.env.example`, so an unedited copy is caught) and a `JWT_SECRET_KEY` under the 32 bytes RFC 7518 requires for HS256. Generate a JWT secret with `python -c 'import secrets; print(secrets.token_urlsafe(48))'` and webhook secrets as `.env.example` shows. The demo accounts are never created there either: the container skips the seed and the seed script itself refuses to run, since their password is public. Create the first admin instead, then add everyone else under **Users**:
+The demo accounts are never created there: the container skips the seed and the
+seed script itself refuses to run, since their password is public. Create the
+first admin instead, then add everyone else under **Users**:
 
 ```bash
 docker compose exec web python -m scripts.create_admin --email you@example.eu --name "Your Name"
 ```
 
-It asks for the password twice without echoing it (or reads `CORVIN_ADMIN_PASSWORD`, for automation). The container runs as an unprivileged user that can't modify the application code.
-
-### Ten-minute demo
-
-```bash
-CORVIN_URL=http://localhost:8000 python scripts/phishing_scanner_webhook_client.py
-```
-
-That sends a confirmed phishing-borne data exfiltration the way an email/threat
-scanner would, signed with the demo source's published secret (set
-`CORVIN_WEBHOOK_SECRET` for a real one), with `personal_data_involved` already
-set, so the GDPR path lights up. Then in the dashboard: confirm the awareness
-time, run classification, confirm, watch three
-clocks appear, generate the DORA initial and GDPR Art. 33 drafts, edit a
-placeholder, approve the text, export PDF, record it as sent with the
-authority's reference, download the audit trail.
+It asks for the password twice without echoing it (or reads
+`CORVIN_ADMIN_PASSWORD`, for automation). The container runs as an unprivileged
+user that can't modify the application code.
 
 ## Configuration
 
@@ -250,7 +250,8 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | [Rules, sources and tests](docs/rules.md) | Every legal rule with its article and the test that guards it |
 | [Decision records](docs/decisions.md) | The big choices, what they cost, and what is still open |
 | [Design decisions](docs/design-decisions.md) | How the parts work, and why they are built that way |
-| [Webhook contract](docs/webhook-contract.md) | How alert sources send incidents |
+| [Connect a SIEM](docs/connect-a-siem.md) | Splunk, Wazuh and anything that can run a command, step by step |
+| [Webhook contract](docs/webhook-contract.md) | The format and signature of an alert, and the API |
 | [Configuration](docs/configuration.md) | Every setting |
 | [Tests](docs/testing.md) | What each test file covers |
 | [Scope and honest limitations](docs/limitations.md) | What Corvin does not do, or not yet |
