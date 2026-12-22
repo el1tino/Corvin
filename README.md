@@ -40,6 +40,8 @@ does not contain or fix incidents: your incident-response tools keep doing that.
 - **Evidence, not just logs.**
   - The audit trail is hash-chained in RFC 8785 canonical form.
   - Signed checkpoints can come from a separate signer, with key rotation.
+  - An outside authority can timestamp each checkpoint, so its date does not
+    rest on Corvin's own clock.
   - The records behind each decision are committed to the chain.
   - A standalone script lets anyone verify an export offline.
 - **Personal data that can be erased.** Incident content is encrypted with a
@@ -68,8 +70,9 @@ watch the deadline clocks appear. More: [Quick start](#quick-start) and the
 - **One organisation per deployment.** Sign-in is email and password, with no
   two-factor or single sign-on yet.
 - **Tamper-evident, not tamper-proof.** Whoever controls the app, the database,
-  the signer and every checkpoint store could re-sign history. Outside
-  timestamps (RFC 3161) are planned.
+  the signer and every checkpoint store could re-sign history. Timestamps by
+  an outside authority show when that was done, once you
+  [set one up](docs/timestamps.md).
 - **Some reporting flows are not built yet.** For example: DORA reclassification
   and client notices, NIS2 progress reports, and a register of every GDPR
   breach. See [docs/roadmap.md](docs/roadmap.md).
@@ -241,6 +244,7 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | [Tests](docs/testing.md) | What each test file covers |
 | [Scope and honest limitations](docs/limitations.md) | What Corvin does not do, or not yet |
 | [Audit signer](docs/audit-signer.md) | Keeping the checkpoint key off the app host, and key rotation |
+| [Independent timestamps](docs/timestamps.md) | Proving the dates in the trail with an outside timestamp authority |
 | [Daily check](docs/routine-verification.md) | Verifying the trail every day from another host, with a readable report |
 | [Database roles](docs/database-roles.md) | Why the app does not own its tables, and how to set that up |
 | [Backup and restore](docs/backup-and-restore.md) | Tested backups, and checking a restored trail |

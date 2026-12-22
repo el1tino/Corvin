@@ -185,9 +185,9 @@ Either way, remove `AUDIT_SIGNING_KEY` from the app host afterwards.
 ## What this does not cover
 
 - **Control of everything.** Whoever controls the app, its database, the
-  signer and every checkpoint store can still re-sign a changed history. An
-  outside timestamp authority (RFC 3161, brief item M3) is the next layer and
-  is not built yet.
+  signer and every checkpoint store can still re-sign a changed history. Once
+  an outside authority timestamps the checkpoints, they cannot date it back
+  without that showing: [timestamps.md](timestamps.md).
 - **The `audit.transition` record.** This record starts hash format 4 on a
   trail with older events. It is signed only by a key in the app's
   environment, not through the signer. If you upgrade an older trail, keep

@@ -18,6 +18,10 @@ or closure asks for a pass at once (request_checkpoint), so the trail is
 signed right after the events that matter, not up to 15 minutes later. The
 webhook follows app/audit/delivery.py: https only, no redirects. With a
 separate signer, its own log counts as a store.
+
+Brief item M3: with a timestamp authority set, each checkpoint also carries
+its stamp. One the authority did not stamp is stored without it, and the
+next pass signs a fresh one even when nothing has happened since.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ from ..audit.checkpoint import SigningKeyError
 from ..audit.delivery import DeliveryError, DestinationError, check_url, post_json
 from ..audit.service import CHECKPOINT_DUE
 from ..audit.signer import RemoteSigner, SignerConfigError, signer_for
+from ..audit.timestamp import TimestampConfigError, authority_for
 from ..config import Settings
 from ..models import AuditEvent
 from .audit_log_service import issue_checkpoint
@@ -128,9 +133,14 @@ def build_checkpoint_sinks(settings: Settings) -> list[CheckpointSink]:
     """The configured places, checked so a bad setting stops startup instead
     of failing quietly on every pass. Empty when the schedule is off."""
     try:
-        signer = signer_for(settings)
-    except (SignerConfigError, SigningKeyError) as exc:
+        signer, authority = signer_for(settings), authority_for(settings)
+    except (SignerConfigError, SigningKeyError, TimestampConfigError) as exc:
         raise CheckpointConfigError(str(exc)) from exc
+    if authority is not None and signer is None:
+        raise CheckpointConfigError(
+            "AUDIT_TIMESTAMP_URL is set but there are no checkpoints to stamp: set AUDIT_SIGNING_KEY or "
+            "AUDIT_SIGNER_URL"
+        )
     sinks: list[CheckpointSink] = [SignerLog()] if isinstance(signer, RemoteSigner) else []
     if settings.audit_checkpoint_file:
         sinks.append(FileSink(Path(settings.audit_checkpoint_file)))
@@ -220,7 +230,8 @@ def _idle_since(db: Session, seq: int) -> bool:
 class CheckpointJob:
     sinks: list[CheckpointSink]
     # The chain position the last fully delivered checkpoint covers; None
-    # until one is delivered in this process, or after a failed delivery.
+    # until one is delivered in this process, after a failed delivery, and
+    # after one the timestamp authority did not stamp.
     delivered_seq: int | None = field(default=None)
 
     def run_once(self, db: Session, settings: Settings) -> dict[str, Any] | None:
@@ -241,5 +252,6 @@ class CheckpointJob:
             raise CheckpointDeliveryFailed(
                 f"checkpoint at event #{checkpoint['seq']} was signed but not stored ({'; '.join(failures)})"
             )
-        self.delivered_seq = checkpoint["seq"]
+        unstamped = settings.audit_timestamp_url and "timestamp" not in checkpoint
+        self.delivered_seq = None if unstamped else checkpoint["seq"]
         return checkpoint

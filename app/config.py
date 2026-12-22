@@ -276,6 +276,11 @@ class Settings(BaseSettings):
     audit_checkpoint_file: str = ""
     audit_checkpoint_webhook_url: str = ""  # a secret if it carries a token
     audit_checkpoint_interval_seconds: int = 900  # 0: no in-app loop (use the CLI from cron)
+    # An RFC 3161 timestamp authority that stamps every checkpoint with its own
+    # clock (app/audit/timestamp.py, brief item M3), and the PEM file with the
+    # certificate its stamps must lead to. Both or neither.
+    audit_timestamp_url: str = ""
+    audit_timestamp_ca_file: str = ""
     # The token of the daily check on another host (scripts/daily_verify.py,
     # brief item M6). It opens the full audit export and nothing else; empty
     # turns that off.

@@ -82,7 +82,8 @@ The [threat model](docs/threat-model.md) explains each of these.
   marked Secure.
 - **The checkpoint key.** Keep it off the app host with the separate signer
   ([docs/audit-signer.md](docs/audit-signer.md)), and store checkpoints
-  somewhere the database host cannot write.
+  somewhere the database host cannot write. An outside timestamp authority
+  ([docs/timestamps.md](docs/timestamps.md)) proves their dates.
 - **Backups.** Test restores as [docs/backup-and-restore.md](docs/backup-and-restore.md)
   describes. Backups hold the incidents' content keys until they expire.
 - **The AI provider.** Leave `ALLOW_NON_EU_LLM` off unless your data
