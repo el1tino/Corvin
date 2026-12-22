@@ -33,12 +33,6 @@ class CustomerConfig(Base):
     gdpr_supervisory_authority_name: Mapped[str] = mapped_column(String(200), default="")
     gdpr_supervisory_authority_contact: Mapped[str] = mapped_column(String(200), default="")
 
-    # Data residency: allow_non_eu_llm is the admin's half of a two-key
-    # control. Non-EU LLM drafting needs it AND ALLOW_NON_EU_LLM in the
-    # environment (see app/drafting/llm_client.py), so it can only narrow
-    # what the deployment permits, never widen it.
-    allow_non_eu_llm: Mapped[bool] = mapped_column(Boolean, default=False)
-
     # Which incident-reporting regimes apply (app/services/applicability_service.py).
     # Empty entity_type or regimes means "not set": every framework is
     # evaluated and each run carries a warning. nis2_override_reason, when

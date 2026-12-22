@@ -60,6 +60,23 @@ team did elsewhere is recorded here as facts, with its time.
 **What it costs.** People move between two tools, and a person submits each
 report and records it.
 
+## 4. No AI writes or rewords a report
+
+*22 December 2026.*
+
+**Problem.** Corvin could send a finished draft to an AI model to make its
+prose read better. A report is mostly fixed fields the model was not allowed
+to touch, so there was little to improve. In return, the text of an incident
+that might still be going on left the company, and a person had to compare
+two versions while a deadline was running.
+
+**Decision.** The feature is gone, with its settings and packages. Drafts
+come from templates and the incident's own data only.
+
+**What it costs.** Someone fixes an awkward paragraph by hand. Drafts an AI
+reworded before this keep their text and who accepted it. One that nobody
+accepted cannot be approved or exported; a new version replaces it.
+
 ## What the owner decided
 
 The numbers are the ones the code refers to.

@@ -66,10 +66,9 @@ def _configure_logging() -> None:
     """Print Corvin's own INFO records when nothing else is set up to.
 
     uvicorn configures only its own loggers, so the root logger's WARNING
-    default dropped every INFO record, including the line logged for each
-    external LLM call (provider, endpoint, model, content hashes). Logging
-    a deployment sets up itself, a root handler or handlers on "corvin", is
-    left as it is.
+    default dropped every INFO record, such as the line that says reminders
+    are on. Logging a deployment sets up itself, a root handler or handlers
+    on "corvin", is left as it is.
     """
     corvin = logging.getLogger("corvin")
     if corvin.handlers or logging.getLogger().handlers:

@@ -13,9 +13,6 @@ pyyaml==6.0.5
 python-dateutil==4.0.0
 holidays==0.110
 tzdata==2026.6
-anthropic==2.21.0
-# Google credentials for Claude on Vertex AI (LLM_PROVIDER=vertex); the SDK's vertex extra.
-google-auth[requests]==2.63.0
 # Ed25519 signatures for audit checkpoints (AUDIT_SIGNING_KEY).
 cryptography==50.0.2
 # RFC 3161 timestamps on audit checkpoints (AUDIT_TIMESTAMP_URL).

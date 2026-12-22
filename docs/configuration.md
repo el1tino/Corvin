@@ -10,9 +10,6 @@ Every setting Corvin reads from its environment. [`.env.example`](../.env.exampl
 | `JWT_SECRET_KEY` | Session signing (HS256, at least 32 bytes) | a placeholder (refused in production) |
 | `WEBHOOK_SOURCES` | The systems allowed to post alerts, as JSON: `{"name": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}`, one or two secrets each (24 to 64 random bytes, base64). A malformed entry stops startup | the demo `phishing-scanner` source with a published secret (refused in production) |
 | `WEBHOOK_MAX_BODY_BYTES` | Largest webhook body read | `262144` |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` | Optional prose polish for drafts; a classifier refusal is retried server-side on a fallback model, and the draft records which model wrote it | unset (templates only) · `claude-opus-5-5` · `medium` |
-| `LLM_PROVIDER`, `VERTEX_PROJECT_ID`, `VERTEX_REGION` | Which endpoint drafting calls: the Claude API, or Claude on Vertex AI (Google credentials). Only Vertex AI with `VERTEX_REGION=eu` counts as EU | `anthropic`, unset, unset |
-| `ALLOW_NON_EU_LLM` | Data-residency gate for any endpoint without an EU guarantee (the environment key; an admin must also confirm in Settings) | `false` |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
 | `APP_ENV` | `production` enables the secret check, the database check and secure cookies | `development` |
 | `LOGIN_MAX_FAILURES_PER_ACCOUNT`, `LOGIN_MAX_FAILURES_PER_IP`, `LOGIN_LOCKOUT_MINUTES` | Sign-in brute-force limits within a sliding window | `5`, `50`, `15` |

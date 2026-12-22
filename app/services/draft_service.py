@@ -10,7 +10,6 @@ skipped by a route forgetting to check.
 
 from __future__ import annotations
 
-import difflib
 import hashlib
 import re
 from dataclasses import dataclass
@@ -21,11 +20,9 @@ from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
 from ..clocks.utils import ensure_utc
-from ..config import get_settings
 from ..drafting import generate_draft
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders
-from ..drafting.llm_client import NonEuLlmBlocked, build_llm_client
 from ..models import (
     AuditEvent,
     ClassificationRun,
@@ -69,8 +66,9 @@ class AuthorityAnswerError(DraftNotAllowedError):
     report, or the reference or receipt that was received."""
 
 
-POLISH_PENDING = "pending"
-POLISH_ACCEPTED = "accepted"
+# On drafts made before AI rewording was removed (22 December 2026): text the
+# AI had changed that nobody accepted. It is never approved or exported.
+AI_TEXT_PENDING = "pending"
 
 # A submission time entered up to this long before it is recorded needs no
 # reference or receipt: the person sent it and then recorded it. Earlier is
@@ -200,18 +198,8 @@ def generate_incident_draft(
             f"Incident is not confirmed as reportable under {framework.upper()}; nothing to notify"
         )
 
-    llm_client = None
-    llm_note = None
-    try:
-        llm_client = build_llm_client(get_settings(), admin_allows_non_eu=customer.allow_non_eu_llm)
-    except NonEuLlmBlocked as exc:
-        llm_note = f"LLM blocked by EU data-residency guard: {exc}"
-
     result = generate_draft(
-        stage=stage,
-        context=_build_context(incident, confirmed_run, customer, framework, stage),
-        llm_client=llm_client,
-        llm_note=llm_note,
+        stage=stage, context=_build_context(incident, confirmed_run, customer, framework, stage)
     )
 
     draft = Draft(
@@ -221,13 +209,9 @@ def generate_incident_draft(
         version=_next_version(incident, stage),
         content=result.content,
         placeholders=result.placeholders,
-        prompt=result.prompt_used,
-        model_used=result.model_used,
+        model_used=DETERMINISTIC_MODEL_LABEL,
         status=DraftStatus.GENERATED,
         created_by_id=actor.id,
-        deterministic_content=result.deterministic_content,
-        # Polished text waits for a named person; template text needs nobody.
-        polish_review=POLISH_PENDING if result.polished else None,
     )
     db.add(draft)
     db.flush()
@@ -241,14 +225,9 @@ def generate_incident_draft(
             "framework": framework,
             "stage": stage,
             "version": draft.version,
-            "model_used": result.model_used,
-            "llm_note": result.llm_note,
+            "model_used": draft.model_used,
             "placeholder_count": len(result.placeholders),
             "content_sha256": sha256_hex(draft.content),
-            "polished": result.polished,
-            "deterministic_sha256": sha256_hex(result.deterministic_content),
-            # The external call, if any: provider, endpoint, model, hashes.
-            "llm_call": result.llm_call,
         },
         incident_id=incident.id,
         actor_id=actor.id,
@@ -304,6 +283,14 @@ def _confirmed_run(incident: Incident) -> ClassificationRun | None:
     return confirmed[-1] if confirmed else None
 
 
+def _refuse_unaccepted_ai_text(draft: Draft) -> None:
+    if draft.polish_review == AI_TEXT_PENDING:
+        raise DraftNotAllowedError(
+            "An AI reworded this old draft and nobody accepted the changes, so it cannot be sent. "
+            "Generate a new version."
+        )
+
+
 def approve_draft(db: Session, draft: Draft, *, actor: User, now: datetime | None = None) -> Draft:
     """One person allowed to record submissions approves the final text,
     which is what may be sent (brief item H1). Editing withdraws it."""
@@ -315,8 +302,7 @@ def approve_draft(db: Session, draft: Draft, *, actor: User, now: datetime | Non
         raise DraftNotAllowedError(
             f"Fill in the {len(draft.placeholders)} open placeholder(s) before approving the text"
         )
-    if draft.polish_review == POLISH_PENDING:
-        raise DraftNotAllowedError("Accept or discard the AI-polished text before approving it")
+    _refuse_unaccepted_ai_text(draft)
     draft.status = DraftStatus.APPROVED
     draft.approved_by_id = actor.id
     draft.approved_at = now or datetime.now(UTC)
@@ -383,93 +369,6 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
     return correction
 
 
-def polish_diff(draft: Draft) -> list[tuple[str, str]]:
-    """Line diff from the template text to the current text: (" ", line)
-    unchanged, ("-", line) only in the template, ("+", line) only in the
-    current text. Empty when there is no template text to compare with."""
-    if draft.deterministic_content is None:
-        return []
-    out = []
-    for line in difflib.ndiff(draft.deterministic_content.splitlines(), draft.content.splitlines()):
-        op, text = line[:1], line[2:]
-        if op in (" ", "-", "+"):
-            out.append((op, text))
-    return out
-
-
-def _require_pending_polish(draft: Draft) -> None:
-    if draft.polish_review != POLISH_PENDING:
-        raise DraftNotAllowedError("There is no AI-polished text waiting for review on this draft")
-
-
-def accept_polish(db: Session, draft: Draft, *, actor: User) -> Draft:
-    """A named person accepts the polished text after reviewing the diff."""
-    permissions.require(actor, Action.REVIEW_POLISH)
-    _require_pending_polish(draft)
-    draft.polish_review = POLISH_ACCEPTED
-    draft.polish_accepted_by_id = actor.id
-    draft.polish_accepted_at = datetime.now(UTC)
-    db.flush()
-    append_event(
-        db,
-        event_type="draft.polish_accepted",
-        summary=(
-            f"{actor.display_label()} accepted the AI-polished text of {draft.stage.value} v{draft.version}"
-        ),
-        payload={
-            "draft_id": draft.id,
-            "model_used": draft.model_used,
-            "content_sha256": sha256_hex(draft.content),
-            "deterministic_sha256": sha256_hex(draft.deterministic_content)
-            if draft.deterministic_content is not None
-            else None,
-        },
-        incident_id=draft.incident_id,
-        actor_id=actor.id,
-        actor_label=actor.display_label(),
-    )
-    db.commit()
-    db.refresh(draft)
-    return draft
-
-
-def discard_polish(db: Session, draft: Draft, *, actor: User) -> Draft:
-    """Throw the polish away and go back to the template text."""
-    permissions.require(actor, Action.REVIEW_POLISH)
-    _require_pending_polish(draft)
-    if draft.submitted_at is not None:
-        raise DraftLockedError("This draft is recorded as submitted and can no longer be changed")
-    if draft.deterministic_content is None:
-        raise DraftNotAllowedError("This draft predates stored template text; generate a new version instead")
-    discarded_hash = sha256_hex(draft.content)
-    polished_by = draft.model_used
-    draft.content = draft.deterministic_content
-    draft.placeholders = extract_placeholders(draft.content)
-    draft.model_used = DETERMINISTIC_MODEL_LABEL
-    draft.polish_review = None
-    db.flush()
-    append_event(
-        db,
-        event_type="draft.polish_discarded",
-        summary=(
-            f"{actor.display_label()} discarded the AI-polished text of {draft.stage.value} "
-            f"v{draft.version} and kept the template text"
-        ),
-        payload={
-            "draft_id": draft.id,
-            "discarded_model": polished_by,
-            "discarded_sha256": discarded_hash,
-            "content_sha256": sha256_hex(draft.content),
-        },
-        incident_id=draft.incident_id,
-        actor_id=actor.id,
-        actor_label=actor.display_label(),
-    )
-    db.commit()
-    db.refresh(draft)
-    return draft
-
-
 def export_draft(
     db: Session,
     draft: Draft,
@@ -481,11 +380,7 @@ def export_draft(
 ) -> bytes:
     permissions.require(actor, Action.EXPORT_DRAFT)
     _require_confirmed(confirmed_run)
-    if draft.polish_review == POLISH_PENDING:
-        raise DraftNotAllowedError(
-            "This draft contains AI-polished text. A named person must review the changes and "
-            "accept the polished text (or discard it) before it can be exported."
-        )
+    _refuse_unaccepted_ai_text(draft)
     if fmt not in MEDIA_TYPES:
         raise ValueError("Export format must be 'docx' or 'pdf'")
 

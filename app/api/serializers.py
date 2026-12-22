@@ -6,7 +6,7 @@ from sqlalchemy.orm import object_session
 
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
 from ..models import Approval, ClassificationRun, DeadlineReminder, Draft, Incident, WebhookDelivery
-from ..services import clock_service, draft_service, incident_service, profile_service
+from ..services import clock_service, incident_service, profile_service
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
@@ -168,11 +168,11 @@ def serialize_draft(draft: Draft) -> dict[str, Any]:
         "submission_verified": draft.submission_verified,
         "authority_answered_at": iso(draft.authority_answered_at),
         "authority_note": draft.authority_note,
-        # "pending": AI-polished text a named person must accept before export.
+        # Only on drafts made before AI rewording was removed: "accepted", by
+        # whom, or "pending", which can no longer be approved or exported.
         "polish_review": draft.polish_review,
         "polish_accepted_by": draft.polish_accepted_by.display_label() if draft.polish_accepted_by else None,
         "polish_accepted_at": draft.polish_accepted_at.isoformat() if draft.polish_accepted_at else None,
-        "polish_diff": [list(line) for line in draft_service.polish_diff(draft)],
     }
 
 

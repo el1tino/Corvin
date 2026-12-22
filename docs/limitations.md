@@ -26,8 +26,6 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   has not been reviewed. The weekend rule uses national bank
   holidays from the `holidays` package and the capital's time zone, so
   regional holidays are not included.
-- Only Vertex AI's `eu` multi-region counts as an EU endpoint. Single EU
-  regions are not on the list yet, so they need both consent keys.
 - Who exported an audit trail is recorded, and so is every draft export. Who
   only looked at an incident's page is not.
 - Sign-in is email and password only; there is no two-factor

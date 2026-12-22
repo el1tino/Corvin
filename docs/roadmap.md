@@ -53,6 +53,13 @@ The brief says to stop adding features here and make Corvin presentable.
 ("do not add now"), and page views of incident data are not logged (exports
 are).
 
+## Later: other countries
+
+Nothing is built for them yet. In the order they fit best: the United
+Kingdom, whose new incident reporting rules start on 18 March 2027, then
+Singapore and the United States, then the United Arab Emirates once its rules
+are clearer. Each one needs its official texts read first.
+
 ## Postponed: Phases 4 and 5
 
 The owner decided on 20 December 2026 to postpone these until the work up

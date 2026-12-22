@@ -155,31 +155,6 @@
     <p class="field-msg error">{{ errors.retention_days }}</p>
     {% endif %}
   </fieldset>
-  <fieldset class="card">
-    <legend>Data residency</legend>
-    <p class="muted">Draft polishing counts as EU only when the endpoint it really calls guarantees EU processing
-      (Vertex AI with <code>VERTEX_REGION=eu</code>). The Claude API has no EU-only option, so it, and any other
-      endpoint, gets incident data only when two keys agree: the server environment sets
-      <code>ALLOW_NON_EU_LLM=true</code> as a deployment decision, and an admin confirms it here.
-      Either one alone keeps drafting on the deterministic templates.</p>
-    <div class="field field-check">
-      <input type="checkbox" id="allow_non_eu_llm" name="allow_non_eu_llm" value="true"
-             aria-describedby="allow_non_eu_llm-help"{{ ' checked' if values.allow_non_eu_llm }}>
-      <label for="allow_non_eu_llm">I confirm draft polishing may send incident data to a non-EU LLM provider</label>
-      <p class="field-msg" id="allow_non_eu_llm-help">Recorded in the audit trail with your name. Untick to stop it
-        immediately, whatever the server allows.</p>
-    </div>
-    {% set st = residency.status %}
-    <dl class="kv">
-      <dt>LLM endpoint</dt><dd>{{ st.endpoint.label }}: {{ 'guarantees EU processing' if st.provider_is_eu else 'no EU guarantee' }}</dd>
-      <dt>Server environment</dt><dd>{{ 'permits non-EU providers' if residency.environment_allows_non_eu else 'does not permit non-EU providers' }}</dd>
-      <dt>Draft polishing</dt><dd>{{ residency.drafting }}</dd>
-      <dt>Result</dt>
-      <dd id="residency-result"><span class="action {{ 'action-done' if st.allowed else 'action-urgent' }}">{{ 'allowed' if st.allowed else 'blocked' }}</span>
-        {{ st.detail }}</dd>
-    </dl>
-  </fieldset>
-
   <div class="form-actions">
     <button class="btn" type="submit">Save settings</button>
     <a class="btn-ghost-dark" href="/dashboard">Cancel</a>

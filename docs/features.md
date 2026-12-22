@@ -34,9 +34,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    incident's own data; anything unknown is a visible `[PLACEHOLDER]`. Exported
    as DOCX/PDF. A named compliance user approves the final text once no
    placeholder is left; recording it as sent anchors the follow-up clocks and
-   locks that draft: a correction is a new version. Optional AI polish may
-   reword prose only; it is shown as a diff and must be accepted by a named
-   person before export.
+   locks that draft: a correction is a new version. No AI
+   is involved.
 6. **Audit trail.** Every write, run, sign-off, draft, export and submission is
    an append-only, hash-chained event that keeps a tamper-evident record of
    decisions and actions, with a SHA-256 of every draft text and exported
@@ -64,8 +63,7 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
 8. **Settings for admins.** Authorities, entity, entity type, the regimes that
    apply, and display timezone are edited in the app, validated (an unknown
    timezone is rejected instead of breaking every page) and audited field by
-   field. The admin's half of the data-residency control lives here too, with
-   a plain-language result ("Blocked: no admin has confirmed non-EU drafting").
+   field.
 9. **Reminders, so nobody has to be watching.** As a statutory deadline
    approaches (halfway through its time limit, 2 hours and 30 minutes before,
    by default) and if it passes, Corvin posts to Slack (or any

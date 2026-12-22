@@ -36,7 +36,6 @@ class Action(enum.StrEnum):
     CORRECT_PROFILE = "correct_profile"
     GENERATE_DRAFT = "generate_draft"
     EDIT_DRAFT = "edit_draft"
-    REVIEW_POLISH = "review_polish"
     START_CORRECTION = "start_correction"
     APPROVE_DRAFT = "approve_draft"
     RECORD_SUBMISSION = "record_submission"
@@ -80,7 +79,6 @@ POLICY: dict[Action, Rule] = {
     Action.CORRECT_PROFILE: Rule(COMPLIANCE, "correct an incident's regulatory profile"),
     Action.GENERATE_DRAFT: Rule(COMPLIANCE, "generate notification drafts"),
     Action.EDIT_DRAFT: Rule(COMPLIANCE, "edit notification drafts"),
-    Action.REVIEW_POLISH: Rule(COMPLIANCE, "accept or discard AI-polished text"),
     Action.START_CORRECTION: Rule(COMPLIANCE, "start a correction of a submitted notification"),
     # The owner's choice for brief item H1: one person allowed to record
     # submissions approves the final text; the second-person check comes

@@ -448,7 +448,7 @@
       Text: {{ 'filled from the template' if draft.model_used == template_model else draft.model_used }}{% if not draft.placeholders %} &middot; no open placeholders{% endif %}
       {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
       {% if draft.approved_by %} &middot; approved by {{ draft.approved_by.display_label() }} {{ draft.approved_at|localtime(tz) }}{% endif %}
-      {% if draft.polish_review == 'accepted' and draft.polish_accepted_by %} &middot; AI-polished text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
+      {% if draft.polish_review == 'accepted' and draft.polish_accepted_by %} &middot; AI-reworded text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
     </p>
     {% if draft.placeholders %}
     <div class="placeholders">
@@ -480,33 +480,8 @@
     </dl>
     {% endif %}
     {% if draft.polish_review == 'pending' %}
-    <div class="polish-review" role="region" aria-label="AI polish review">
-      <p><strong>Review the AI-polished text.</strong> The model may only reword prose; Corvin has already
-        checked that field lines, numbers, dates, names, identifiers and yes/no answers are unchanged.
-        A named person must accept the polished text before this draft can be exported.</p>
-      {% set diff = polish_diff(draft) %}
-      {% if diff %}
-      <p class="muted">Changes from the template text (<span class="diff-del">removed</span>, <span class="diff-add">added</span>):</p>
-      <pre class="diff">{% for op, line in diff %}{% if op == '-' %}<span class="diff-del">- {{ line }}</span>
-{% elif op == '+' %}<span class="diff-add">+ {{ line }}</span>
-{% else %}  {{ line }}
-{% endif %}{% endfor %}</pre>
-      {% else %}
-      <p class="muted">No template text is stored for this draft (it was generated before polish checks existed). Read the whole text before accepting it.</p>
-      {% endif %}
-      {% if can('review_polish') %}
-      <div class="btn-row">
-        <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/accept-polish">
-          <button class="btn" type="submit">Accept polished text as {{ user.full_name }}</button>
-        </form>
-        {% if draft.deterministic_content is not none %}
-        <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/discard-polish">
-          <button class="btn secondary" type="submit">Discard polish, keep template text</button>
-        </form>
-        {% endif %}
-      </div>
-      {% endif %}
-    </div>
+    <p class="flash flash-warn" role="note">Nobody accepted this text after an AI reworded it, so it cannot be approved or
+      exported. Generate a new version.</p>
     {% endif %}
     {% if draft.submitted_at %}
     <details>

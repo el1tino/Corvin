@@ -86,5 +86,3 @@ The [threat model](docs/threat-model.md) explains each of these.
   ([docs/timestamps.md](docs/timestamps.md)) proves their dates.
 - **Backups.** Test restores as [docs/backup-and-restore.md](docs/backup-and-restore.md)
   describes. Backups hold the incidents' content keys until they expire.
-- **The AI provider.** Leave `ALLOW_NON_EU_LLM` off unless your data
-  protection officer has agreed.

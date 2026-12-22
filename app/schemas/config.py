@@ -47,7 +47,6 @@ class CustomerConfigIn(BaseModel):
     nis2_csirt_or_authority_contact: str = _TEXT
     gdpr_supervisory_authority_name: str = _TEXT
     gdpr_supervisory_authority_contact: str = _TEXT
-    allow_non_eu_llm: bool = False
     # Which regimes apply. Left empty, every framework is evaluated and the
     # incident page says so (see app/services/applicability_service.py).
     entity_type: str = Field(default="", max_length=40)

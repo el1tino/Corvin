@@ -4,9 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from ..auth.deps import api_permission
-from ..config import get_settings
 from ..database import get_db
-from ..drafting.llm_client import residency_status
 from ..models import CustomerConfig, User
 from ..schemas.config import CustomerConfigIn
 from ..services import applicability_service, approval_service
@@ -34,8 +32,6 @@ def get_config(
         "nis2_csirt_or_authority_contact": config.nis2_csirt_or_authority_contact,
         "gdpr_supervisory_authority_name": config.gdpr_supervisory_authority_name,
         "gdpr_supervisory_authority_contact": config.gdpr_supervisory_authority_contact,
-        "allow_non_eu_llm": config.allow_non_eu_llm,
-        "llm_residency": _llm_residency(config),
         "entity_type": config.entity_type,
         "regimes": list(config.regimes or []),
         "nis2_override_reason": config.nis2_override_reason,
@@ -48,23 +44,6 @@ def get_config(
         # Changes that stop a regime applying, waiting for a second person or
         # applied alone and waiting for review (brief item C6).
         "held_changes": [serialize_approval(check) for check in settings_checks(db)],
-    }
-
-
-def _llm_residency(config: CustomerConfig) -> dict:
-    """What the drafting guard will actually do, so an API client never has to
-    guess whether allow_non_eu_llm on its own is enough (it is not)."""
-    settings = get_settings()
-    status = residency_status(settings, admin_allows_non_eu=config.allow_non_eu_llm)
-    return {
-        "provider": status.endpoint.provider,
-        "endpoint": status.endpoint.host,
-        "region": status.endpoint.region,
-        "eu_guaranteed": status.provider_is_eu,
-        "environment_allows_non_eu": status.environment_allows_non_eu,
-        "admin_allows_non_eu": status.admin_allows_non_eu,
-        "allowed": status.allowed,
-        "reason": status.reason,
     }
 
 
@@ -82,8 +61,7 @@ def update_config(
     `held_changes`. The other fields apply at once."""
     # Only the fields the client sent are changed. Filling the rest from the
     # schema defaults would let {"entity_name": ...} silently blank every
-    # authority contact, reset the timezone and withdraw the admin's
-    # non-EU confirmation.
+    # authority contact and reset the timezone.
     try:
         update = update_customer_config(
             db,

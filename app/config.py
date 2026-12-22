@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -234,24 +233,6 @@ class Settings(BaseSettings):
     @property
     def trusted_origin_list(self) -> list[str]:
         return [o.strip() for o in self.trusted_origins.split(",") if o.strip()]
-
-    # Data-residency guard: the build spec requires that incident data is
-    # never sent to a non-EU-hosted LLM provider unless this is explicitly
-    # flipped on. Default is the safe, restrictive choice.
-    allow_non_eu_llm: bool = False
-    # Which service drafting calls: "anthropic" (the Claude API) or "vertex"
-    # (Claude on Google Vertex AI). Only an endpoint that guarantees EU
-    # processing (today: Vertex AI with VERTEX_REGION=eu) counts as EU; any
-    # other endpoint needs both consent keys, ALLOW_NON_EU_LLM and the admin's.
-    llm_provider: Literal["anthropic", "vertex"] = "anthropic"
-    vertex_project_id: str = ""
-    vertex_region: str = ""
-    anthropic_api_key: str = ""
-    anthropic_model: str = "claude-opus-5-5"
-    # low | medium | high | xhigh | max. Polishing prose is light work, so
-    # "medium" (the model's own default) is the starting point; raise it only
-    # where a measured quality gain justifies the extra tokens.
-    anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
 
     default_timezone: str = "Europe/Brussels"
 

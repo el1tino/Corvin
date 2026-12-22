@@ -43,8 +43,7 @@ def test_behaviour_sections_describe_the_review_changes():
         "noon",  # weekend and bank holiday rule
         "classification not confirmed",  # sign-off reminders
         "repeat_delivery",  # duplicate alerts
-        "VERTEX_REGION=eu",  # EU data check by endpoint
-        "named person",  # AI polish acceptance
+        "named compliance user",  # approval of the final text
     ):
         assert phrase in EVERYTHING, phrase
 
