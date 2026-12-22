@@ -232,6 +232,19 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     every incident under that law shows it, with its author, until someone
     removes it. A warning changes no deadline and no result.
 
+24. **A breach register.** GDPR Article 33(5) has every personal data breach
+    documented, reported or not. The Breaches page lists each incident where
+    personal data was involved: when it became known, how many people, what
+    was decided, when the authority was told and whether that was late. The
+    incident form asks for two short texts the law wants and nothing else
+    recorded: the effects, and what was done about it. The register marks
+    them until they are written, and the GDPR report draft uses them. It also
+    names the incidents where nobody has said yet whether personal data was
+    involved. A compliance user or an admin can download it as PDF or Word,
+    with what happened, by whom it was decided and the root cause; the audit
+    trail keeps who took a copy. The two texts change no result and no
+    deadline.
+
 ## More screenshots
 
 <p align="center"><img src="screenshots/classification.png" width="80%" alt="Classification reasoning per framework"><br>

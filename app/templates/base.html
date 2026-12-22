@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Corvin{% endblock %} · Corvin</title>
-  <link rel="icon" type="image/png" href="/static/brand/favicon.png">
+  <link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">
+  <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
   <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
@@ -13,13 +14,17 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/dashboard"><img src="/static/brand/corvin-wordmark-white.png" alt="Corvin" width="95" height="16"></a>
+      <a class="brand" href="/dashboard"><picture>
+        <source media="(max-width: 640px)" srcset="/static/brand/corvin-raven-midnight.svg">
+        <img src="/static/brand/corvin-horizontal-midnight.svg" alt="Corvin" height="34">
+      </picture></a>
       {% if entity_name %}<span class="entity">{{ entity_name }}</span>{% endif %}
       {% if user %}
         {% set path = request.url.path %}
         {% set on_incidents = path == '/dashboard' or (path.startswith('/incidents/') and path != '/incidents/new') %}
         <nav class="mainnav" aria-label="Main">
           <a href="/dashboard"{% if on_incidents %} aria-current="page"{% endif %}>Dashboard</a>
+          {% if gdpr_applies %}<a href="/breaches"{% if path == '/breaches' %} aria-current="page"{% endif %}>Breaches</a>{% endif %}
           <a href="/rules"{% if path == '/rules' %} aria-current="page"{% endif %}>Rules</a>
           {% if can('view_audit_trail') %}
             <a href="/audit"{% if path == '/audit' %} aria-current="page"{% endif %}>Audit</a>

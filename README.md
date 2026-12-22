@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="app/static/brand/corvin-logo-white.png">
-    <img src="app/static/brand/corvin-logo.png" alt="Corvin" width="220">
+    <source media="(prefers-color-scheme: dark)" srcset="app/static/brand/corvin-stacked-midnight.svg">
+    <img src="app/static/brand/corvin-stacked-paper.svg" alt="Corvin" width="240">
   </picture>
 </p>
 
@@ -47,6 +47,9 @@ does not contain or fix incidents: your incident-response tools keep doing that.
   - A standalone script lets anyone verify an export offline.
 - **Personal data that can be erased.** Incident content is encrypted with a
   key per incident; erasing destroys the keys, and the chain still verifies.
+- **A register of every breach.** GDPR wants each personal data breach
+  documented, reported or not, with its effects and what was done. One page
+  lists them and says what is still missing.
 - **Ready for a bad day.** Blank report forms and the authority contacts can
   be printed beforehand, and a dead alert channel or a stopped signer shows on
   the page.
@@ -79,8 +82,8 @@ watch the deadline clocks appear. More: [Quick start](#quick-start) and the
   an outside authority show when that was done, once you
   [set one up](docs/timestamps.md).
 - **Some reporting flows are not built yet.** For example: DORA reclassification
-  and client notices, NIS2 progress reports, and a register of every GDPR
-  breach. See [docs/roadmap.md](docs/roadmap.md).
+  and client notices, and NIS2 progress reports. See
+  [docs/roadmap.md](docs/roadmap.md).
 
 The full list: [docs/limitations.md](docs/limitations.md).
 

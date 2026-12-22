@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Breach register{% endblock %}
+{% block content %}
+{% macro written(incident, text) %}
+          {%- if text %}<span class="breach-text">{{ text }}</span>
+          {%- elif incident.erased_at %}<span class="muted">Text erased {{ incident.erased_at|localtime(tz) }}</span>
+          {%- else %}<a class="badge badge-needs_human_input" href="/incidents/{{ incident.id }}#facts">Not recorded yet</a>{% endif %}
+{%- endmacro %}
+<div class="page-head">
+  <div>
+    <h1>Breach register</h1>
+    <p class="muted">Every personal data breach, reported or not, with its facts, its effects and what was done about it.
+      GDPR Article 33(5) asks for this, and the authority may ask to see it.</p>
+  </div>
+  {% if can('export_breaches') %}
+  <p class="actions">Download: <a class="btn secondary btn-sm" href="/breaches/export?fmt=pdf">PDF</a>
+    <a class="btn secondary btn-sm" href="/breaches/export?fmt=docx">Word</a></p>
+  {% endif %}
+</div>
+
+{% if not gdpr_applies %}
+<p class="flash flash-warn" role="note">GDPR is not selected in Settings, so new incidents are not assessed as personal data breaches.</p>
+{% endif %}
+{% if register.unanswered %}
+<p class="flash flash-warn" role="note">In {{ register.unanswered|length }} incident{{ '' if register.unanswered|length == 1 else 's' }}
+  nobody has said whether personal data was involved:
+  {% for i in register.unanswered[:5] %}<a href="/incidents/{{ i.id }}#facts">{{ i.title }}</a>{{ ', ' if not loop.last }}{% endfor %}
+  {%- if register.unanswered|length > 5 %} and {{ register.unanswered|length - 5 }} more{% endif %}.</p>
+{% endif %}
+
+<section class="card" aria-label="Breaches">
+  {% if register.breaches %}
+  <table class="stack-table breach-table">
+    <thead><tr><th scope="col">Breach</th><th scope="col">People</th><th scope="col">Decision</th><th scope="col">Effects</th><th scope="col">Remedial action</th></tr></thead>
+    <tbody>
+      {% for b in register.breaches %}
+      <tr>
+        <th scope="row"><a href="/incidents/{{ b.incident.id }}">{{ b.incident.title }}</a>
+          <span class="muted">Aware {{ b.incident.awareness_at|localtime(tz) if b.incident.awareness_at else 'at an unknown time' }}</span></th>
+        <td data-label="People">{{ b.people if b.people is not none else 'Unknown' }}</td>
+        <td data-label="Decision">{{ b.decision }}{% if b.incident.review_opened_at %} <span class="muted">(under review)</span>{% endif %}
+          {%- if b.reported_at %}<br><span class="muted">Reported {{ b.reported_at|localtime(tz) }}{% if b.late %}, after the deadline{% endif %}</span>
+          {%- elif b.must_report and b.due_at %}<br><span class="muted">Not reported yet, due {{ b.due_at|localtime(tz) }}</span>{% endif %}</td>
+        <td data-label="Effects">{{ written(b.incident, b.effects) }}</td>
+        <td data-label="Remedial action">{{ written(b.incident, b.action) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No personal data breach is recorded.</p>
+  {% endif %}
+</section>
+{% endblock %}

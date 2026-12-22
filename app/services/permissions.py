@@ -49,6 +49,7 @@ class Action(enum.StrEnum):
     MANAGE_USERS = "manage_users"
     CHANGE_SETTINGS = "change_settings"
     CHECK_RULES = "check_rules"
+    EXPORT_BREACHES = "export_breaches"
     OWN_ACCOUNT = "own_account"
 
 
@@ -105,6 +106,9 @@ POLICY: dict[Action, Rule] = {
     # Saying Corvin's rules match the law, and warning about them when they
     # may not (the Rules page).
     Action.CHECK_RULES: Rule(COMPLIANCE, "check the rules or post a warning about them"),
+    # The breach register is on screen for everyone, like the incidents in
+    # it; a copy to take away is for the same people as every other export.
+    Action.EXPORT_BREACHES: Rule(COMPLIANCE, "export the breach register"),
     Action.OWN_ACCOUNT: Rule(ANYONE, "manage their own account"),
 }
 

@@ -118,7 +118,7 @@ def _next_version(incident: Incident, stage: str) -> int:
 _STRUCTURE = re.compile(r"(?m)^\s*(?:#+\s+|(?:---|===)[-=]*\s*$)|\*\*|\[(?=PLACEHOLDER:)")
 
 
-def _quoted(text: str) -> str:
+def quoted(text: str) -> str:
     """Alert text as plain words: it cannot start a section of the
     notification, set a field label or leave a gap to fill in."""
     return _STRUCTURE.sub("", text)
@@ -145,10 +145,11 @@ def _build_context(
     return {
         "incident": {
             "id": incident.id,
-            "title": _quoted(one_line(incident.title)),
-            "description": _quoted(readable(incident.description)),
+            "title": quoted(one_line(incident.title)),
+            "description": quoted(readable(incident.description)),
         },
-        "facts": incident.facts,
+        # An alert can send text facts of its own, so they are quoted too.
+        "facts": {k: quoted(readable(v)) if isinstance(v, str) else v for k, v in incident.facts.items()},
         "customer": {
             "entity_name": customer.entity_name,
             # From the profile the deadlines use (frozen at confirmation),

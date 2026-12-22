@@ -15,7 +15,7 @@ from datetime import datetime
 from ..models import DraftStatus, Incident, IncidentStatus
 from ..models.draft import DRAFTED
 from ..schemas.facts import FACT_FIELDS
-from . import approval_service, clock_service, dashboard_service, incident_service
+from . import approval_service, breach_service, clock_service, dashboard_service, incident_service
 from .dashboard_service import DashboardRow, NextAction
 
 FACT_LABELS = {f.name: f.label for f in FACT_FIELDS}
@@ -68,7 +68,7 @@ def placeholder_name(marker: str) -> str:
     return marker.removeprefix("[PLACEHOLDER: ").removesuffix("]")
 
 
-def _gaps(incident: Incident, row: DashboardRow) -> list[Gap]:
+def _gaps(incident: Incident, row: DashboardRow, profile: dict) -> list[Gap]:
     gaps: list[Gap] = []
     if incident.status is not IncidentStatus.CLOSED:
         if incident.awareness_at is None:
@@ -83,6 +83,8 @@ def _gaps(incident: Incident, row: DashboardRow) -> list[Gap]:
             gaps.append(Gap(f"Facts that decide {framework.upper()}: {wanted}", "facts"))
         for check in approval_service.blocking(incident):
             gaps.append(Gap(f"A second person's check: {approval_service.KIND_LABELS[check.kind]}", "checks"))
+        if unwritten := breach_service.unwritten(incident, profile):
+            gaps.append(Gap(f"For the breach register: {' and '.join(unwritten)}", "facts"))
 
     if row.nearest is not None:
         # The text on its way to the authority. No draft yet, or a draft
@@ -99,7 +101,7 @@ def _gaps(incident: Incident, row: DashboardRow) -> list[Gap]:
 
 def for_incident(incident: Incident, now: datetime, profile: dict) -> NextStep:
     row = dashboard_service.build_row(incident, now, profile)
-    gaps = _gaps(incident, row)
+    gaps = _gaps(incident, row, profile)
     live = incident.status is not IncidentStatus.CLOSED or incident.closure_exception is not None
 
     # Whichever falls first: a statutory deadline, or the provisional one of

@@ -43,7 +43,7 @@ from ..models import (
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
-from ..schemas.facts import FACT_FIELDS, IncidentFacts
+from ..schemas.facts import FACT_FIELDS, TEXT_FACTS, IncidentFacts, deciding_facts
 from ..services import (
     applicability_service,
     approval_service,
@@ -158,6 +158,7 @@ def _render(request: Request, name: str, user: User | None, config: CustomerConf
             # can('record_submission'): the same policy the routes enforce, so a
             # page never offers a button its user would be refused.
             "can": lambda action: user is not None and permissions.allowed(user, Action(action)),
+            "gdpr_applies": applicability_service.for_config(config).applies("gdpr"),
             **ctx,
         },
     )
@@ -177,6 +178,9 @@ def _facts_from_form(form) -> dict:
             continue
         raw = form.get(field)
         if raw in (None, ""):
+            continue
+        if field in TEXT_FACTS:
+            facts[field] = raw
             continue
         try:
             facts[field] = float(raw) if "." in raw else int(raw)
@@ -590,7 +594,8 @@ def incident_detail(
     run_on_proposal = bool(
         latest_run
         and incident.fact_proposal
-        and latest_run.facts_snapshot == {**incident.facts, **incident.fact_proposal["facts"]}
+        and deciding_facts(latest_run.facts_snapshot)
+        == deciding_facts({**incident.facts, **incident.fact_proposal["facts"]})
     )
     now = datetime.now(UTC)
     folded = incident_view.folded_groups(profile)
@@ -609,7 +614,9 @@ def incident_detail(
         latest_run=latest_run,
         confirmed_run=confirmed_run,
         facts_changed_since_run=bool(
-            latest_run and latest_run.facts_snapshot != incident.facts and not run_on_proposal
+            latest_run
+            and deciding_facts(latest_run.facts_snapshot) != deciding_facts(incident.facts)
+            and not run_on_proposal
         ),
         run_on_proposal=run_on_proposal,
         review_comparison=_review_comparison(confirmed_run, latest_run) if incident.review_opened_at else [],

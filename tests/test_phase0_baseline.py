@@ -494,10 +494,12 @@ def test_h5_incident_title_is_not_in_the_audit_trail(db_session):
 
 def test_h5_fact_values_are_not_in_the_audit_trail(db_session):
     user, incident = _world(db_session, MAJOR)
+    # Long enough that no hash in the trail holds the same digits by chance.
+    people = 987654321012345
     incident_service.update_facts(
-        db_session, incident, facts={**MAJOR, "data_subjects_affected_count": 98765}, actor=user
+        db_session, incident, facts={**MAJOR, "data_subjects_affected_count": people}, actor=user
     )
-    assert not [t for t in _event_text(db_session) if "98765" in t]
+    assert not [t for t in _event_text(db_session) if str(people) in t]
 
 
 # --- H6: one incident, several obligations ------------------------------------

@@ -10,10 +10,12 @@ rather than silently reading as "missing" forever.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.audit.jcs import canonicalize
+from app.plain_text import readable
 
 
 class IncidentFacts(BaseModel):
@@ -68,11 +70,21 @@ class IncidentFacts(BaseModel):
     data_subjects_affected_count: int | None = Field(default=None, ge=0)
     breach_likely_risk_to_individuals: bool | None = None
     breach_likely_high_risk_to_individuals: bool | None = None
+    # Article 33(5): every breach is documented with "its effects and the
+    # remedial action taken"; Article 33(3)(c) and (d) ask for the same two in
+    # the notification. Text that decides nothing (TEXT_FACTS below).
+    gdpr_likely_consequences: str | None = Field(default=None, max_length=5000)
+    gdpr_measures_taken: str | None = Field(default=None, max_length=5000)
 
     # Rule authors may add fields without a schema change. Infinity and NaN
     # are refused, like anything else the audit trail's canonical JSON
     # (RFC 8785, brief item M1) cannot record exactly.
     model_config = {"extra": "allow", "allow_inf_nan": False}
+
+    @field_validator("gdpr_likely_consequences", "gdpr_measures_taken", mode="before")
+    @classmethod
+    def _plain_text(cls, value: Any) -> Any:
+        return (readable(value).strip() or None) if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _fits_the_audit_trail(self) -> IncidentFacts:
@@ -92,7 +104,7 @@ class FactField:
 
     name: str
     label: str
-    kind: str  # "yesno" (Unknown / Yes / No), "number" or "percent"
+    kind: str  # "yesno" (Unknown / Yes / No), "number", "percent" or "text"
     group: str
     step: str = "1"
 
@@ -180,4 +192,25 @@ FACT_FIELDS: tuple[FactField, ...] = (
     FactField(
         "breach_likely_high_risk_to_individuals", "Likely high risk to individuals (Art. 34)", "yesno", "GDPR"
     ),
+    FactField(
+        "gdpr_likely_consequences",
+        "Effects of the personal data breach, actual or likely (Art. 33)",
+        "text",
+        "GDPR",
+    ),
+    FactField(
+        "gdpr_measures_taken",
+        "What was done or is planned to put it right (Art. 33)",
+        "text",
+        "GDPR",
+    ),
 )
+
+# Written for people and documents. No rule reads them, so a change to one
+# leaves every classification as it was.
+TEXT_FACTS = tuple(f.name for f in FACT_FIELDS if f.kind == "text")
+
+
+def deciding_facts(facts: dict[str, Any]) -> dict[str, Any]:
+    """The facts a classification can depend on."""
+    return {name: value for name, value in facts.items() if name not in TEXT_FACTS}

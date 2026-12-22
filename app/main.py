@@ -22,6 +22,7 @@ from .api.routes_approvals import router as approvals_router
 from .api.routes_audit import router as audit_router
 from .api.routes_audit import trail_router as audit_trail_router
 from .api.routes_audit_pages import router as audit_pages_router
+from .api.routes_breaches import router as breaches_router
 from .api.routes_config import router as config_router
 from .api.routes_dashboard import router as dashboard_router
 from .api.routes_dashboard import templates
@@ -300,6 +301,7 @@ app.include_router(users_router)
 app.include_router(user_pages_router)
 app.include_router(audit_pages_router)
 app.include_router(rules_page_router)
+app.include_router(breaches_router)
 app.include_router(dashboard_router)
 
 

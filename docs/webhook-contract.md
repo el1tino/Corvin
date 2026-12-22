@@ -89,6 +89,11 @@ default the latest export of the approved text), `authority_reference` and
 `note`, or `receipt`), and optionally `authority_reference` and
 `receipt_sha256`.
 
+Two facts are text, at most 5,000 characters each: `gdpr_likely_consequences`
+(the effects of a personal data breach) and `gdpr_measures_taken` (what was
+done about it). They fill the breach register and the GDPR report draft and
+change no result.
+
 Only `schema_version` (`1`) and `title` are required. Every `facts` field is
 optional; what the sender doesn't know comes back as *needs human input*
 rather than a guess. The full field list is

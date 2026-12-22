@@ -103,7 +103,7 @@ def _submissions(incident: Incident, stage: str) -> list[datetime]:
     ]
 
 
-def _earliest_submission(incident: Incident, stage: str) -> datetime | None:
+def earliest_submission(incident: Incident, stage: str) -> datetime | None:
     """The first time this stage reached the authority, for clocks that run
     from the first report (a later correction does not restart them)."""
     times = _submissions(incident, stage)
@@ -171,7 +171,7 @@ def compute_incident_clocks(
         clocks["dora"] = compute_dora_clock(
             awareness_at=awareness_at,
             classification_at=major_at,
-            initial_notification_sent_at=_earliest_submission(incident, "dora_initial"),
+            initial_notification_sent_at=earliest_submission(incident, "dora_initial"),
             intermediate_report_sent_at=_latest_submission(incident, "dora_intermediate"),
             weekend_rule=weekend_rule(
                 profile.get("member_state") or "",
@@ -186,7 +186,7 @@ def compute_incident_clocks(
         # clock sets its own.
         clocks["nis2"] = compute_nis2_clock(
             awareness_at=awareness_at,
-            incident_notification_sent_at=_earliest_submission(incident, "nis2_notification"),
+            incident_notification_sent_at=earliest_submission(incident, "nis2_notification"),
             detected_at=detected_at,
             member_state=member_state,
         )
