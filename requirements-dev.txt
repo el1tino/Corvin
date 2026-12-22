@@ -1,7 +1,7 @@
 -r requirements.txt
 pytest==9.2.0
 pytest-cov==7.1.0
-httpx==0.29.0
+httpx2==2.18.1
 requests==2.34.2
 ruff==0.17.7
 mypy==2.5.0
