@@ -239,7 +239,18 @@ def generate_incident_draft(
     return draft
 
 
-def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft:
+def _refuse_unseen_text(draft: Draft, seen: str | None, nothing: str) -> None:
+    """`seen` is the version of the text the page showed, if a page asks."""
+    if seen and seen != incident_lock.version_of(draft.content):
+        raise incident_lock.ChangedMeanwhile(
+            draft.incident_id,
+            f"{nothing}: someone else changed this text while you had the page open. Read it as it is now. "
+            "Your browser's Back button shows the text you had",
+            at=f"draft-{draft.id}",
+        )
+
+
+def edit_draft(db: Session, draft: Draft, *, content: str, actor: User, seen: str | None = None) -> Draft:
     permissions.require(actor, Action.EDIT_DRAFT)
     incident_lock.hold(db, draft.incident_id)
     if draft.status is DraftStatus.SUBMITTED or draft.submitted_at is not None:
@@ -247,6 +258,8 @@ def edit_draft(db: Session, draft: Draft, *, content: str, actor: User) -> Draft
             "This draft is recorded as submitted and can no longer be edited. "
             "Start a correction to work on a new version."
         )
+    if content != draft.content:
+        _refuse_unseen_text(draft, seen, "Nothing saved")
     before = len(draft.placeholders)
     previous_hash = sha256_hex(draft.content)
     withdrawn = draft.status is DraftStatus.APPROVED
@@ -293,13 +306,16 @@ def _refuse_unaccepted_ai_text(draft: Draft) -> None:
         )
 
 
-def approve_draft(db: Session, draft: Draft, *, actor: User, now: datetime | None = None) -> Draft:
+def approve_draft(
+    db: Session, draft: Draft, *, actor: User, now: datetime | None = None, seen: str | None = None
+) -> Draft:
     """One person allowed to record submissions approves the final text,
     which is what may be sent (brief item H1). Editing withdraws it."""
     permissions.require(actor, Action.APPROVE_DRAFT)
     incident_lock.hold(db, draft.incident_id)
     if draft.status not in DRAFTED:
         raise DraftNotAllowedError(f"This draft is already {draft.lifecycle}")
+    _refuse_unseen_text(draft, seen, "Not approved")
     _require_confirmed(_confirmed_run(draft.incident))
     if draft.placeholders:
         raise DraftNotAllowedError(

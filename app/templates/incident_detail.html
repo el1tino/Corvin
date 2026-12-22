@@ -264,7 +264,8 @@
   {% if not locked %}
   <details>
     <summary class="spaced">Edit facts and times</summary>
-    <form method="post" action="/incidents/{{ incident.id }}/facts">
+    <form method="post" action="/incidents/{{ incident.id }}/facts" data-unsaved>
+      <input type="hidden" name="seen" value="{{ facts_version(incident) }}">
       <div class="grid">
         {{ time_box("detected_at", "Detected", tz, incident.detected_at, id="edit-detected_at") }}
         {{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="edit-awareness_at") }}
@@ -545,7 +546,8 @@
     {% else %}
     <details>
       <summary>View / edit content</summary>
-      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/edit">
+      <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/edit" data-unsaved>
+        <input type="hidden" name="seen" value="{{ version_of(draft.content) }}">
         <label class="visually-hidden" for="draft-content-{{ draft.id }}">Draft text</label>
         <textarea id="draft-content-{{ draft.id }}" name="content" rows="18">{{ draft.content }}</textarea>
         <button class="btn secondary" type="submit">Save edits</button>
@@ -566,6 +568,7 @@
       {% if life == 'drafted' and can('approve_draft') and not draft.placeholders and draft.polish_review != 'pending' %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/approve"
             data-confirm="Approve this text as what will be sent to the authority?">
+        <input type="hidden" name="seen" value="{{ version_of(draft.content) }}">
         <button class="btn secondary" type="submit">Approve the final text as {{ user.full_name }}</button>
       </form>
       {% endif %}

@@ -104,3 +104,17 @@ document.querySelectorAll("form select[name=time_zone]").forEach((select) => {
     });
   });
 });
+
+// Warn before text typed into a form marked data-unsaved is left behind, for
+// example by approving or exporting a draft without saving the edits first.
+const unsaved = new Set();
+document.addEventListener("input", (event) => {
+  const form = event.target.closest("form[data-unsaved]");
+  if (form) unsaved.add(form);
+});
+document.addEventListener("submit", (event) => {
+  if (!event.defaultPrevented) unsaved.delete(event.target);
+});
+window.addEventListener("beforeunload", (event) => {
+  if (unsaved.size) event.preventDefault();
+});

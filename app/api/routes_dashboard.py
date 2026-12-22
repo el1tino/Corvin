@@ -53,6 +53,7 @@ from ..services import (
     draft_service,
     erasure_service,
     fallback_service,
+    incident_lock,
     incident_service,
     lease_service,
     next_step_service,
@@ -111,6 +112,8 @@ def dashboard_url(view: str = dashboard_service.DEFAULT_VIEW, q: str = "", page:
 
 
 templates.env.globals["dashboard_url"] = dashboard_url
+templates.env.globals["facts_version"] = incident_service.facts_version
+templates.env.globals["version_of"] = incident_lock.version_of
 
 _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
@@ -797,6 +800,7 @@ def incident_facts_submit(
             awareness_at=form_times.read(form, "awareness_at", current=incident.awareness_at),
             actor=user,
             reason=text(form, "change_reason"),
+            seen=text(form, "seen"),
         )
     except (
         FactsFormError,
@@ -1260,6 +1264,7 @@ def incident_edit_draft_submit(
     incident_id: str,
     draft_id: str,
     content: str = Form(...),
+    seen: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.EDIT_DRAFT)),
 ):
@@ -1267,7 +1272,7 @@ def incident_edit_draft_submit(
     if isinstance(draft, RedirectResponse):
         return draft
     try:
-        draft_service.edit_draft(db, draft, content=content, actor=user)
+        draft_service.edit_draft(db, draft, content=content, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return _redirect(f"/incidents/{incident_id}", msg="Draft updated", at=f"draft-{draft_id}")
@@ -1298,6 +1303,7 @@ def incident_start_correction_submit(
 def incident_approve_draft(
     incident_id: str,
     draft_id: str,
+    seen: str = Form(""),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.APPROVE_DRAFT)),
 ):
@@ -1305,7 +1311,7 @@ def incident_approve_draft(
     if isinstance(draft, RedirectResponse):
         return draft
     try:
-        draft_service.approve_draft(db, draft, actor=user)
+        draft_service.approve_draft(db, draft, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return _redirect(

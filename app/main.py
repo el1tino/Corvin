@@ -56,7 +56,7 @@ from .services.checkpoint_job import (
     build_checkpoint_sinks,
     wait_for_wake,
 )
-from .services.incident_lock import IncidentClosed
+from .services.incident_lock import ChangedMeanwhile, IncidentClosed
 from .services.permissions import PermissionDenied
 
 # Paths answered in JSON: a refusal there is a 403, never a redirect.
@@ -337,6 +337,12 @@ async def _closed(request: Request, exc: IncidentClosed):
     if request.url.path.startswith(JSON_PREFIXES):
         return JSONResponse({"detail": str(exc)}, status_code=409)
     return RedirectResponse(f"/incidents/{exc.incident_id}?err={quote(str(exc))}#closing", status_code=303)
+
+
+@app.exception_handler(ChangedMeanwhile)
+async def _changed(request: Request, exc: ChangedMeanwhile):
+    """Only the pages send what they showed, so the answer is always a page."""
+    return RedirectResponse(f"/incidents/{exc.incident_id}?err={quote(str(exc))}#{exc.at}", status_code=303)
 
 
 def _error_page(request: Request, status_code: int, heading: str, *lines: str):

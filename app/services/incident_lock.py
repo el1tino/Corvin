@@ -13,6 +13,10 @@ orders would wait for each other until Postgres cancelled one.
 
 from __future__ import annotations
 
+import hashlib
+import json
+from typing import Any
+
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -30,6 +34,21 @@ class IncidentClosed(Exception):
             "This incident is closed, so nothing was changed. A compliance or admin user can reopen it "
             "with a reason"
         )
+
+
+class ChangedMeanwhile(Exception):
+    """A form opened before someone else's change would undo it. main.py
+    answers it: back to `at` on the incident page."""
+
+    def __init__(self, incident_id: str, message: str, *, at: str):
+        self.incident_id, self.at = incident_id, at
+        super().__init__(message)
+
+
+def version_of(*values: Any) -> str:
+    """A short fingerprint of what a form shows. The form sends it back as
+    `seen`, and the save compares it with what is stored by then."""
+    return hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def hold(db: Session, incident_id: str) -> None:

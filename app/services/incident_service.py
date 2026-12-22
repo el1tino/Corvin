@@ -405,6 +405,10 @@ def _shown(iso: str | None) -> str:
     return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M UTC") if iso else "unset"
 
 
+def facts_version(incident: Incident) -> str:
+    return incident_lock.version_of(incident.facts, incident.detected_at, incident.awareness_at)
+
+
 def update_facts(
     db: Session,
     incident: Incident,
@@ -414,8 +418,12 @@ def update_facts(
     awareness_at: datetime | None = None,
     actor: User,
     reason: str | None = None,
+    seen: str | None = None,
 ) -> Approval | None:
     """Store new facts and any new detection or awareness time.
+
+    The facts replace all the stored ones, so a page sends what it showed as
+    `seen` (facts_version) and is refused when they changed since.
 
     On a confirmed incident, a time change that would make a deadline still
     to meet fall later or disappear is held for a second person's check
@@ -429,6 +437,13 @@ def update_facts(
         for name, new_value in (("detected_at", detected_at), ("awareness_at", awareness_at))
         if new_value is not None and getattr(incident, name) != new_value
     }
+    if seen and seen != facts_version(incident) and (changed_times or facts != incident.facts):
+        raise incident_lock.ChangedMeanwhile(
+            incident.id,
+            "Nothing saved: someone else changed these facts while you had the page open. They are shown as "
+            "they are now. Your browser's Back button shows what you typed",
+            at="facts",
+        )
     _refuse_future(**changed_times)
     moves, reason = _time_moves(incident, changed_times, reason)
 
