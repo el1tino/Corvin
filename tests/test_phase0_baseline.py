@@ -1,14 +1,11 @@
 """Phase 0 baseline for the improvement brief (December 2026).
 
-One section per brief item. A test marked `xfail(strict=True)` states the
-behaviour the brief asks for and fails today, so it reproduces the problem.
-When the item is fixed the test starts passing, strict mode turns that into
-a failure, and the marker must be removed in the same change. Tests without
-the marker pin behaviour the brief says is already right, or that a fix
-must not break.
+One section per brief item. Each test states the behaviour the brief
+asks for. It was written before the fix, failed, and passes since; the
+`test_keep_*` ones pin behaviour the brief says was already right.
 
 Problem letters (A to L) are the brief's reconstruction of Review 3's list.
-docs/phase0-status.md has the status table these tests back.
+docs/roadmap.md says where each item stands.
 """
 
 from __future__ import annotations

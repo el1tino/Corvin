@@ -1,3 +1,4 @@
+import pytest
 from conftest import DORA_V2_NOT_MET
 
 from app.rules_engine import Result, evaluate_all, load_all_rulesets
@@ -71,6 +72,30 @@ def test_gdpr_requires_both_breach_and_risk_all_combinator():
     assert evals["gdpr"].result is Result.NOT_REPORTABLE
     assert "gdpr.breach_occurred" in evals["gdpr"].fired_rules
     assert "gdpr.risk_to_individuals" in evals["gdpr"].not_fired_rules
+
+
+@pytest.mark.parametrize(
+    ("met", "rule"),
+    [
+        ("severe_operational_disruption", "nis2.severe_operational_or_financial"),
+        ("significant_financial_loss", "nis2.severe_operational_or_financial"),
+        ("affects_other_persons_considerable_damage", "nis2.affects_other_persons"),
+    ],
+)
+def test_either_nis2_condition_is_enough(met, rule):
+    """NIS2 Article 23(3): (a) severe disruption or financial loss for the
+    entity, or (b) considerable damage to others."""
+    facts = dict.fromkeys(
+        (
+            "severe_operational_disruption",
+            "significant_financial_loss",
+            "affects_other_persons_considerable_damage",
+        ),
+        False,
+    )
+    assert evaluate_all(facts, RULESETS)["nis2"].result is Result.NOT_REPORTABLE
+    evaluation = evaluate_all({**facts, met: True}, RULESETS)["nis2"]
+    assert evaluation.result is Result.REPORTABLE and evaluation.fired_rules == [rule]
 
 
 def test_no_framework_applies():

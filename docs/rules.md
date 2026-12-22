@@ -1,0 +1,76 @@
+# Rules, their source and their test
+
+Every legal rule in Corvin, the article it comes from, and the test that
+fails if the code stops following it. `tests/test_rule_table.py` keeps this
+page complete: a rule or deadline without a row, or a row naming a test that
+does not exist, fails the build.
+
+This is decision support, not legal advice. Have a qualified person check
+the rules against the official texts and your national law before real use.
+
+## The laws
+
+| Law | Applies from | Read in the official text |
+|---|---|---|
+| DORA, Regulation (EU) 2022/2554 | 17 January 2025 | No, see below |
+| DORA classification, Delegated Regulation (EU) 2024/1772 | With DORA | No |
+| DORA time limits, Delegated Regulation (EU) 2025/301 | 12 March 2025 | No |
+| NIS2, Directive (EU) 2022/2555 | 18 October 2024, through national law | No |
+| Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026 |
+| GDPR, Regulation (EU) 2016/679 | 25 May 2018 | No |
+
+EUR-Lex refuses automated access. The EU rows follow the review of
+18 December 2026, which used reproductions of the official texts.
+
+## Which regime applies
+
+| Rule | Source | Tests |
+|---|---|---|
+| DORA covers financial entities, and they cannot opt out of it | DORA Article 2(1) | `test_applicability.py::test_non_financial_entity_follows_the_selected_regimes`, `test_applicability.py::test_settings_page_refuses_a_bank_without_dora` |
+| DORA replaces NIS2 incident reporting for a financial entity, unless a reason is recorded | NIS2 Article 4(1), recital 28 | `test_applicability.py::test_dora_financial_entity_is_not_assessed_under_nis2`, `test_applicability.py::test_override_brings_nis2_back_with_the_recorded_reason` |
+| GDPR stands on its own | GDPR Article 2(1) | `test_applicability.py::test_gdpr_is_independent_of_dora_and_nis2` |
+
+## When an incident is reportable
+
+| Rule | Source | Tests |
+|---|---|---|
+| `dora.critical_services`: critical services are affected; needed for every major incident | 2024/1772 Articles 6 and 8(1) | `test_dora_v2.py::test_two_thresholds_without_critical_services_is_not_major` |
+| `dora.malicious_access`: a successful, malicious and unauthorised access is major on its own | 2024/1772 Articles 8(1) and 9(5)(b) | `test_dora_v2.py::test_malicious_unauthorised_access_alone_is_major` |
+| Otherwise two or more of the six thresholds below | 2024/1772 Article 8(1) | `test_dora_v2.py::test_one_threshold_is_not_enough`, `test_dora_v2.py::test_any_two_thresholds_with_critical_services_is_major` |
+| `dora.clients_counterparts_transactions`: over 10% or 100,000 clients, 30% of counterparts, 10% of transactions, or a relevant one | 2024/1772 Article 9(1) | `test_dora_v2.py::test_thresholds_are_strict` |
+| `dora.reputational_impact` | 2024/1772 Article 9(2) | `test_dora_v2.py::test_any_two_thresholds_with_critical_services_is_major` |
+| `dora.duration_and_downtime`: over 24 hours, or over 2 hours down for critical functions | 2024/1772 Article 9(3) | `test_dora_v2.py::test_thresholds_are_strict`, `test_dora_v2.py::test_downtime_counts_only_for_critical_or_important_functions` |
+| `dora.geographical_spread`: two or more Member States | 2024/1772 Article 9(4) | `test_dora_v2.py::test_thresholds_are_strict` |
+| `dora.data_losses`: with an adverse impact | 2024/1772 Article 9(5)(a) | `test_dora_v2.py::test_data_losses_need_an_adverse_impact` |
+| `dora.economic_impact`: over EUR 100,000 | 2024/1772 Article 9(6) | `test_dora_v2.py::test_thresholds_are_strict` |
+| `nis2.severe_operational_or_financial`: severe disruption or financial loss | NIS2 Article 23(3)(a) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
+| `nis2.affects_other_persons`: considerable damage to others | NIS2 Article 23(3)(b) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
+| `gdpr.breach_occurred`: a personal data breach | GDPR Articles 4(12) and 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |
+| `gdpr.risk_to_individuals`: a risk to people is not unlikely | GDPR Article 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |
+
+## When a report is due
+
+| Report | Source | Tests |
+|---|---|---|
+| `dora_initial`: 4 hours from classification as major, no later than 24 hours from awareness | 2025/301 Article 5(1)(a) | `test_clocks.py::test_dora_normal_case_four_hours_from_classification`, `test_clocks.py::test_dora_24_hour_cap_kicks_in_when_classification_is_late`, `test_phase0_baseline.py::test_c1_not_reportable_first_then_major_runs_from_the_major_call` |
+| `dora_initial`, classified more than 24 hours after awareness: 4 hours from classification | 2025/301 Article 5(2) | `test_clocks.py::test_dora_classified_more_than_24h_after_awareness_gets_four_hours` |
+| `dora_intermediate`: 72 hours from the initial notification sent | 2025/301 Article 5(1)(b) | `test_clocks.py::test_dora_intermediate_and_final_run_from_previous_report_not_awareness` |
+| `dora_final`: one month from the latest intermediate report sent | 2025/301 Article 5(1)(c) | `test_clocks.py::test_dora_final_report_uses_calendar_month_not_thirty_days` |
+| A DORA deadline on a weekend or bank holiday moves to noon on the next working day | 2025/301 Article 5(4) | `test_weekend_rule.py::test_saturday_deadline_moves_to_noon_on_monday`, `test_weekend_rule.py::test_bank_holiday_is_skipped_as_well` |
+| Not for the initial and intermediate reports of banks, central counterparties, trading venues and NIS2 entities | 2025/301 Article 5(5) | `test_weekend_rule.py::test_who_is_excluded_under_article_5_5`, `test_weekend_rule.py::test_excluded_entities_keep_weekend_deadlines_for_initial_and_intermediate_only` |
+| `nis2_early_warning`: 24 hours from awareness | NIS2 Article 23(4)(a) | `test_clocks.py::test_nis2_early_warning_and_notification_run_from_awareness` |
+| `nis2_notification`: 72 hours from awareness | NIS2 Article 23(4)(b) | `test_clocks.py::test_nis2_early_warning_and_notification_run_from_awareness` |
+| `nis2_final`: one month from the notification sent | NIS2 Article 23(4)(d) | `test_clocks.py::test_nis2_final_report_runs_from_the_submitted_incident_notification` |
+| Finland: the 24 and 72 hours run from detection | Act 124/2025 section 11(2) | `test_nis2_jurisdiction.py::test_finland_runs_both_clocks_from_detection` |
+| Finland: the final report, one month from the notification sent | Act 124/2025 section 13 | `test_nis2_jurisdiction.py::test_the_final_report_still_runs_from_the_notification_actually_submitted` |
+| `gdpr_article_33`: 72 hours from awareness | GDPR Article 33(1) | `test_clocks.py::test_gdpr_72_hour_clock_and_high_risk_flag` |
+| People at high risk are told without undue delay; no number of hours is shown | GDPR Article 34(1) | `test_phase0_baseline.py::test_keep_gdpr_notice_to_individuals_never_gets_a_72_hour_deadline` |
+
+## Erasing personal data
+
+| Rule | Source | Tests |
+|---|---|---|
+| An erasure names its basis: retention ended, request upheld, or entered by mistake | GDPR Articles 5(1)(e), 17(1) and 5(1)(c) | `test_erasure.py::test_each_basis_names_its_article` |
+
+What is not covered yet: [limitations.md](limitations.md) and
+[roadmap.md](roadmap.md).

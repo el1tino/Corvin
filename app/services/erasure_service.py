@@ -1,5 +1,5 @@
 """Erasing an incident, and quarantined webhook payloads past their retention
-period (brief item H5; owner answers 15 to 18 in docs/phase0-status.md).
+period (brief item H5; owner answers 15 to 18 in docs/decisions.md).
 
 A compliance user asks, naming one of three legal bases and writing a note.
 Nothing is erased until a different person with the same right agrees

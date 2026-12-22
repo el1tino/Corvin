@@ -1,7 +1,7 @@
 # Threat model
 
 This page covers what Corvin protects, from whom, how, and what it leaves
-open. Updated 21 December 2026.
+open. Updated 22 December 2026.
 
 ## What Corvin holds
 
@@ -43,7 +43,7 @@ open. Updated 21 December 2026.
 | Threat | What Corvin does | What is still open |
 |---|---|---|
 | Forged, replayed or oversized alerts | A secret per source and a timestamped signature; replays are refused, and a duplicate alert returns the existing incident. The source comes from whichever secret verified, never from the payload. There is a size limit, invalid payloads are quarantined, and limits are set per source. | |
-| Hostile text inside an alert | Pages escape all text, and a strict Content Security Policy blocks inline script. Reportability is decided by rules, never by the AI. AI polish may only change prose (facts, numbers, dates and names are checked), and a person accepts the diff. | Spreadsheet formula escaping only matters if a CSV export is added. |
+| Hostile text inside an alert | It is plain text everywhere: pages escape it and a strict Content Security Policy blocks inline script, PDF and Word exports open no file or address named in it, Slack gets it without mentions or links, and in a draft it cannot start a section or fill in a field. Reportability is decided by rules, never by the AI. AI polish may only change prose (facts, numbers, dates and names are checked), and a person accepts the diff. | Spreadsheet formula escaping only matters if a CSV export is added. |
 | Password guessing or a stolen password | bcrypt hashes. An account locks after repeated failures, and attempts from one address are capped. Sessions last 8 hours and end at logout, at a password reset and when an account is deactivated. | No two-factor sign-in yet. |
 | Requests forged from another site | The cookie is SameSite=Lax, form posts get an origin check, and framing is blocked. | No CSRF tokens (the origin check covers form posts). |
 | One user deciding alone, or changing a decision quietly | Every action is a hash-chained audit event. The records behind decisions are committed to the chain. A borderline "not reportable", a recorded submission, a clock override, an applicability exclusion and an erasure each need a second person. | |
@@ -51,7 +51,8 @@ open. Updated 21 December 2026.
 | Someone with database access rewriting or deleting history | The verifier finds edits and broken links. Signed checkpoints kept elsewhere show deleted or rewritten events. A daily check from another host remembers where the trail ended, and raises the alarm ([routine-verification.md](routine-verification.md)). A separate signer keeps the key off the app host and refuses to sign a changed past. On Postgres, triggers refuse UPDATE, DELETE and TRUNCATE, and the app signs in as a role that cannot switch them off ([database-roles.md](database-roles.md)). | The tables' owner and the database's administrators still can. Whoever controls the signer and every checkpoint store could re-sign history. An outside timestamp authority ([timestamps.md](timestamps.md)) shows when it was done, but it is off until you set one. |
 | Personal data kept too long | Content is encrypted per incident, and erasure with a second person destroys the keys. Records past their retention period are listed. | Backups keep the keys until they expire. Events written before format 4 keep their text (demo data only). |
 | Data leaving the EU through the AI | An EU check on the endpoint actually in use. A non-EU endpoint needs both the environment setting and an admin's confirmation. | |
-| A deadline missed because a reminder failed silently | Reminders retry, and failures are shown on the dashboard and logged. | |
+| A deadline missed because a reminder failed silently | Reminders retry, and failures are shown on the dashboard and logged. The heartbeat to an outside monitor stops when runs stop or when a reminder has reached nobody. | The outside monitor has to be set up. |
+| Corvin or an authority's portal down at a deadline | Blank forms and the authority contacts can be printed beforehand. Pages say what to do, and alert senders are told to try again. | Someone has to print them. |
 | A deployment left on default secrets | In production the app refuses placeholder and short secrets, and never creates the demo accounts. | |
 
 ## If Corvin itself is breached

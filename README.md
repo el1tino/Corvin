@@ -238,7 +238,9 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | Page | What it covers |
 |---|---|
 | [What Corvin does](docs/features.md) | The full feature tour |
-| [Design decisions](docs/design-decisions.md) | The choices behind Corvin, and why |
+| [Rules, sources and tests](docs/rules.md) | Every legal rule with its article and the test that guards it |
+| [Decision records](docs/decisions.md) | The big choices, what they cost, and what is still open |
+| [Design decisions](docs/design-decisions.md) | How the parts work, and why they are built that way |
 | [Webhook contract](docs/webhook-contract.md) | How alert sources send incidents |
 | [Configuration](docs/configuration.md) | Every setting |
 | [Tests](docs/testing.md) | What each test file covers |
@@ -251,7 +253,6 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | [Threat model](docs/threat-model.md) | What Corvin protects, from whom, and what is still open |
 | [Security policy](SECURITY.md) | How to report a vulnerability |
 | [Roadmap](docs/roadmap.md) | What is done, next and postponed |
-| [Phase 0 status](docs/phase0-status.md) | Each improvement-brief item and its fix |
 
 ## License
 
