@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from functools import lru_cache
+from typing import cast
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import CursorResult, Engine, Result, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import get_settings
@@ -36,3 +37,9 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+def rows_changed(result: Result) -> int:
+    """How many rows an UPDATE or DELETE changed. Session.execute is typed
+    for any statement; for these two it returns a CursorResult."""
+    return cast(CursorResult, result).rowcount

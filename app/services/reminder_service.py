@@ -75,7 +75,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..audit.service import append_event
 from ..clocks.utils import to_local
 from ..config import ReminderStage, Settings, get_settings, parse_reminder_stages
-from ..database import get_session_factory
+from ..database import get_session_factory, rows_changed
 from ..models import (
     Approval,
     ApprovalStatus,
@@ -229,6 +229,8 @@ def _signoff_reminder(
 def _review_reminders(incident: Incident, now: datetime) -> list[DueReminder]:
     """The alert when a review opens (due at once, whatever the time) and
     the one when its clock passes."""
+    if incident.review_opened_at is None or incident.review_due_at is None:
+        return []
     due = [DueReminder(incident, REVIEW_OPENED, REVIEW, REVIEW_MILESTONE, incident.review_opened_at)]
     if now >= incident.review_due_at:
         due.append(DueReminder(incident, REVIEW_OVERDUE, REVIEW, REVIEW_MILESTONE, incident.review_due_at))
@@ -327,6 +329,7 @@ def find_due_reminders(
 
 def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: str) -> tuple[str, str]:
     first = reminder.provisional
+    assert first is not None  # set for every sign-off reminder
     what = f"{first.framework.upper()} {first.deadline.label.lower()}"
     if reminder.kind == SIGNOFF_PASSED:
         when = dashboard_service.provisional_due(reminder.due_at, now)
@@ -358,6 +361,7 @@ def _compose_review(reminder: DueReminder, *, now: datetime, name: str, tz_name:
     # describe the breach, and the provider may be outside the EU.
     regimes = " and ".join(review_service.frameworks_in(incident.review_reasons or [])) or "its regimes"
     governs = "The confirmed decision still governs the deadlines until someone re-confirms or replaces it."
+    assert incident.review_due_at is not None  # open reviews have one
     local_due = to_local(incident.review_due_at, tz_name).strftime("%Y-%m-%d %H:%M %Z")
     if reminder.kind == REVIEW_OVERDUE:
         subject = f"Corvin: classification review overdue for incident {name}"
@@ -451,6 +455,7 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
         return subject, f"{text}\n{link}"
 
     d = reminder.open_deadline
+    assert d is not None  # what is left is about a statutory deadline
     what = f"{d.framework.upper()} {d.deadline.label.lower()}"
     when = relative_due(d.deadline.due_at, now)
     subject = f"Corvin: {what} {when}" if reminder.kind == OVERDUE else f"Corvin: {what} due {when}"
@@ -634,14 +639,19 @@ def escalate(
     return escalated
 
 
+def _short_subject(reminder: DeadlineReminder) -> str:
+    """The subject without the name of the app, to quote in another message."""
+    return (reminder.subject or "").removeprefix("Corvin: ")
+
+
 def message_for(delivery: NotificationDelivery) -> tuple[str, str]:
     """(subject, text) for one delivery: the reminder itself for the team,
     marked as escalated for the deputy and management."""
     reminder = delivery.reminder
     if delivery.audience == TEAM:
-        return reminder.subject, reminder.body
+        return reminder.subject or "", reminder.body or ""
     role = "deputy" if delivery.audience == DEPUTY else "management"
-    subject = f"Corvin: not acknowledged: {reminder.subject.removeprefix('Corvin: ')}"
+    subject = f"Corvin: not acknowledged: {_short_subject(reminder)}"
     text = (
         f"Nobody has acknowledged this reminder in Corvin, so it now goes to you as the {role} contact. "
         "Whoever takes it on acknowledges it on the incident page.\n"
@@ -680,7 +690,7 @@ def _claim(db: Session, delivery: NotificationDelivery, now: datetime) -> bool:
         .execution_options(synchronize_session=False)
     )
     db.commit()
-    if result.rowcount != 1:
+    if rows_changed(result) != 1:
         return False
     db.refresh(delivery)
     return True
@@ -709,7 +719,7 @@ def _alert_dead_letter(delivery: NotificationDelivery, audiences: Audiences, set
     text = (
         f"Corvin tried {delivery.attempts} times to send a reminder to the {delivery.audience} contact by "
         f"{delivery.channel} and gave up. Last error: {delivery.last_error}.\n"
-        f"The reminder was: {reminder.subject.removeprefix('Corvin: ')}\n"
+        f"The reminder was: {_short_subject(reminder)}\n"
         f"Check the {delivery.channel} settings. Open the incident: {link}"
     )
     alerted = []
@@ -759,7 +769,7 @@ def _failed(
             event_type="reminder.delivery_failed",
             summary=(
                 f"Reminder could not be delivered to the {delivery.audience} contact by {delivery.channel} "
-                f"after {delivery.attempts} tries ({error}): {reminder.subject.removeprefix('Corvin: ')}"
+                f"after {delivery.attempts} tries ({error}): {_short_subject(reminder)}"
             ),
             payload={**_payload(delivery), "error": delivery.last_error, "alerted": alerted},
             incident_id=reminder.incident_id,

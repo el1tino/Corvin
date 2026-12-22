@@ -40,8 +40,11 @@ class SignerError(Exception):
 
 
 class Signer(Protocol):
-    public_key: str
-    description: str
+    @property
+    def public_key(self) -> str: ...
+
+    @property
+    def description(self) -> str: ...
 
     def sign(self, *, seq: int, hash: str, events: int) -> dict[str, Any]: ...
 

@@ -266,7 +266,7 @@ def main() -> int:
     except (ValueError, OSError) as exc:
         print(f"Refusing to start: {exc}", file=sys.stderr)
         return 2
-    host, port = server.server_address[:2]
+    host, port = str(server.server_address[0]), server.server_address[1]
     public = server.public_key  # type: ignore[attr-defined]
     print(f"Corvin audit signer on {host}:{port}; key id {key_id(public)}", file=sys.stderr)
     print(f"Public key (AUDIT_SIGNER_PUBLIC_KEY, and for auditors): {public}", file=sys.stderr)

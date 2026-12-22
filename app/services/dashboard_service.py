@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import ColumnElement, func, or_, select, true
+from sqlalchemy import ColumnElement, Select, func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
 from ..models import ClassificationRun, CustomerConfig, DraftStatus, Incident, IncidentStatus
@@ -315,7 +315,7 @@ def _page_bounds(page: int, total: int) -> tuple[int, int, int]:
     return number, pages, (number - 1) * PAGE_SIZE
 
 
-def _with_rows(stmt):
+def _with_rows(stmt: Select[Incident]) -> Select[Incident]:
     return stmt.options(
         selectinload(Incident.classification_runs),
         selectinload(Incident.drafts),

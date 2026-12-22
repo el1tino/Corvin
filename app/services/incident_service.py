@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -104,7 +105,7 @@ def create_incident(
         received_at=received_at,
         claimed_detected_at=claimed_detected_at,
         claimed_awareness_at=claimed_awareness_at,
-        awareness_confirmed_by_id=created_by.id if confirmed else None,
+        awareness_confirmed_by_id=created_by.id if confirmed and created_by else None,
         awareness_confirmed_at=datetime.now(UTC) if confirmed else None,
         created_by_id=created_by.id if created_by else None,
     )
@@ -193,6 +194,7 @@ def _record_repeat_delivery(
     ).hexdigest()
     actor_label = f"webhook:{incident.source_system or 'unknown'}"
     proposed, evaluation, reasons = _propose_from_repeat(db, incident, facts)
+    governing = latest_confirmed_run(incident)
     summary = f"Repeat delivery of {incident.source_system} alert {incident.source_reference}; "
     if reasons:
         summary += "its facts would change the classification and wait to be accepted or rejected"
@@ -215,7 +217,7 @@ def _record_repeat_delivery(
             incident_id=incident.id,
             actor_label=actor_label,
         )
-        if reasons:
+        if reasons and evaluation is not None and governing is not None:
             now = datetime.now(UTC)
             incident.fact_proposal = {
                 "facts": proposed,
@@ -236,7 +238,7 @@ def _record_repeat_delivery(
                 db,
                 incident,
                 reasons=reasons,
-                governing=latest_confirmed_run(incident),
+                governing=governing,
                 trigger="a repeat alert",
                 actor_id=None,
                 actor_label=actor_label,
@@ -474,13 +476,13 @@ def _hold_or_set_times(
         effects=[m.text for m in moves],
         frameworks=list(dict.fromkeys(m.framework for m in looser)),
         actor=actor,
-        reason=reason,
+        reason=reason or "",
         now=datetime.now(UTC),
     )
 
 
 def _set_times(
-    db: Session, incident: Incident, values: dict[str, datetime | None], *, actor: User, how: str = ""
+    db: Session, incident: Incident, values: Mapping[str, datetime | None], *, actor: User, how: str = ""
 ) -> None:
     """Detection and awareness times anchor the statutory clocks, so a change
     to either is audited with both values, separately from the facts, and
@@ -527,8 +529,10 @@ def _held_times(db: Session, check: Approval) -> dict[str, str | None]:
 
 
 def _apply_held_times(db: Session, check: Approval, values: dict, actor: User, how: str) -> None:
-    times = {name: datetime.fromisoformat(iso) if iso else None for name, iso in values.items()}
-    _set_times(db, check.incident, times, actor=actor, how=how)
+    times: dict[str, datetime | None] = {
+        name: datetime.fromisoformat(iso) if iso else None for name, iso in values.items()
+    }
+    _set_times(db, check.about(), times, actor=actor, how=how)
 
 
 approval_service.register(approval_service.KIND_TIMESTAMPS, current=_held_times, apply=_apply_held_times)
@@ -837,7 +841,9 @@ def confirm_classification(
         )
     approval_service.lapse_replaced(db, incident, run, actor=actor, now=now)
     if contested:
-        approval_service.request_check(db, incident, run, contested, actor=actor, reason=reason, now=now)
+        approval_service.request_check(
+            db, incident, run, contested, actor=actor, reason=reason or "", now=now
+        )
     deadline_service.record(db, incident, trigger="classification confirmed", actor=actor)
     db.commit()
     db.refresh(run)

@@ -31,7 +31,7 @@ router = APIRouter(tags=["dashboard"])
 
 
 def audit_url(kind: str = audit_log_service.PAGE_KIND, q: str = "", page: int = 1) -> str:
-    params = {}
+    params: dict[str, str | int] = {}
     if kind != audit_log_service.PAGE_KIND:
         params["kind"] = kind
     if q:

@@ -144,10 +144,10 @@ def open_or_update(
     second change keeps the first review's clock."""
     incident.status = IncidentStatus.PENDING_CONFIRMATION
     incident.review_reasons = reasons
-    payload = {"reasons": reasons, "trigger": trigger, "governing_run_id": governing.id}
+    payload: dict[str, Any] = {"reasons": reasons, "trigger": trigger, "governing_run_id": governing.id}
     if incident.review_opened_at is None:
-        incident.review_opened_at = now
-        incident.review_due_at = now + timedelta(minutes=get_settings().review_window_minutes)
+        due_at = now + timedelta(minutes=get_settings().review_window_minutes)
+        incident.review_opened_at, incident.review_due_at = now, due_at
         event_type = "review.opened"
         summary = (
             f"Classification under review after {trigger}: {'; '.join(reasons)}. "
@@ -156,7 +156,7 @@ def open_or_update(
     else:
         event_type = "review.updated"
         summary = f"Classification review updated after {trigger}: {'; '.join(reasons)}"
-    payload["due_at"] = incident.review_due_at.isoformat()
+    payload["due_at"] = incident.review_due_at.isoformat() if incident.review_due_at else None
     append_event(
         db,
         event_type=event_type,

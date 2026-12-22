@@ -79,8 +79,8 @@ def _gaps(incident: Incident, row: DashboardRow) -> list[Gap]:
             gaps.append(Gap("Facts about the incident: none are recorded yet", "facts"))
         latest = incident_service.latest_classification_run(incident)
         for framework, names in incident_service.missing_facts(latest).items():
-            facts = _listed([fact_label(name) for name in in_form_order(names)])
-            gaps.append(Gap(f"Facts that decide {framework.upper()}: {facts}", "facts"))
+            wanted = _listed([fact_label(name) for name in in_form_order(names)])
+            gaps.append(Gap(f"Facts that decide {framework.upper()}: {wanted}", "facts"))
         for check in approval_service.blocking(incident):
             gaps.append(Gap(f"A second person's check: {approval_service.KIND_LABELS[check.kind]}", "checks"))
 
@@ -92,8 +92,8 @@ def _gaps(incident: Incident, row: DashboardRow) -> list[Gap]:
             waiting = [d for d in drafts if d.status in DRAFTED and d.placeholders]
             if waiting:
                 newest = max(waiting, key=lambda d: (d.created_at, d.version))
-                names = _listed([placeholder_name(m) for m in newest.placeholders])
-                gaps.append(Gap(f"In the draft: {names}", f"draft-{newest.id}"))
+                blanks = _listed([placeholder_name(m) for m in newest.placeholders])
+                gaps.append(Gap(f"In the draft: {blanks}", f"draft-{newest.id}"))
     return gaps
 
 

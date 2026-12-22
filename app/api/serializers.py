@@ -185,6 +185,8 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
 
     major_at = clock_service.dora_classified_as_major_at(incident)
 
+    db = object_session(incident)
+    assert db is not None  # an incident being answered with is always loaded
     return {
         "id": incident.id,
         "title": incident.title,
@@ -236,9 +238,7 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "confirmed_classification": serialize_classification_run(confirmed_run) if confirmed_run else None,
         "drafts": [serialize_draft(d) for d in incident.drafts],
         "clocks": serialize_clocks(incident, clock_service.compute_incident_clocks(incident, confirmed_run)),
-        "provisional": serialize_provisional(
-            incident, profile_service.governing(object_session(incident), incident)
-        ),
+        "provisional": serialize_provisional(incident, profile_service.governing(db, incident)),
     }
 
 

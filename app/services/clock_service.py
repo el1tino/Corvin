@@ -23,6 +23,7 @@ confirmed "not reportable" decision that waits for a second person's check
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -35,7 +36,7 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
-from ..models import ClassificationRun, DraftStatus, Incident, IncidentStatus
+from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
 from . import applicability_service, approval_service
 from .working_day_service import weekend_rule
 
@@ -97,7 +98,11 @@ def _stands(incident: Incident, draft) -> bool:
 
 
 def _submissions(incident: Incident, stage: str) -> list[datetime]:
-    return [d.submitted_at for d in incident.drafts if d.stage.value == stage and _stands(incident, d)]
+    return [
+        d.submitted_at
+        for d in incident.drafts
+        if d.submitted_at is not None and d.stage.value == stage and _stands(incident, d)
+    ]
 
 
 def _earliest_submission(incident: Incident, stage: str) -> datetime | None:
@@ -231,7 +236,7 @@ def met_milestones(incident: Incident) -> set[tuple[str, str]]:
     }
 
 
-def unchecked_milestones(incident: Incident) -> dict[tuple[str, str], object]:
+def unchecked_milestones(incident: Incident) -> dict[tuple[str, str], Approval]:
     """Milestones with a submission recorded but not yet checked by a
     second person, each with that submission's check. They stay open."""
     met = met_milestones(incident)
@@ -406,7 +411,7 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
         if not unsettled:
             return []
         profile = incident.regulatory_profile or profile
-        applies = unsettled.__contains__
+        applies: Callable[[str], bool] = unsettled.__contains__
     else:
         applies = applicability_service.assess(
             profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
@@ -420,9 +425,12 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
         clock = compute_nis2_clock(
             anchor_at, detected_at=incident.detected_at, member_state=profile.get("member_state")
         )
-        event = clock.anchor_event if incident.awareness_at else "detection"
+        # A computed clock always has these; the class allows clocks without.
+        event = (clock.anchor_event or anchor_event) if incident.awareness_at else "detection"
         found.extend(
-            ProvisionalDeadline("nis2", d, event, clock.anchor_at, clock.method, clock.notice)
+            ProvisionalDeadline(
+                "nis2", d, event, clock.anchor_at or anchor_at, clock.method or "", clock.notice
+            )
             for d in clock.deadlines
             if not d.provisional  # the final report runs from the notification being sent
         )

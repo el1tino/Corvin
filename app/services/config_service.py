@@ -101,7 +101,7 @@ def update_customer_config(
             ],
             frameworks=dropped,
             actor=actor,
-            reason=reason,
+            reason=reason or "",
             now=datetime.now(UTC),
         )
     db.commit()
@@ -153,12 +153,12 @@ def _set(db: Session, config: CustomerConfig, values: dict[str, Any], *, actor: 
 
 
 def _held_current(db: Session, check: Approval) -> dict[str, Any]:
-    config = db.get(CustomerConfig, check.subject_id)
+    config = db.get_one(CustomerConfig, check.subject_id)
     return {field: _plain(getattr(config, field)) for field in check.payload["from"]}
 
 
 def _held_apply(db: Session, check: Approval, values: dict[str, Any], actor: User, how: str) -> None:
-    _set(db, db.get(CustomerConfig, check.subject_id), values, actor=actor, how=how)
+    _set(db, db.get_one(CustomerConfig, check.subject_id), values, actor=actor, how=how)
 
 
 approval_service.register(approval_service.KIND_SETTINGS, current=_held_current, apply=_held_apply)

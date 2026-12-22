@@ -142,9 +142,9 @@ def test_content_encrypted_under_the_right_key_but_not_what_was_committed_fails(
     seq = _first_content_seq(incident_id)
     session = get_session_factory()()
     try:
-        keys = content.key_row(session, incident_id)
+        content_key, _ = content.writing_keys(session, incident_id)
         nonce, ciphertext = content.seal(
-            bytes.fromhex(keys.content_key), seq=seq, incident_id=incident_id, summary="forged", payload={}
+            content_key, seq=seq, incident_id=incident_id, summary="forged", payload={}
         )
     finally:
         session.close()

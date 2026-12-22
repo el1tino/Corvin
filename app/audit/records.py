@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -61,7 +62,7 @@ COMMIT_EVENT = "records.committed"
 class RecordType:
     name: str  # in the trail and exports
     label: str  # in messages
-    model: type
+    model: Any  # the ORM class
 
 
 RECORD_TYPES = (
@@ -105,15 +106,12 @@ def field_mac(key: bytes, record_type: str, record_id: str, field: str, value: A
     return hmac.new(key, message, hashlib.sha256).hexdigest()
 
 
-def incident_key(db: Session, incident_id: str, *, create: bool = False) -> bytes | None:
-    row = _content.key_row(db, incident_id, create=create)
-    return bytes.fromhex(row.hash_key) if row else None
-
-
-def commit_records(db: Session, incident_id: str, records: list[Any], deleted: list[tuple[str, str]] = ()):
+def commit_records(
+    db: Session, incident_id: str, records: Iterable[Any], deleted: Iterable[tuple[str, str]] = ()
+) -> AuditEvent | None:
     """Append one event committing `records` (ORM objects, as stored) and
     the `deleted` (type, id) pairs of one incident."""
-    key = incident_key(db, incident_id, create=True)
+    _, key = _content.writing_keys(db, incident_id)
     entries = []
     for obj in sorted(records, key=lambda o: (_BY_MODEL[type(o)].name, o.id)):
         name = _BY_MODEL[type(obj)].name
@@ -142,9 +140,10 @@ def commit_existing(db: Session) -> int:
         return 0
     by_incident: dict[str, list[Any]] = defaultdict(list)
     for record_type in RECORD_TYPES:
-        for obj in db.scalars(select(record_type.model)):
-            if incident_of(obj) is not None:
-                by_incident[incident_of(obj)].append(obj)
+        stored: Iterable[Any] = db.scalars(select(record_type.model))
+        for obj in stored:
+            if (incident_id := incident_of(obj)) is not None:
+                by_incident[incident_id].append(obj)
     for incident_id in sorted(by_incident):
         commit_records(db, incident_id, by_incident[incident_id])
     return sum(len(v) for v in by_incident.values())
@@ -270,7 +269,8 @@ def stored_records(db: Session, incident_id: str | None = None) -> dict[tuple[st
         if incident_id is not None:
             column = record_type.model.id if record_type.model is Incident else record_type.model.incident_id
             query = query.where(column == incident_id)
-        for obj in db.scalars(query):
+        stored: Iterable[Any] = db.scalars(query)
+        for obj in stored:
             if incident_of(obj) is not None:
                 rows[(record_type.name, obj.id)] = obj
     return rows

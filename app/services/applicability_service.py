@@ -69,7 +69,7 @@ class Applicability:
 
 
 def is_dora_financial_entity(entity_type: str | None) -> bool:
-    return bool(entity_type) and ENTITY_TYPES.get(entity_type, ("", False))[1]
+    return ENTITY_TYPES.get(entity_type or "", ("", False))[1]
 
 
 def entity_type_label(entity_type: str | None) -> str:

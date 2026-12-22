@@ -260,8 +260,11 @@ def main() -> None:
                 page.wait_for_url(f"{base}/audit?msg=*")
                 page.screenshot(path=str(OUT_DIR / "audit-trail.png"))
 
-                phone = browser.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=2)
-                phone.context.add_cookies(page.context.cookies())
+                phone = browser.new_context(
+                    viewport={"width": 390, "height": 844},
+                    device_scale_factor=2,
+                    storage_state=page.context.storage_state(),
+                ).new_page()
                 phone.goto(f"{base}/dashboard")
                 phone.screenshot(path=str(OUT_DIR / "dashboard-phone.png"))
                 browser.close()

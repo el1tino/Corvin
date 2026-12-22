@@ -253,7 +253,7 @@ def blocking(incident: Incident) -> list[Approval]:
 
 def _create(
     db: Session,
-    incident: Incident,
+    incident: Incident | None,
     *,
     kind: str,
     subject_id: str,

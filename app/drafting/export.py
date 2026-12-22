@@ -18,7 +18,7 @@ from docx.shared import Pt
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Spacer
 
 _BOLD_PATTERN = re.compile(r"\*\*(.+?)\*\*")
 
@@ -94,7 +94,7 @@ def export_to_pdf(content: str, *, title: str) -> bytes:
     body = ParagraphStyle("CorvinBody", parent=styles["Normal"], spaceAfter=6, leading=14)
     bullet = ParagraphStyle("CorvinBullet", parent=body, leftIndent=14, bulletIndent=4)
 
-    story = []
+    story: list[Flowable] = []
     for line in content.splitlines():
         kind, text = _line_kind(line)
         text = _BOLD_PATTERN.sub(r"<b>\1</b>", text)

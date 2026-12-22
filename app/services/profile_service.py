@@ -223,7 +223,7 @@ def _apply(
     how: str = "",
     set_by: User | None = None,
 ) -> None:
-    old = incident.regulatory_profile
+    old = incident.regulatory_profile or {}
     version = int(old.get("version") or 1) + 1
     incident.regulatory_profile = {
         **new_fields,
@@ -257,7 +257,7 @@ def _apply(
 
 
 def _held_current(db: Session, check: Approval) -> dict[str, Any]:
-    return fields(check.incident.regulatory_profile)
+    return fields(check.about().regulatory_profile)
 
 
 def _held_apply(db: Session, check: Approval, values: dict[str, Any], actor: User, how: str) -> None:
@@ -266,7 +266,7 @@ def _held_apply(db: Session, check: Approval, values: dict[str, Any], actor: Use
     applying = values == check.payload["to"]
     _apply(
         db,
-        check.incident,
+        check.about(),
         fields(values),
         actor=actor,
         reason=(check.reason or "") if applying else how,

@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 
 from ..audit.content import ERASED_EVENT
 from ..audit.service import append_event
+from ..database import rows_changed
 from ..models import (
     Approval,
     AuditContent,
@@ -149,7 +150,7 @@ def _schema_facts(facts: dict | None) -> dict:
 
 def erase_incident(db: Session, check: Approval, actor: User) -> None:
     """Carry out an agreed erasure (approval_service.ERASERS). Does not commit."""
-    incident = check.incident
+    incident = check.about()
     now = _now()
     basis = BASES[check.payload["basis"]]
     older = db.scalar(
@@ -271,11 +272,13 @@ def erase_payloads(db: Session, check: Approval, actor: User) -> None:
     payloads received before the cutoff the check named. The delivery rows
     stay, with their time, source, outcome and body hash. Does not commit."""
     cutoff = datetime.fromisoformat(check.payload["before"])
-    erased = db.execute(
-        update(WebhookDelivery)
-        .where(WebhookDelivery.received_at < cutoff, WebhookDelivery.quarantined_body.is_not(None))
-        .values(quarantined_body=None, detail=PAYLOAD_ERASED_DETAIL)
-    ).rowcount
+    erased = rows_changed(
+        db.execute(
+            update(WebhookDelivery)
+            .where(WebhookDelivery.received_at < cutoff, WebhookDelivery.quarantined_body.is_not(None))
+            .values(quarantined_body=None, detail=PAYLOAD_ERASED_DETAIL)
+        )
+    )
     asked_by = check.requested_by.display_label() if check.requested_by else "someone"
     append_event(
         db,

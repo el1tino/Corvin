@@ -20,6 +20,7 @@ from sqlalchemy import or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..database import rows_changed
 from ..models import JobLease
 
 REMINDERS = "reminders"
@@ -49,7 +50,7 @@ def acquire(
         .execution_options(synchronize_session=False)
     )
     db.commit()
-    return result.rowcount == 1
+    return rows_changed(result) == 1
 
 
 def release(

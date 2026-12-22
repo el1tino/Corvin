@@ -1,0 +1,1996 @@
+{
+ "chain_integrity": {
+  "detail": "",
+  "events_checked": 36,
+  "first_broken_seq": null,
+  "ok": true,
+  "verified_against": "full system-wide chain"
+ },
+ "checkpoint": {
+  "events": 35,
+  "format": "corvin-audit-checkpoint/2",
+  "hash": "a34012dc6f7397fdd8d452e0d93d022b5d80586b6fd72aa83adaa94ede27c275",
+  "hash_alg": "sha-256",
+  "issued_at": "2026-12-22T01:23:39.152092+00:00",
+  "key_id": "af19b2aee620747e",
+  "seq": 35,
+  "sig_alg": "ed25519",
+  "signature": "eXVOu+jPtpbWAiqSxUa83/wUZ62SralT+UTOmyBmVsTrQ777wzrATFCXyxnx4n1wDhO66UIENVoHU4SjNPy9Cw==",
+  "timestamp": {
+   "authority": "Test Time Stamping Signer",
+   "format": "corvin-checkpoint-timestamp/1",
+   "time": "2026-12-22T01:23:39+00:00",
+   "token": "MIIDyAYJKoZIhvcNAQcCoIIDuTCCA7UCAQMxDzANBglghkgBZQMEAgEFADCBiQYLKoZIhvcNAQkQAQSgegR4MHYCAQEGBCoDBAEwLzALBglghkgBZQMEAgEEIBNJFnS4YzHO5+ucZrbARVV6ANyEqqpNnxFcCNEPQIJRAgEDGA8yMDI2MTIyMjAxMjMzOVowAwIBAQIhANh7TZ2pyQgqv49xdhpoLjNNv4rvDc2aypVKqM94EEkOoIIBwTCCAb0wggFkoAMCAQICFGuUWVypJ2+p7OqePDkkcs6LmcuUMAoGCCqGSM49BAMCMCAxHjAcBgNVBAMMFVRlc3QgVGltZSBTdGFtcGluZyBDQTAeFw0yNjEyMjEwMTIzMzdaFw0yNzAxMjEwMTIzMzdaMCQxIjAgBgNVBAMMGVRlc3QgVGltZSBTdGFtcGluZyBTaWduZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQh8ufI0q1V0ZIvmcDsz4zonXdaWVwXOnFW3kRT/8oHCMxl1KtUnpiFyZcJFiQ8B1PdRfFCaSxkb9Nce6B4d0gjo3gwdjAMBgNVHRMBAf8EAjAAMB0GA1UdDgQWBBRqD9aDPm/uXlrTtPgmQr0+2PoDczAfBgNVHSMEGDAWgBRgWPPdJsbkWiL6MjPf7mWDp1HGeTAOBgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwgwCgYIKoZIzj0EAwIDRwAwRAIgBvwPl8Ag8k/LSrK68VW8xQFWt6/pc4T6wL0jHx1EYFgCIHr7OmlcZya44OvsNpl5tWstt+lVhpeJllTqEXXkilWZMYIBTDCCAUgCAQEwODAgMR4wHAYDVQQDDBVUZXN0IFRpbWUgU3RhbXBpbmcgQ0ECFGuUWVypJ2+p7OqePDkkcs6LmcuUMA0GCWCGSAFlAwQCAQUAoIGkMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUxDxcNMjYxMjIyMDEyMzM5WjAvBgkqhkiG9w0BCQQxIgQgcpGqIxBZeiZrp3kgvE/ZD7V8XYawxbWt6WOOMHmyHqowNwYLKoZIhvcNAQkQAi8xKDAmMCQwIgQgMaoNsSO/XZlCl3/MFA+YfcbSEjQYFrf5buy1ogj878MwCgYIKoZIzj0EAwIERzBFAiEAjhbJqnczXJpKSsEss/2PVS7q7K+7kLE/5/cTmqfz1PsCIA8vIb9guCBwyVJciLpRdvWkQHuVmYvz/FeS8yoHhRS0"
+  }
+ },
+ "events": [
+  {
+   "actor_id": null,
+   "actor_label": "Old Admin (admin)",
+   "body_hash": null,
+   "created_at": "2026-04-10T08:01:00+00:00",
+   "event_type": "incident.updated",
+   "hash": "d44252119c7b8a8656358e485c547ab4d58148fb50b17b5d4cdb41f9eb8a44de",
+   "hash_alg": null,
+   "hash_version": 1,
+   "id": "4cade75e-237a-4714-a401-17d8e39d39fd",
+   "incident_id": null,
+   "payload": {
+    "n": 1,
+    "note": "Pöytäkirja € 5 000",
+    "share": 0.5
+   },
+   "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+   "salt": null,
+   "seq": 1,
+   "summary": "A format 1 event"
+  },
+  {
+   "actor_id": null,
+   "actor_label": "Old Admin (admin)",
+   "body_hash": null,
+   "created_at": "2026-04-10T08:02:00+00:00",
+   "event_type": "incident.updated",
+   "hash": "bdd991d6c1b577591570f9f256b46a80ce634c61cfa44fbdf901982e09b4a58e",
+   "hash_alg": null,
+   "hash_version": 1,
+   "id": "434baf56-60ee-449f-b550-e8e3e23625ac",
+   "incident_id": null,
+   "payload": {
+    "n": 2,
+    "note": "Pöytäkirja € 5 000",
+    "share": 0.5
+   },
+   "prev_hash": "d44252119c7b8a8656358e485c547ab4d58148fb50b17b5d4cdb41f9eb8a44de",
+   "salt": null,
+   "seq": 2,
+   "summary": "A format 1 event"
+  },
+  {
+   "actor_id": null,
+   "actor_label": "Old Admin (admin)",
+   "body_hash": "c6dda4f24955b5ea78fb12a111f99b9479c7c02ce1a5e2849e84aaffc32c44d3",
+   "created_at": "2026-05-10T08:03:00+00:00",
+   "event_type": "incident.updated",
+   "hash": "3fe1f820dc70b78baaa25ff3889c6bdefc73dbe705ec2dcc57a7f85ded6354a2",
+   "hash_alg": null,
+   "hash_version": 2,
+   "id": "0df1e184-bf0b-41c1-bbef-48a2b14252c0",
+   "incident_id": null,
+   "payload": {
+    "n": 3,
+    "note": "Pöytäkirja € 5 000",
+    "share": 0.5
+   },
+   "prev_hash": "bdd991d6c1b577591570f9f256b46a80ce634c61cfa44fbdf901982e09b4a58e",
+   "salt": "00000000000000000000000000000003",
+   "seq": 3,
+   "summary": "A format 2 event"
+  },
+  {
+   "actor_id": null,
+   "actor_label": "Old Admin (admin)",
+   "body_hash": "f94844839de63c3f520e63307a45c05a453ccf9f940f6b1b6bcf78e623fed764",
+   "created_at": "2026-05-10T08:04:00+00:00",
+   "event_type": "incident.updated",
+   "hash": "3877bd5ed38a1fae331673014964a9690472a330020a97801cc2bdd9a961c5f4",
+   "hash_alg": null,
+   "hash_version": 2,
+   "id": "355954dd-3c2b-4469-a76e-063853201c35",
+   "incident_id": null,
+   "payload": {
+    "n": 4,
+    "note": "Pöytäkirja € 5 000",
+    "share": 0.5
+   },
+   "prev_hash": "3fe1f820dc70b78baaa25ff3889c6bdefc73dbe705ec2dcc57a7f85ded6354a2",
+   "salt": "00000000000000000000000000000004",
+   "seq": 4,
+   "summary": "A format 2 event"
+  },
+  {
+   "actor_id": null,
+   "actor_label": "Old Admin (admin)",
+   "body_hash": "8e155795024b72c21e9404cfe04521dfe926ed47da36d2d5f7983ef25f4035d6",
+   "created_at": "2026-06-10T08:05:00+00:00",
+   "event_type": "incident.updated",
+   "hash": "5637a11c7b01c96f8006006686bc5af435de8cd6e8b92f7f6e389b8c2e26d426",
+   "hash_alg": "sha-256",
+   "hash_version": 3,
+   "id": "3db55df6-4ce5-4b8e-9fc0-a322c0abb7f0",
+   "incident_id": null,
+   "payload": {
+    "n": 5,
+    "note": "Pöytäkirja € 5 000",
+    "share": 0.5
+   },
+   "prev_hash": "3877bd5ed38a1fae331673014964a9690472a330020a97801cc2bdd9a961c5f4",
+   "salt": "00000000000000000000000000000005",
+   "seq": 5,
+   "summary": "A format 3 event"
+  },
+  {
+   "actor_id": null,
+   "actor_label": "Old Admin (admin)",
+   "body_hash": "fbcd2a520951a3d732a815f552164658b33ba15197ab2a6b060a578b32ddf3e5",
+   "created_at": "2026-06-10T08:06:00+00:00",
+   "event_type": "incident.updated",
+   "hash": "d66ab9bc35b1b57341ef8caecad35680046ef392897b911e04f6bb70e7f139c1",
+   "hash_alg": "sha-256",
+   "hash_version": 3,
+   "id": "75d8e618-3e91-4665-b957-e596dbf21068",
+   "incident_id": null,
+   "payload": {
+    "n": 6,
+    "note": "Pöytäkirja € 5 000",
+    "share": 0.5
+   },
+   "prev_hash": "5637a11c7b01c96f8006006686bc5af435de8cd6e8b92f7f6e389b8c2e26d426",
+   "salt": "00000000000000000000000000000006",
+   "seq": 6,
+   "summary": "A format 3 event"
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "1f5196a664c91759a5cec418a131285a6ea6e896abf863865ad6388d72450f5e",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:37.588214+00:00",
+   "event_type": "audit.transition",
+   "hash": "3b3b7509006791e04a2a8ccf03df9a40050a39fd6d051f7f04de01ba87d0777e",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "63e2336d-53bb-4045-9188-aa0ad8d82d26",
+   "incident_id": null,
+   "payload": {
+    "format": "corvin-audit-transition/1",
+    "from_format": 3,
+    "key_id": "cb5b023285129186",
+    "previous_hash": "d66ab9bc35b1b57341ef8caecad35680046ef392897b911e04f6bb70e7f139c1",
+    "previous_seq": 6,
+    "public_key": "btmbMGO2qyxvUsNMewW5lqiFM9hLlR1X+uHR+L6F/g0=",
+    "sig_alg": "ed25519",
+    "signature": "+4OnTmor4bkiQ+qyQx8+yRwM+16OWVJVGLDLKr0/opgTEHTktAxV16hoBMLjVfrxJgNZcI+7qv08035vATFfAg==",
+    "to_format": 4
+   },
+   "prev_hash": "d66ab9bc35b1b57341ef8caecad35680046ef392897b911e04f6bb70e7f139c1",
+   "salt": "4c5582ce1b603f7c3fb408c71f79416b",
+   "seq": 7,
+   "summary": "The audit trail moves from format 3 to format 4 after event #6: from here on, events about an incident keep their content out of the chain (signed with the checkpoint key). Earlier events are unchanged."
+  },
+  {
+   "actor_id": null,
+   "actor_label": "webhook:phishing-scanner",
+   "body_hash": "90431ed5329eb13437b070508080d6e9716fd0429558a295892ecaa368ee8739",
+   "content": {
+    "payload": {
+     "awareness_at": "2026-12-22T01:23:37.569312+00:00",
+     "claimed_awareness_at": "2026-03-10T08:15:00+00:00",
+     "claimed_detected_at": "2026-03-10T08:00:00+00:00",
+     "received_at": "2026-12-22T01:23:37.569312+00:00",
+     "source": "webhook",
+     "source_reference": "PS-0001",
+     "source_system": "phishing-scanner"
+    },
+    "summary": "Incident 'Phishing-borne exfiltration of customer records' created via webhook (phishing-scanner)"
+   },
+   "content_mac": "b5827bcab3a946dbec0fb0417a08f66c9f99a01b020ba09785213b13dac5e9fc",
+   "created_at": "2026-12-22T01:23:37.590228+00:00",
+   "event_type": "incident.created",
+   "hash": "a15a6449fde35a765b5645a4c266a389c54b2acdcfad64d5ad29b00f5f26436d",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "e4eae850-9dd5-4bb7-856a-82c6380f8190",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "3b3b7509006791e04a2a8ccf03df9a40050a39fd6d051f7f04de01ba87d0777e",
+   "salt": "180b99452184a042aa6b0c822324014c",
+   "seq": 8,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "bc8255b3ccd1202a9f984f718e0a2611a23698cf8f4cc5e8a513312fe3770774",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:37.597027+00:00",
+   "event_type": "records.committed",
+   "hash": "c980800bd04473e6886e6f4cafb1459391fd5e86d2eba97e7bad91a4079b71f0",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "418851f6-26e2-4242-986a-9a7e3ef64132",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "awareness_at": "d22a4f363f154f3c25ef078219c6801df8975a3796df189f1315876f374151c7",
+       "awareness_confirmed_at": "25b049821c68248d0db1882ae414c780c3ca5db4e7f2dcafcdb1b49fcd508145",
+       "awareness_confirmed_by_id": "5aed04476a60c2ae9fd659f2e5dc10bfd7cee522126ea1c291bb0e887dfd538d",
+       "claimed_awareness_at": "b01bbba51ff41f7f22f123bdbfeded829cfd9bb7467fd792fd3f8e416bec61aa",
+       "claimed_detected_at": "84a5830f1614b2409d7b8efda7586952cc93dab20bc6793de041ef98ba840bd6",
+       "classification_confirmed_at": "c57eeb882bc5cdc58b0288d9efc7c368762d8906fa1a84995be4b371234f2f48",
+       "closed_at": "3d898daa8c020427d4c69bdd25d23c92361bc8763f027c7b902ba7b4fd71c8f5",
+       "closed_by_id": "bc67765907529de54fc92eb2a759fed0118f8b6bd6584f0afb6c26345f9ebe9a",
+       "closure_exception": "80c24dbf473dfb75665e1b8b047dc2d8c76e9cede45b12f8da2ff0f5eaa7b1c0",
+       "closure_justification": "6f8169b15d7e65be5df93c5a69f7944e7287d418bb55c93b61d965c97e8ba52e",
+       "confirmed_by_id": "6ee04b010cb40da6cc7db8a8403e11339cb4f8489bd2d0863b4b62263075ab95",
+       "created_at": "454565e1c8cd4b8b427cb2593b01e0cc81eb854d74844f8b1b5533ab8ec550e6",
+       "created_by_id": "5ff5f4f73293625d248b0f4e966ce5732532c962454604547b4785a42b03e33a",
+       "description": "2555eafed0a3dc0f1670d80110a341bf7edba8afccbec6406ec10d087a07bb0f",
+       "detected_at": "0591b00ff808242422f84989d24e756fb98eb7d2c4eee86c754c05c1677f2c27",
+       "erased_at": "e44f1a33a49ef5b39e06cc8c8cf63207496be323e8f761a99362c209d34dcdbd",
+       "fact_proposal": "d6fc3e210c2a6bea14597ae8664c08b2d4ea504bd4db55c131de2090f8a3ca79",
+       "facts": "de146a60660374b00caa52999ba07bb5855cc89459221529a46542015355f238",
+       "id": "b81f13df6e5ecd5a2029b2324ba13bf66530fc34255204d822686c25710f6fc2",
+       "raw_payload": "54230a9f78325076519d4c08744071a7b10fda1cec9e4e2a25afc0d5c7526331",
+       "received_at": "ec72838b0344d4e50c3584658c4ca23f81d892e89a684f7c1bf4219334087156",
+       "regulatory_profile": "f0698152a2ccdc35bb03db31fc285c585dd618b7ab9f339457c7b9de7b94bddf",
+       "review_due_at": "1781a90a0750b4c8423d5e12216ec15fdda82f15cfd7cbd2f488c991bcdb7b5c",
+       "review_opened_at": "2c6ca88c85c0d37c4296298e6b1ce22a4370e9838bc335bad1f057697b6ef243",
+       "review_reasons": "cc51fac689adfce568d62a8bf9e9033dcdea9165513bf98e852660b3bccc22e1",
+       "source": "972a76997a8419d5c2fe29996fad4fae57709823977c533d1c6a3089aac06ff8",
+       "source_key": "4940618006a056148374b5dd33118a1878603e0febdde57815d8b241957cd33c",
+       "source_reference": "8957d7e8989d81d3f1e83f922eb7cbae8ba81fc8e9118b48d7391496abbaf915",
+       "source_system": "5850d39c7540e79a7096b35db815738a2de9aeff1ee7fe6ba23ff7e6dd0d4911",
+       "status": "5c184b2e1b49005096a1bfa38fdeb58f260e469107f963ae8b9dabafbdfeba9d",
+       "title": "aff6d0e5519217b4593935b71570a19da96a23123ddb4603c166a28a87bcce86"
+      },
+      "id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+      "type": "incident"
+     }
+    ]
+   },
+   "prev_hash": "a15a6449fde35a765b5645a4c266a389c54b2acdcfad64d5ad29b00f5f26436d",
+   "salt": "025e503b9fa6e7fd8fc7d7505740907f",
+   "seq": 9,
+   "summary": "Committed 1 record(s) to the trail: incident"
+  },
+  {
+   "actor_id": "0480779b-383f-458a-a15c-5bd80ba6e342",
+   "actor_label": "Alice Analyst (analyst)",
+   "body_hash": "7e259ea5b8d2ceb9fe9b2af9b2014eb703b0429ded7dd68a64dec6fde19723bc",
+   "content": {
+    "payload": {
+     "awareness_at": {
+      "from": "2026-12-22T01:23:37.569312+00:00",
+      "to": "2026-03-10T08:15:00+00:00"
+     }
+    },
+    "summary": "Alice Analyst (analyst) changed the awareness time from 2026-12-22 01:23 UTC to 2026-03-10 08:15 UTC (the deadlines move with it)"
+   },
+   "content_mac": "e735b3e192b66b40bd5f67c9dd5ac7d11a8dfe0a1e5b99969b51b96915d20704",
+   "created_at": "2026-12-22T01:23:37.614224+00:00",
+   "event_type": "incident.timestamps_changed",
+   "hash": "07e388f62778a5e6a460a7381a74facc48346bdec60d2ab27c804660d18e0994",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "56fd1439-4e23-475d-a084-fdefce8ee258",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "c980800bd04473e6886e6f4cafb1459391fd5e86d2eba97e7bad91a4079b71f0",
+   "salt": "8194f6e8a45650927023f1a47d5d0053",
+   "seq": 10,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "dfc9a1bceae25b69c0dbc7d286fe069a02cc268d4f89df19dcf9310d18151627",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:37.621034+00:00",
+   "event_type": "records.committed",
+   "hash": "74ec2ee6e36c34773244a2f3194bc57f4587da832784cc156e37b45de2bcd778",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "0946bb1a-cc06-49cd-b100-a2957b711c36",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "awareness_at": "a0336e68a3722db647cd464d39977dbeafa7c62135e3d80c5a26a9c79c6d6d25",
+       "awareness_confirmed_at": "c321fb3e53ca5297b9e87550535ce072e6f4ca4bcc9010b8ccd570a81a62f16e",
+       "awareness_confirmed_by_id": "2268d071cf9c3c52862afb279e83201b77d7d35750a2cbedc5b0ef77f75d438c",
+       "claimed_awareness_at": "b01bbba51ff41f7f22f123bdbfeded829cfd9bb7467fd792fd3f8e416bec61aa",
+       "claimed_detected_at": "84a5830f1614b2409d7b8efda7586952cc93dab20bc6793de041ef98ba840bd6",
+       "classification_confirmed_at": "c57eeb882bc5cdc58b0288d9efc7c368762d8906fa1a84995be4b371234f2f48",
+       "closed_at": "3d898daa8c020427d4c69bdd25d23c92361bc8763f027c7b902ba7b4fd71c8f5",
+       "closed_by_id": "bc67765907529de54fc92eb2a759fed0118f8b6bd6584f0afb6c26345f9ebe9a",
+       "closure_exception": "80c24dbf473dfb75665e1b8b047dc2d8c76e9cede45b12f8da2ff0f5eaa7b1c0",
+       "closure_justification": "6f8169b15d7e65be5df93c5a69f7944e7287d418bb55c93b61d965c97e8ba52e",
+       "confirmed_by_id": "6ee04b010cb40da6cc7db8a8403e11339cb4f8489bd2d0863b4b62263075ab95",
+       "created_at": "454565e1c8cd4b8b427cb2593b01e0cc81eb854d74844f8b1b5533ab8ec550e6",
+       "created_by_id": "5ff5f4f73293625d248b0f4e966ce5732532c962454604547b4785a42b03e33a",
+       "description": "2555eafed0a3dc0f1670d80110a341bf7edba8afccbec6406ec10d087a07bb0f",
+       "detected_at": "0591b00ff808242422f84989d24e756fb98eb7d2c4eee86c754c05c1677f2c27",
+       "erased_at": "e44f1a33a49ef5b39e06cc8c8cf63207496be323e8f761a99362c209d34dcdbd",
+       "fact_proposal": "d6fc3e210c2a6bea14597ae8664c08b2d4ea504bd4db55c131de2090f8a3ca79",
+       "facts": "de146a60660374b00caa52999ba07bb5855cc89459221529a46542015355f238",
+       "id": "b81f13df6e5ecd5a2029b2324ba13bf66530fc34255204d822686c25710f6fc2",
+       "raw_payload": "54230a9f78325076519d4c08744071a7b10fda1cec9e4e2a25afc0d5c7526331",
+       "received_at": "ec72838b0344d4e50c3584658c4ca23f81d892e89a684f7c1bf4219334087156",
+       "regulatory_profile": "f0698152a2ccdc35bb03db31fc285c585dd618b7ab9f339457c7b9de7b94bddf",
+       "review_due_at": "1781a90a0750b4c8423d5e12216ec15fdda82f15cfd7cbd2f488c991bcdb7b5c",
+       "review_opened_at": "2c6ca88c85c0d37c4296298e6b1ce22a4370e9838bc335bad1f057697b6ef243",
+       "review_reasons": "cc51fac689adfce568d62a8bf9e9033dcdea9165513bf98e852660b3bccc22e1",
+       "source": "972a76997a8419d5c2fe29996fad4fae57709823977c533d1c6a3089aac06ff8",
+       "source_key": "4940618006a056148374b5dd33118a1878603e0febdde57815d8b241957cd33c",
+       "source_reference": "8957d7e8989d81d3f1e83f922eb7cbae8ba81fc8e9118b48d7391496abbaf915",
+       "source_system": "5850d39c7540e79a7096b35db815738a2de9aeff1ee7fe6ba23ff7e6dd0d4911",
+       "status": "5c184b2e1b49005096a1bfa38fdeb58f260e469107f963ae8b9dabafbdfeba9d",
+       "title": "aff6d0e5519217b4593935b71570a19da96a23123ddb4603c166a28a87bcce86"
+      },
+      "id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+      "type": "incident"
+     }
+    ]
+   },
+   "prev_hash": "07e388f62778a5e6a460a7381a74facc48346bdec60d2ab27c804660d18e0994",
+   "salt": "677cdc632564de91b657ec8738a49352",
+   "seq": 11,
+   "summary": "Committed 1 record(s) to the trail: incident"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "f4df6fbe5123f956697b3dde6982a7568cdb9e0b7a5ccf0b142c1af3961acfc2",
+   "content": {
+    "payload": {
+     "applicability": {
+      "configured": false,
+      "entity_type": "",
+      "frameworks": {
+       "dora": {
+        "applies": true,
+        "label": "",
+        "reason": "Applicability is not set; evaluated in case it applies."
+       },
+       "gdpr": {
+        "applies": true,
+        "label": "",
+        "reason": "Applicability is not set; evaluated in case it applies."
+       },
+       "nis2": {
+        "applies": true,
+        "label": "",
+        "reason": "Applicability is not set; evaluated in case it applies."
+       }
+      },
+      "nis2_override_reason": "",
+      "regimes": [],
+      "warning": "Applicability is not set, so all three regimes (DORA, NIS2 and GDPR) were evaluated. An admin should set the entity type and regimes in Settings."
+     },
+     "results": {
+      "dora": {
+       "explanations": [
+        "[MET] Article 6: critical services are affected. The incident has affected ICT services or network and information systems supporting critical or important functions, or financial services that require authorisation, registration or supervision, or it is a successful, malicious and unauthorised access to the entity's network and information systems. (dora.critical_services)",
+        "[MET] Article 9(5)(b): a successful, malicious and unauthorised access to network and information systems that may result in data losses. On its own (with critical services affected) this makes the incident major. (dora.malicious_access)",
+        "[MET] Article 9(1): more than 10% of clients, or more than 100,000 clients, or more than 30% of financial counterparts, or more than 10% of the daily average number or value of transactions are affected, or a relevant client or financial counterpart (Article 1(3)) is affected. (dora.clients_counterparts_transactions)",
+        "[NOT MET] Article 9(2): reputational impact as described in Article 2 (media attention, repeated complaints, inability to meet regulatory requirements, or likely loss of clients or counterparts). (dora.reputational_impact)",
+        "[NOT MET] Article 9(3): the incident lasts longer than 24 hours, or ICT services supporting critical or important functions are down for more than 2 hours. (dora.duration_and_downtime)",
+        "[NOT MET] Article 9(4): impact in two or more Member States. (dora.geographical_spread)",
+        "[MET] Article 9(5)(a): loss of availability, authenticity, integrity or confidentiality of data with an adverse impact on the implementation of business objectives or on meeting regulatory requirements. (dora.data_losses)",
+        "[MET] Article 9(6): costs and losses have exceeded, or are likely to exceed, EUR 100,000. (dora.economic_impact)"
+       ],
+       "fired_rules": [
+        "dora.critical_services",
+        "dora.malicious_access",
+        "dora.clients_counterparts_transactions",
+        "dora.data_losses",
+        "dora.economic_impact"
+       ],
+       "indeterminate_rules": [],
+       "label": "DORA major incident",
+       "missing_fields": [],
+       "not_fired_rules": [
+        "dora.reputational_impact",
+        "dora.duration_and_downtime",
+        "dora.geographical_spread"
+       ],
+       "result": "reportable"
+      },
+      "gdpr": {
+       "explanations": [
+        "[MET] A breach of security led to the accidental or unlawful destruction, loss, alteration, unauthorised disclosure of, or access to, personal data. (gdpr.breach_occurred)",
+        "[MET] The breach is not unlikely to result in a risk to the rights and freedoms of natural persons (the Article 33(1) notification trigger). (gdpr.risk_to_individuals)"
+       ],
+       "fired_rules": [
+        "gdpr.breach_occurred",
+        "gdpr.risk_to_individuals"
+       ],
+       "indeterminate_rules": [],
+       "label": "GDPR Article 33 notification required",
+       "missing_fields": [],
+       "not_fired_rules": [],
+       "result": "reportable"
+      },
+      "nis2": {
+       "explanations": [
+        "[NOT MET] Has caused, or is capable of causing, severe operational disruption of the service or financial loss for the entity. (nis2.severe_operational_or_financial)",
+        "[NOT MET] Has affected, or is capable of affecting, other natural or legal persons by causing considerable material or non-material damage. (nis2.affects_other_persons)"
+       ],
+       "fired_rules": [],
+       "indeterminate_rules": [],
+       "label": "Not a NIS2 significant incident on the data provided",
+       "missing_fields": [],
+       "not_fired_rules": [
+        "nis2.severe_operational_or_financial",
+        "nis2.affects_other_persons"
+       ],
+       "result": "not_reportable"
+      }
+     },
+     "ruleset_versions": {
+      "dora": 2,
+      "gdpr": 1,
+      "nis2": 1
+     }
+    },
+    "summary": "Cara Compliance (compliance) ran classification: dora=reportable, gdpr=reportable, nis2=not_reportable"
+   },
+   "content_mac": "c075d5bc37570dcb13453b0117071c3530b00e159e8ff7ea215d1dc1e9d834c4",
+   "created_at": "2026-12-22T01:23:37.655873+00:00",
+   "event_type": "classification.run",
+   "hash": "3af1e5630675a4de159505f7c175e4e4cf8132a9117feb1cc737b8d894258b9a",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "99082781-8fce-48b9-80c0-d0537d241480",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "74ec2ee6e36c34773244a2f3194bc57f4587da832784cc156e37b45de2bcd778",
+   "salt": "3dc4ff42e5108fc0a2246be24369207a",
+   "seq": 12,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "44a353422917d9d96b36a92bbe54c39f9a97cb5f4bd2aaafd7f3376e5ed0186d",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:37.661883+00:00",
+   "event_type": "records.committed",
+   "hash": "a897c21cd85133d0d830c4cb67ee26b3661bed091d3177898adc5c7083c10f03",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "fa7e4936-4bfd-4d4e-8ede-a66ac0a1af4d",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "applicability": "f8131a77e763300b59af7cc38f3eadd0382808c3549b5426b73015bfd8c65cbd",
+       "confirmed_at": "4305500fbe858dfdbe3e0f171c3f0349af763e6f589f0242d1d2174530262fa4",
+       "confirmed_by_id": "81e37b7c43b72cc1f7f1903b8f0bf46b2b624659edadfd42d7bb6b3ef1fda012",
+       "created_at": "094b103ff9129efb23f5dd97943aa67eeec71adbd53ecdc163a6f039a64335c8",
+       "facts_snapshot": "624522c10b2315da6cce837dc8df0ea1bb6f03823b2f321a4615661e69a0ebf1",
+       "id": "ccdfa742c06c761258e1ed3e3bd32879c7956a506564b957ff12554fe120490e",
+       "incident_id": "97727f3a94b8dc83d6abc3ad4f13143a065ecf78f0d496cbc97b1f8b295c6d42",
+       "is_confirmed": "9603afadfad8eb458e552952116ac3c20a09e4011493ad6e240b3d8bf9ccb11b",
+       "profile": "87a327fc1e922ebf817488d97aee0bb3a7b23c0e56f413ca5eb3d49568f1a3ff",
+       "results": "e7cedde759f437acbba48f93454d6cf3bc5edd562f6872d3039f8fcf3fb0c34b",
+       "ruleset_versions": "502a06f23f30a58ad516c47ca6229bcc26d51b68d9b4ce5e5d6e8eac42e4ccf5"
+      },
+      "id": "ac4b61b8-52de-4195-9a9b-fcd05cd86e0b",
+      "type": "classification_run"
+     },
+     {
+      "fields": {
+       "awareness_at": "a0336e68a3722db647cd464d39977dbeafa7c62135e3d80c5a26a9c79c6d6d25",
+       "awareness_confirmed_at": "c321fb3e53ca5297b9e87550535ce072e6f4ca4bcc9010b8ccd570a81a62f16e",
+       "awareness_confirmed_by_id": "2268d071cf9c3c52862afb279e83201b77d7d35750a2cbedc5b0ef77f75d438c",
+       "claimed_awareness_at": "b01bbba51ff41f7f22f123bdbfeded829cfd9bb7467fd792fd3f8e416bec61aa",
+       "claimed_detected_at": "84a5830f1614b2409d7b8efda7586952cc93dab20bc6793de041ef98ba840bd6",
+       "classification_confirmed_at": "c57eeb882bc5cdc58b0288d9efc7c368762d8906fa1a84995be4b371234f2f48",
+       "closed_at": "3d898daa8c020427d4c69bdd25d23c92361bc8763f027c7b902ba7b4fd71c8f5",
+       "closed_by_id": "bc67765907529de54fc92eb2a759fed0118f8b6bd6584f0afb6c26345f9ebe9a",
+       "closure_exception": "80c24dbf473dfb75665e1b8b047dc2d8c76e9cede45b12f8da2ff0f5eaa7b1c0",
+       "closure_justification": "6f8169b15d7e65be5df93c5a69f7944e7287d418bb55c93b61d965c97e8ba52e",
+       "confirmed_by_id": "6ee04b010cb40da6cc7db8a8403e11339cb4f8489bd2d0863b4b62263075ab95",
+       "created_at": "454565e1c8cd4b8b427cb2593b01e0cc81eb854d74844f8b1b5533ab8ec550e6",
+       "created_by_id": "5ff5f4f73293625d248b0f4e966ce5732532c962454604547b4785a42b03e33a",
+       "description": "2555eafed0a3dc0f1670d80110a341bf7edba8afccbec6406ec10d087a07bb0f",
+       "detected_at": "0591b00ff808242422f84989d24e756fb98eb7d2c4eee86c754c05c1677f2c27",
+       "erased_at": "e44f1a33a49ef5b39e06cc8c8cf63207496be323e8f761a99362c209d34dcdbd",
+       "fact_proposal": "d6fc3e210c2a6bea14597ae8664c08b2d4ea504bd4db55c131de2090f8a3ca79",
+       "facts": "de146a60660374b00caa52999ba07bb5855cc89459221529a46542015355f238",
+       "id": "b81f13df6e5ecd5a2029b2324ba13bf66530fc34255204d822686c25710f6fc2",
+       "raw_payload": "54230a9f78325076519d4c08744071a7b10fda1cec9e4e2a25afc0d5c7526331",
+       "received_at": "ec72838b0344d4e50c3584658c4ca23f81d892e89a684f7c1bf4219334087156",
+       "regulatory_profile": "f0698152a2ccdc35bb03db31fc285c585dd618b7ab9f339457c7b9de7b94bddf",
+       "review_due_at": "1781a90a0750b4c8423d5e12216ec15fdda82f15cfd7cbd2f488c991bcdb7b5c",
+       "review_opened_at": "2c6ca88c85c0d37c4296298e6b1ce22a4370e9838bc335bad1f057697b6ef243",
+       "review_reasons": "cc51fac689adfce568d62a8bf9e9033dcdea9165513bf98e852660b3bccc22e1",
+       "source": "972a76997a8419d5c2fe29996fad4fae57709823977c533d1c6a3089aac06ff8",
+       "source_key": "4940618006a056148374b5dd33118a1878603e0febdde57815d8b241957cd33c",
+       "source_reference": "8957d7e8989d81d3f1e83f922eb7cbae8ba81fc8e9118b48d7391496abbaf915",
+       "source_system": "5850d39c7540e79a7096b35db815738a2de9aeff1ee7fe6ba23ff7e6dd0d4911",
+       "status": "82f358a4b39d7860d3dc7029463c1da21d16e44c51b2855e015215b68131c814",
+       "title": "aff6d0e5519217b4593935b71570a19da96a23123ddb4603c166a28a87bcce86"
+      },
+      "id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+      "type": "incident"
+     }
+    ]
+   },
+   "prev_hash": "3af1e5630675a4de159505f7c175e4e4cf8132a9117feb1cc737b8d894258b9a",
+   "salt": "f49ea2f5668564a5d4f67f667ef2947d",
+   "seq": 13,
+   "summary": "Committed 2 record(s) to the trail: classification run, incident"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "28ff78719580388ed02f2cb876f3e3a88a802586bc8875372b12ee0c80970883",
+   "content": {
+    "payload": {
+     "classification_run_id": "ac4b61b8-52de-4195-9a9b-fcd05cd86e0b",
+     "results": {
+      "dora": {
+       "explanations": [
+        "[MET] Article 6: critical services are affected. The incident has affected ICT services or network and information systems supporting critical or important functions, or financial services that require authorisation, registration or supervision, or it is a successful, malicious and unauthorised access to the entity's network and information systems. (dora.critical_services)",
+        "[MET] Article 9(5)(b): a successful, malicious and unauthorised access to network and information systems that may result in data losses. On its own (with critical services affected) this makes the incident major. (dora.malicious_access)",
+        "[MET] Article 9(1): more than 10% of clients, or more than 100,000 clients, or more than 30% of financial counterparts, or more than 10% of the daily average number or value of transactions are affected, or a relevant client or financial counterpart (Article 1(3)) is affected. (dora.clients_counterparts_transactions)",
+        "[NOT MET] Article 9(2): reputational impact as described in Article 2 (media attention, repeated complaints, inability to meet regulatory requirements, or likely loss of clients or counterparts). (dora.reputational_impact)",
+        "[NOT MET] Article 9(3): the incident lasts longer than 24 hours, or ICT services supporting critical or important functions are down for more than 2 hours. (dora.duration_and_downtime)",
+        "[NOT MET] Article 9(4): impact in two or more Member States. (dora.geographical_spread)",
+        "[MET] Article 9(5)(a): loss of availability, authenticity, integrity or confidentiality of data with an adverse impact on the implementation of business objectives or on meeting regulatory requirements. (dora.data_losses)",
+        "[MET] Article 9(6): costs and losses have exceeded, or are likely to exceed, EUR 100,000. (dora.economic_impact)"
+       ],
+       "fired_rules": [
+        "dora.critical_services",
+        "dora.malicious_access",
+        "dora.clients_counterparts_transactions",
+        "dora.data_losses",
+        "dora.economic_impact"
+       ],
+       "indeterminate_rules": [],
+       "label": "DORA major incident",
+       "missing_fields": [],
+       "not_fired_rules": [
+        "dora.reputational_impact",
+        "dora.duration_and_downtime",
+        "dora.geographical_spread"
+       ],
+       "result": "reportable"
+      },
+      "gdpr": {
+       "explanations": [
+        "[MET] A breach of security led to the accidental or unlawful destruction, loss, alteration, unauthorised disclosure of, or access to, personal data. (gdpr.breach_occurred)",
+        "[MET] The breach is not unlikely to result in a risk to the rights and freedoms of natural persons (the Article 33(1) notification trigger). (gdpr.risk_to_individuals)"
+       ],
+       "fired_rules": [
+        "gdpr.breach_occurred",
+        "gdpr.risk_to_individuals"
+       ],
+       "indeterminate_rules": [],
+       "label": "GDPR Article 33 notification required",
+       "missing_fields": [],
+       "not_fired_rules": [],
+       "result": "reportable"
+      },
+      "nis2": {
+       "explanations": [
+        "[NOT MET] Has caused, or is capable of causing, severe operational disruption of the service or financial loss for the entity. (nis2.severe_operational_or_financial)",
+        "[NOT MET] Has affected, or is capable of affecting, other natural or legal persons by causing considerable material or non-material damage. (nis2.affects_other_persons)"
+       ],
+       "fired_rules": [],
+       "indeterminate_rules": [],
+       "label": "Not a NIS2 significant incident on the data provided",
+       "missing_fields": [],
+       "not_fired_rules": [
+        "nis2.severe_operational_or_financial",
+        "nis2.affects_other_persons"
+       ],
+       "result": "not_reportable"
+      }
+     }
+    },
+    "summary": "Cara Compliance (compliance) confirmed the classification for this incident"
+   },
+   "content_mac": "aeeec47153a4ef6e7f84193df251332664518a0d97dcbcad888b8aef0dc72b6b",
+   "created_at": "2026-12-22T01:23:37.680604+00:00",
+   "event_type": "classification.confirmed",
+   "hash": "47caeae6329d31ea16b5cba3398741b329a9eb342bd605f38780892485b13de2",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "d32c216a-3f6b-4d51-8144-1a9f6e59109d",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "a897c21cd85133d0d830c4cb67ee26b3661bed091d3177898adc5c7083c10f03",
+   "salt": "2e0207d8d276a99d1afd2aa934668ab9",
+   "seq": 14,
+   "summary": ""
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "32861c576ecf90ecc483941999974331eed8579c6077bdc01899c3a011316d43",
+   "content": {
+    "payload": {
+     "clocks": {
+      "dora": {
+       "anchor_at": "2026-12-22T01:23:37.676737+00:00",
+       "anchor_event": "classified_as_major",
+       "deadlines": [
+        {
+         "due_at": "2026-12-22T05:23:37.676737+00:00",
+         "label": "Initial notification",
+         "provisional": false
+        },
+        {
+         "due_at": "2026-12-25T05:23:37.676737+00:00",
+         "label": "Intermediate report",
+         "provisional": true
+        },
+        {
+         "due_at": "2027-01-25T05:23:37.676737+00:00",
+         "label": "Final report",
+         "provisional": true
+        }
+       ],
+       "method": "Delegated Regulation 2025/301 Article 5",
+       "profile_version": 1,
+       "rule_version": "dora_v2"
+      },
+      "gdpr": {
+       "anchor_at": "2026-03-10T08:15:00+00:00",
+       "anchor_event": "awareness",
+       "deadlines": [
+        {
+         "due_at": "2026-03-13T08:15:00+00:00",
+         "label": "Supervisory authority notification",
+         "provisional": false
+        }
+       ],
+       "method": "GDPR Articles 33(1) and 34(1)",
+       "profile_version": 1,
+       "rule_version": "gdpr_v1"
+      }
+     },
+     "trigger": "classification confirmed",
+     "version": 1
+    },
+    "summary": "Deadlines version 1 after classification confirmed: DORA initial notification due 2026-12-22 05:23 UTC; DORA intermediate report due 2026-12-25 05:23 UTC (provisional); DORA final report due 2027-01-25 05:23 UTC (provisional); GDPR supervisory authority notification due 2026-03-13 08:15 UTC"
+   },
+   "content_mac": "4a7a76f53aa9e6552249a3199d37e3172d773f7dd746665e6960cc58e910bf19",
+   "created_at": "2026-12-22T01:23:37.684543+00:00",
+   "event_type": "deadlines.calculated",
+   "hash": "76d56edacc9f1ebd524f0042b3442fe2a84484af117286afe1fcbcf980998237",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "b63ea135-d05d-44f0-8494-8d0ffa906e2e",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "47caeae6329d31ea16b5cba3398741b329a9eb342bd605f38780892485b13de2",
+   "salt": "103b4cfa34fb9c4d2e01d17616372e61",
+   "seq": 15,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "af7d21f394b0481acc8bb3831c2ba190af6068e8055ae0c5946492e3b7db225b",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:37.688794+00:00",
+   "event_type": "records.committed",
+   "hash": "bed86db29054bfbf02d0d3de1de6d8d50125cca28dccd0d3c0191845ac407144",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "b98e7d95-17f1-4843-8220-cc5560b435c4",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "applicability": "f8131a77e763300b59af7cc38f3eadd0382808c3549b5426b73015bfd8c65cbd",
+       "confirmed_at": "a61f3843c156ae5dc74ccc5fc42f19c3a709210411829b77655dcbc6e0b6d18d",
+       "confirmed_by_id": "778a58fd47f29f12de9cfb937163a6e7831eeed1a5159d2fc282882bba604aca",
+       "created_at": "094b103ff9129efb23f5dd97943aa67eeec71adbd53ecdc163a6f039a64335c8",
+       "facts_snapshot": "624522c10b2315da6cce837dc8df0ea1bb6f03823b2f321a4615661e69a0ebf1",
+       "id": "ccdfa742c06c761258e1ed3e3bd32879c7956a506564b957ff12554fe120490e",
+       "incident_id": "97727f3a94b8dc83d6abc3ad4f13143a065ecf78f0d496cbc97b1f8b295c6d42",
+       "is_confirmed": "a98843e626204c8d56c21bc12b9d3720f1c1e34892b9145f5a5d140330fdb0a0",
+       "profile": "87a327fc1e922ebf817488d97aee0bb3a7b23c0e56f413ca5eb3d49568f1a3ff",
+       "results": "e7cedde759f437acbba48f93454d6cf3bc5edd562f6872d3039f8fcf3fb0c34b",
+       "ruleset_versions": "502a06f23f30a58ad516c47ca6229bcc26d51b68d9b4ce5e5d6e8eac42e4ccf5"
+      },
+      "id": "ac4b61b8-52de-4195-9a9b-fcd05cd86e0b",
+      "type": "classification_run"
+     },
+     {
+      "fields": {
+       "awareness_at": "a0336e68a3722db647cd464d39977dbeafa7c62135e3d80c5a26a9c79c6d6d25",
+       "awareness_confirmed_at": "c321fb3e53ca5297b9e87550535ce072e6f4ca4bcc9010b8ccd570a81a62f16e",
+       "awareness_confirmed_by_id": "2268d071cf9c3c52862afb279e83201b77d7d35750a2cbedc5b0ef77f75d438c",
+       "claimed_awareness_at": "b01bbba51ff41f7f22f123bdbfeded829cfd9bb7467fd792fd3f8e416bec61aa",
+       "claimed_detected_at": "84a5830f1614b2409d7b8efda7586952cc93dab20bc6793de041ef98ba840bd6",
+       "classification_confirmed_at": "9d576cb231b723d98cfc64b6564d41996ddf4a6d3bdf95648c040c7843550979",
+       "closed_at": "3d898daa8c020427d4c69bdd25d23c92361bc8763f027c7b902ba7b4fd71c8f5",
+       "closed_by_id": "bc67765907529de54fc92eb2a759fed0118f8b6bd6584f0afb6c26345f9ebe9a",
+       "closure_exception": "80c24dbf473dfb75665e1b8b047dc2d8c76e9cede45b12f8da2ff0f5eaa7b1c0",
+       "closure_justification": "6f8169b15d7e65be5df93c5a69f7944e7287d418bb55c93b61d965c97e8ba52e",
+       "confirmed_by_id": "aadd339c4bb0084ca1c43d68410e943e0f1bec5df7a143fa8674e5b4b38e74c8",
+       "created_at": "454565e1c8cd4b8b427cb2593b01e0cc81eb854d74844f8b1b5533ab8ec550e6",
+       "created_by_id": "5ff5f4f73293625d248b0f4e966ce5732532c962454604547b4785a42b03e33a",
+       "description": "2555eafed0a3dc0f1670d80110a341bf7edba8afccbec6406ec10d087a07bb0f",
+       "detected_at": "0591b00ff808242422f84989d24e756fb98eb7d2c4eee86c754c05c1677f2c27",
+       "erased_at": "e44f1a33a49ef5b39e06cc8c8cf63207496be323e8f761a99362c209d34dcdbd",
+       "fact_proposal": "d6fc3e210c2a6bea14597ae8664c08b2d4ea504bd4db55c131de2090f8a3ca79",
+       "facts": "de146a60660374b00caa52999ba07bb5855cc89459221529a46542015355f238",
+       "id": "b81f13df6e5ecd5a2029b2324ba13bf66530fc34255204d822686c25710f6fc2",
+       "raw_payload": "54230a9f78325076519d4c08744071a7b10fda1cec9e4e2a25afc0d5c7526331",
+       "received_at": "ec72838b0344d4e50c3584658c4ca23f81d892e89a684f7c1bf4219334087156",
+       "regulatory_profile": "366daa5d60629dd12728145e614ebb8e9347e64de3808b7397986e5361947ea9",
+       "review_due_at": "1781a90a0750b4c8423d5e12216ec15fdda82f15cfd7cbd2f488c991bcdb7b5c",
+       "review_opened_at": "2c6ca88c85c0d37c4296298e6b1ce22a4370e9838bc335bad1f057697b6ef243",
+       "review_reasons": "cc51fac689adfce568d62a8bf9e9033dcdea9165513bf98e852660b3bccc22e1",
+       "source": "972a76997a8419d5c2fe29996fad4fae57709823977c533d1c6a3089aac06ff8",
+       "source_key": "4940618006a056148374b5dd33118a1878603e0febdde57815d8b241957cd33c",
+       "source_reference": "8957d7e8989d81d3f1e83f922eb7cbae8ba81fc8e9118b48d7391496abbaf915",
+       "source_system": "5850d39c7540e79a7096b35db815738a2de9aeff1ee7fe6ba23ff7e6dd0d4911",
+       "status": "efe1285a4dbeff1721523c4aede031dca01befdbb37aff822063882a17d8fa73",
+       "title": "aff6d0e5519217b4593935b71570a19da96a23123ddb4603c166a28a87bcce86"
+      },
+      "id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+      "type": "incident"
+     }
+    ]
+   },
+   "prev_hash": "76d56edacc9f1ebd524f0042b3442fe2a84484af117286afe1fcbcf980998237",
+   "salt": "89196a407c7508a98bbda5c210fa662f",
+   "seq": 16,
+   "summary": "Committed 2 record(s) to the trail: classification run, incident"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "a2625b62e31b2c3337eaac42358040af07c2bba79ea9bb2e81d1fbde2f3423a5",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:37.987985+00:00",
+   "event_type": "audit.checkpoint",
+   "hash": "0c83b4b15397c2114edadf5d226a70bfc2b141da73358aa6987971a7db2b1e28",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "7133cd49-ee43-4293-bf6b-34249f97db2c",
+   "incident_id": null,
+   "payload": {
+    "events": 16,
+    "format": "corvin-audit-checkpoint/2",
+    "hash": "bed86db29054bfbf02d0d3de1de6d8d50125cca28dccd0d3c0191845ac407144",
+    "hash_alg": "sha-256",
+    "issued_at": "2026-12-22T01:23:37.976576+00:00",
+    "key_id": "cb5b023285129186",
+    "seq": 16,
+    "sig_alg": "ed25519",
+    "signature": "FuZSIWpaLoc9pCmXWyQ+GQkLqfgxoUC5sk8bel33fOT9kjX76MWf60P6M65PHVDgzbNYaJnK4KPmZSZg3DkfDg==",
+    "timestamp": {
+     "authority": "Test Time Stamping Signer",
+     "format": "corvin-checkpoint-timestamp/1",
+     "time": "2026-12-22T01:23:37+00:00",
+     "token": "MIIDyAYJKoZIhvcNAQcCoIIDuTCCA7UCAQMxDzANBglghkgBZQMEAgEFADCBiQYLKoZIhvcNAQkQAQSgegR4MHYCAQEGBCoDBAEwLzALBglghkgBZQMEAgEEILrz5CeuqgiwhFrn2Ij1cDUEnVnycs3fc/jXKEKxQLzgAgECGA8yMDI2MTIyMjAxMjMzN1owAwIBAQIhAJJQz6NPU/fWIY2B0eHD5r2Dm1WRbUR31fqyvbVcTiwLoIIBwTCCAb0wggFkoAMCAQICFGuUWVypJ2+p7OqePDkkcs6LmcuUMAoGCCqGSM49BAMCMCAxHjAcBgNVBAMMFVRlc3QgVGltZSBTdGFtcGluZyBDQTAeFw0yNjEyMjEwMTIzMzdaFw0yNzAxMjEwMTIzMzdaMCQxIjAgBgNVBAMMGVRlc3QgVGltZSBTdGFtcGluZyBTaWduZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQh8ufI0q1V0ZIvmcDsz4zonXdaWVwXOnFW3kRT/8oHCMxl1KtUnpiFyZcJFiQ8B1PdRfFCaSxkb9Nce6B4d0gjo3gwdjAMBgNVHRMBAf8EAjAAMB0GA1UdDgQWBBRqD9aDPm/uXlrTtPgmQr0+2PoDczAfBgNVHSMEGDAWgBRgWPPdJsbkWiL6MjPf7mWDp1HGeTAOBgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwgwCgYIKoZIzj0EAwIDRwAwRAIgBvwPl8Ag8k/LSrK68VW8xQFWt6/pc4T6wL0jHx1EYFgCIHr7OmlcZya44OvsNpl5tWstt+lVhpeJllTqEXXkilWZMYIBTDCCAUgCAQEwODAgMR4wHAYDVQQDDBVUZXN0IFRpbWUgU3RhbXBpbmcgQ0ECFGuUWVypJ2+p7OqePDkkcs6LmcuUMA0GCWCGSAFlAwQCAQUAoIGkMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUxDxcNMjYxMjIyMDEyMzM3WjAvBgkqhkiG9w0BCQQxIgQgn6n2LU98fIcmnev+ErBnxTw0pqVmrbWILD5/v8EWLTAwNwYLKoZIhvcNAQkQAi8xKDAmMCQwIgQgMaoNsSO/XZlCl3/MFA+YfcbSEjQYFrf5buy1ogj878MwCgYIKoZIzj0EAwIERzBFAiEA5oMxTL4h7gtctseHaeUvd6nQQYux9CbCx7bqmXw6JPACICfUYulLNJJlWQpd4C0OZqRHmHM2/liClPxNyLs3BtJ8"
+    }
+   },
+   "prev_hash": "bed86db29054bfbf02d0d3de1de6d8d50125cca28dccd0d3c0191845ac407144",
+   "salt": "a72ad0e725bb3552d9d405d1f175fcb6",
+   "seq": 17,
+   "summary": "Cara Compliance (compliance) issued a signed checkpoint at event #16, timestamped by Test Time Stamping Signer"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "def1c3fb5eaaaf89cb1d80efc1c500c1cf4f5e552075dc70e6467c8abf607517",
+   "content": {
+    "payload": {
+     "content_sha256": "645b89acf8db257778d9ba43d18a6aba93c97b5393e912774567569df775b628",
+     "deterministic_sha256": "645b89acf8db257778d9ba43d18a6aba93c97b5393e912774567569df775b628",
+     "draft_id": "3482eddb-9925-4674-87d9-29a85c30e751",
+     "framework": "dora",
+     "llm_call": null,
+     "llm_note": "No LLM configured; deterministic template only.",
+     "model_used": "deterministic-template",
+     "placeholder_count": 7,
+     "polished": false,
+     "stage": "dora_initial",
+     "version": 1
+    },
+    "summary": "Cara Compliance (compliance) generated dora_initial draft v1"
+   },
+   "content_mac": "d262e8c66c1504314998f4006430718ee3bb5a6594391b4134d2c77981351925",
+   "created_at": "2026-12-22T01:23:38.017218+00:00",
+   "event_type": "draft.generated",
+   "hash": "ab1d1b31eae84a7275c1077bd60487005becef1865f65f1590e9d9823c8ce0d5",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "a5bead5f-97a9-46aa-8a98-0debb1f37107",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "0c83b4b15397c2114edadf5d226a70bfc2b141da73358aa6987971a7db2b1e28",
+   "salt": "7969b46f810c2a563ff508bacb7016d8",
+   "seq": 18,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "795892a8a0fa75725d1e4def89cf9f1850a9ca7d145ebb45b04f3f3c075b90f3",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.021908+00:00",
+   "event_type": "records.committed",
+   "hash": "9c6699e5d388adec618653c4d7c4d57d0270d7fb7a435ed2f8e26ce3a5e22817",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "b359fe49-179e-48cf-87e1-cc2924973824",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "approved_at": "b4834ad0a9e0ecb171b75e1351e92fae3bdbc4794bc9ad3a9c3f0aff9b121313",
+       "approved_by_id": "0a08b97c4914f8403117e261dc05cc1c9c487f4862f3a22910e867bb98a0b81b",
+       "authority_answered_at": "fd05772eb26ef2a2cc47db20eff6083b268888e4f062114ad908d40934303529",
+       "authority_note": "99a4fba7b9b3835d1dd9193154b9865c89024f611b1a2ff1543be1969fe9ed48",
+       "authority_reference": "24219ebfc394712d01b2500bc7f3a4652b30a3a13f51ae6da5b138f672c648c6",
+       "content": "1c8232836fbc24ea7d2b65188caaccf7fa2359086d27785d65ae07eed71b52d4",
+       "created_at": "ae2ae8f686029e68cc7d4e0f74e7ff98a49d4d33d8fbf81bce55f193cdf6b4e3",
+       "created_by_id": "54bf4de5beaa9a63e948518e64f081a4ebe2311284959176600b2760105121a0",
+       "deterministic_content": "f0a9eaddd2d9dc1819b8bc335f008fa3bba9fbeb7d6d7c5cc0c58ad8aaea86d4",
+       "exported_at": "e469e8ffa69082bd1b2d4e34c8c96693d2024a8e16187759d4a0ac5e8f2c58a2",
+       "exported_format": "f27e528a92b78301a8f7f5275819193d47bfd010fc1a8ad8545496b1c5fb7784",
+       "framework": "f3047252ae73612af53826b7e54c3e9dc64aebcc1039ac876d2a58e158ec5d28",
+       "id": "665244d95a3fa0a5c8648c2bb1c0137ea00f7e85630df00bcc0f1e280428b046",
+       "incident_id": "aab63643bb67b649076d39bd40cf5af7671d1bbd76d72696c693ac18a46abf38",
+       "model_used": "12a8507840881a58fdcd239f51ae192858b5ae7109e2b093d31b546d18cc11d9",
+       "placeholders": "4bc1107d3870b3422782b7fd1173ce6d7f5c126dcfaaaf4390b167b9bdfcf380",
+       "polish_accepted_at": "b33538e08252cf78e72a51a62a4b9a982adcda70beab7e52f7de634c9e5ac4cd",
+       "polish_accepted_by_id": "bdaabebdce61acdfd64cda4d6c338c88421c6b4fb82892f2471f521eb5a7daeb",
+       "polish_review": "ac325bb8198f380702c5042d7237a98c7dde19e3859f48157103df52ebe9c511",
+       "prompt": "325e169ce0a723bec67bec6527557e1484d279abb311cabecc99bed78766c9d6",
+       "receipt_sha256": "89595d21ffb768801d5fe28baf3f2339ea9cdf5ac64b83884e04d586401236bf",
+       "sent_file_name": "1392b4ebc4a4b8d2d3d17fc6ccb08ef5f9a1be055201e7a42ae7705d19e9a2e3",
+       "sent_file_sha256": "e4ac23e43a490b0f2a9a7c1a2f0786303a18c0f6fc7f1a8de0b91b57c0f86a59",
+       "stage": "769e07c59fd7720fd1483ae2283adf8fd21c8d088ef910f99b1a840ebec287ca",
+       "status": "5cb8b3101834d4b4329a1df48d24723935824c85c2518d39f52f527c06da2ce8",
+       "submission_recorded_at": "cc0810420684f7ba4509f58906866e9fc28ab402473ea91f5f66f73bca618d00",
+       "submission_verified": "0f9b91043d16b9489ad05a10b394a8f81fcd7aa6b268d37454e1dedc1c906dfb",
+       "submitted_at": "d4e6f3f5583f499f1aa77afda89399b7f16a4c31f4ad172af1c3f2df3e1972ca",
+       "version": "5e576215b29565fcaba223c98f3f1aa39c63db70cf38dd583680e404538f21e7"
+      },
+      "id": "3482eddb-9925-4674-87d9-29a85c30e751",
+      "type": "draft"
+     }
+    ]
+   },
+   "prev_hash": "ab1d1b31eae84a7275c1077bd60487005becef1865f65f1590e9d9823c8ce0d5",
+   "salt": "0af5c333b3c2f21a262bf0d6bf397fde",
+   "seq": 19,
+   "summary": "Committed 1 record(s) to the trail: draft"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "6292b458ea80fc421809a8c3d55ffa3c411b473833319a895d65bf8e909a20cb",
+   "content": {
+    "payload": {
+     "approval_withdrawn": false,
+     "content_sha256": "33d16fe03ac3b5f1bea114c39c6401e75e0ec8c77de55d2ae20b7a651cab6994",
+     "draft_id": "3482eddb-9925-4674-87d9-29a85c30e751",
+     "placeholder_count_after": 0,
+     "placeholder_count_before": 7,
+     "previous_content_sha256": "645b89acf8db257778d9ba43d18a6aba93c97b5393e912774567569df775b628"
+    },
+    "summary": "Cara Compliance (compliance) edited dora_initial draft v1"
+   },
+   "content_mac": "751154113f5da88c07a367de4265ba7f674e9b1a9ff9b4724a11ec802a07fb74",
+   "created_at": "2026-12-22T01:23:38.046795+00:00",
+   "event_type": "draft.edited",
+   "hash": "7f0586fba2ad7e70ac8fe4022f25b2d9a140e213b0b9d58cb369a01ea819e39c",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "3d6487b9-b0ae-4386-8425-7f43a17bce82",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "9c6699e5d388adec618653c4d7c4d57d0270d7fb7a435ed2f8e26ce3a5e22817",
+   "salt": "540032001a5efcf3bb3df23861de0411",
+   "seq": 20,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "0e1faeea6b04e62fb39c9c4a44b2a8ed68b1bd2efdbbcf9b6ee898a2aa13ba17",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.050317+00:00",
+   "event_type": "records.committed",
+   "hash": "b71ea60f160d6fe36cfc44a8385190989d47c1ed36003cc16ecbb37d499429d6",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "ac46aadb-2d98-43ed-9f19-8917ecd8b9a7",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "approved_at": "b4834ad0a9e0ecb171b75e1351e92fae3bdbc4794bc9ad3a9c3f0aff9b121313",
+       "approved_by_id": "0a08b97c4914f8403117e261dc05cc1c9c487f4862f3a22910e867bb98a0b81b",
+       "authority_answered_at": "fd05772eb26ef2a2cc47db20eff6083b268888e4f062114ad908d40934303529",
+       "authority_note": "99a4fba7b9b3835d1dd9193154b9865c89024f611b1a2ff1543be1969fe9ed48",
+       "authority_reference": "24219ebfc394712d01b2500bc7f3a4652b30a3a13f51ae6da5b138f672c648c6",
+       "content": "2580381525e3d9fda3f06d009a8aeae90bde0d970516538653ebf3f5ee5a4218",
+       "created_at": "ae2ae8f686029e68cc7d4e0f74e7ff98a49d4d33d8fbf81bce55f193cdf6b4e3",
+       "created_by_id": "54bf4de5beaa9a63e948518e64f081a4ebe2311284959176600b2760105121a0",
+       "deterministic_content": "f0a9eaddd2d9dc1819b8bc335f008fa3bba9fbeb7d6d7c5cc0c58ad8aaea86d4",
+       "exported_at": "e469e8ffa69082bd1b2d4e34c8c96693d2024a8e16187759d4a0ac5e8f2c58a2",
+       "exported_format": "f27e528a92b78301a8f7f5275819193d47bfd010fc1a8ad8545496b1c5fb7784",
+       "framework": "f3047252ae73612af53826b7e54c3e9dc64aebcc1039ac876d2a58e158ec5d28",
+       "id": "665244d95a3fa0a5c8648c2bb1c0137ea00f7e85630df00bcc0f1e280428b046",
+       "incident_id": "aab63643bb67b649076d39bd40cf5af7671d1bbd76d72696c693ac18a46abf38",
+       "model_used": "12a8507840881a58fdcd239f51ae192858b5ae7109e2b093d31b546d18cc11d9",
+       "placeholders": "7c7e874d58c3779efec3b5b8202aeb4c3ed98e735f45d7d696d291ac5f052276",
+       "polish_accepted_at": "b33538e08252cf78e72a51a62a4b9a982adcda70beab7e52f7de634c9e5ac4cd",
+       "polish_accepted_by_id": "bdaabebdce61acdfd64cda4d6c338c88421c6b4fb82892f2471f521eb5a7daeb",
+       "polish_review": "ac325bb8198f380702c5042d7237a98c7dde19e3859f48157103df52ebe9c511",
+       "prompt": "325e169ce0a723bec67bec6527557e1484d279abb311cabecc99bed78766c9d6",
+       "receipt_sha256": "89595d21ffb768801d5fe28baf3f2339ea9cdf5ac64b83884e04d586401236bf",
+       "sent_file_name": "1392b4ebc4a4b8d2d3d17fc6ccb08ef5f9a1be055201e7a42ae7705d19e9a2e3",
+       "sent_file_sha256": "e4ac23e43a490b0f2a9a7c1a2f0786303a18c0f6fc7f1a8de0b91b57c0f86a59",
+       "stage": "769e07c59fd7720fd1483ae2283adf8fd21c8d088ef910f99b1a840ebec287ca",
+       "status": "d7ee10a905f7f046d33dd451b1c4d419fc09911e675d7300debd8e40fc9b50b0",
+       "submission_recorded_at": "cc0810420684f7ba4509f58906866e9fc28ab402473ea91f5f66f73bca618d00",
+       "submission_verified": "0f9b91043d16b9489ad05a10b394a8f81fcd7aa6b268d37454e1dedc1c906dfb",
+       "submitted_at": "d4e6f3f5583f499f1aa77afda89399b7f16a4c31f4ad172af1c3f2df3e1972ca",
+       "version": "5e576215b29565fcaba223c98f3f1aa39c63db70cf38dd583680e404538f21e7"
+      },
+      "id": "3482eddb-9925-4674-87d9-29a85c30e751",
+      "type": "draft"
+     }
+    ]
+   },
+   "prev_hash": "7f0586fba2ad7e70ac8fe4022f25b2d9a140e213b0b9d58cb369a01ea819e39c",
+   "salt": "ba69462752939764363ddce5cef474af",
+   "seq": 21,
+   "summary": "Committed 1 record(s) to the trail: draft"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "2ffa7af0b310a803f64f1d902d643f8752d481f3dc10de185d9b60c807198462",
+   "content": {
+    "payload": {
+     "content_sha256": "33d16fe03ac3b5f1bea114c39c6401e75e0ec8c77de55d2ae20b7a651cab6994",
+     "draft_id": "3482eddb-9925-4674-87d9-29a85c30e751",
+     "version": 1
+    },
+    "summary": "Cara Compliance (compliance) approved the text of dora_initial v1"
+   },
+   "content_mac": "793bd2283d7b67e6aa383e9e8021a8bc32ed20d32300edddcbe0b143ba39b25b",
+   "created_at": "2026-12-22T01:23:38.066153+00:00",
+   "event_type": "draft.approved",
+   "hash": "6969a36faba92e2c41a8fac9a6791d8d7f87e05cdb58f9ec3fbfd26c5ce87606",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "ac22f47c-7405-460a-b5e9-9036abe9698f",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "b71ea60f160d6fe36cfc44a8385190989d47c1ed36003cc16ecbb37d499429d6",
+   "salt": "800ddf7727f2b53360fb92cbdf2c8c90",
+   "seq": 22,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "34935c62f537f9dee179ed98f15b0738975dfd701efc90c566f32ff6fb99b68e",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.069868+00:00",
+   "event_type": "records.committed",
+   "hash": "195ff28fd4a4a596d413c7ccc8363097edb1549b1b3afd8f2de3f724da957ad1",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "e11b5a7d-42f3-42a7-ab8e-5ea5eff788b7",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "approved_at": "c2339337523d59ec0b2d149b82ba0029c370ec5053a4e2776d2ea94007864c69",
+       "approved_by_id": "70fc9e94a787055f169467bff2ca100033688e6a87b267ee477be767d7072bfb",
+       "authority_answered_at": "fd05772eb26ef2a2cc47db20eff6083b268888e4f062114ad908d40934303529",
+       "authority_note": "99a4fba7b9b3835d1dd9193154b9865c89024f611b1a2ff1543be1969fe9ed48",
+       "authority_reference": "24219ebfc394712d01b2500bc7f3a4652b30a3a13f51ae6da5b138f672c648c6",
+       "content": "2580381525e3d9fda3f06d009a8aeae90bde0d970516538653ebf3f5ee5a4218",
+       "created_at": "ae2ae8f686029e68cc7d4e0f74e7ff98a49d4d33d8fbf81bce55f193cdf6b4e3",
+       "created_by_id": "54bf4de5beaa9a63e948518e64f081a4ebe2311284959176600b2760105121a0",
+       "deterministic_content": "f0a9eaddd2d9dc1819b8bc335f008fa3bba9fbeb7d6d7c5cc0c58ad8aaea86d4",
+       "exported_at": "e469e8ffa69082bd1b2d4e34c8c96693d2024a8e16187759d4a0ac5e8f2c58a2",
+       "exported_format": "f27e528a92b78301a8f7f5275819193d47bfd010fc1a8ad8545496b1c5fb7784",
+       "framework": "f3047252ae73612af53826b7e54c3e9dc64aebcc1039ac876d2a58e158ec5d28",
+       "id": "665244d95a3fa0a5c8648c2bb1c0137ea00f7e85630df00bcc0f1e280428b046",
+       "incident_id": "aab63643bb67b649076d39bd40cf5af7671d1bbd76d72696c693ac18a46abf38",
+       "model_used": "12a8507840881a58fdcd239f51ae192858b5ae7109e2b093d31b546d18cc11d9",
+       "placeholders": "7c7e874d58c3779efec3b5b8202aeb4c3ed98e735f45d7d696d291ac5f052276",
+       "polish_accepted_at": "b33538e08252cf78e72a51a62a4b9a982adcda70beab7e52f7de634c9e5ac4cd",
+       "polish_accepted_by_id": "bdaabebdce61acdfd64cda4d6c338c88421c6b4fb82892f2471f521eb5a7daeb",
+       "polish_review": "ac325bb8198f380702c5042d7237a98c7dde19e3859f48157103df52ebe9c511",
+       "prompt": "325e169ce0a723bec67bec6527557e1484d279abb311cabecc99bed78766c9d6",
+       "receipt_sha256": "89595d21ffb768801d5fe28baf3f2339ea9cdf5ac64b83884e04d586401236bf",
+       "sent_file_name": "1392b4ebc4a4b8d2d3d17fc6ccb08ef5f9a1be055201e7a42ae7705d19e9a2e3",
+       "sent_file_sha256": "e4ac23e43a490b0f2a9a7c1a2f0786303a18c0f6fc7f1a8de0b91b57c0f86a59",
+       "stage": "769e07c59fd7720fd1483ae2283adf8fd21c8d088ef910f99b1a840ebec287ca",
+       "status": "fcfa459b91f5c8fb49b6a8a0b09a00abebf2c2c661fc7a9efaeb5560ace3d196",
+       "submission_recorded_at": "cc0810420684f7ba4509f58906866e9fc28ab402473ea91f5f66f73bca618d00",
+       "submission_verified": "0f9b91043d16b9489ad05a10b394a8f81fcd7aa6b268d37454e1dedc1c906dfb",
+       "submitted_at": "d4e6f3f5583f499f1aa77afda89399b7f16a4c31f4ad172af1c3f2df3e1972ca",
+       "version": "5e576215b29565fcaba223c98f3f1aa39c63db70cf38dd583680e404538f21e7"
+      },
+      "id": "3482eddb-9925-4674-87d9-29a85c30e751",
+      "type": "draft"
+     }
+    ]
+   },
+   "prev_hash": "6969a36faba92e2c41a8fac9a6791d8d7f87e05cdb58f9ec3fbfd26c5ce87606",
+   "salt": "6a0b5c291eb3845ebc1653e08004ad36",
+   "seq": 23,
+   "summary": "Committed 1 record(s) to the trail: draft"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "406832c06986a4e90027bc7012b5d97825bec0c9c79f88ecd2d4ebb56b749f91",
+   "content": {
+    "payload": {
+     "authority_reference": null,
+     "back_dated": false,
+     "content_sha256": "33d16fe03ac3b5f1bea114c39c6401e75e0ec8c77de55d2ae20b7a651cab6994",
+     "draft_id": "3482eddb-9925-4674-87d9-29a85c30e751",
+     "receipt_sha256": null,
+     "recorded_at": "2026-12-22T01:23:38.084201+00:00",
+     "reference_optional": false,
+     "sent_file_name": null,
+     "sent_file_sha256": "bb3d1c27b031984f2e3d9995ae35176dc91183eba7c43d0893f9b16bd37aebd4",
+     "submitted_at": "2026-12-22T01:23:38.084201+00:00",
+     "verified": false
+    },
+    "summary": "Cara Compliance (compliance) recorded dora_initial v1 as submitted (unverified)"
+   },
+   "content_mac": "9219c13de2d9268f80ade8d88144fa404152755090ad6393b8a3ab6871bac374",
+   "created_at": "2026-12-22T01:23:38.087414+00:00",
+   "event_type": "draft.submitted",
+   "hash": "04582a326b327268a6d074a9f6adbfbacd34d784e3e97795071ce5259619442d",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "247f0fea-10e0-4f40-ad7c-d4a5522393f1",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "195ff28fd4a4a596d413c7ccc8363097edb1549b1b3afd8f2de3f724da957ad1",
+   "salt": "e22393f232557b2e5734577bce4e8e17",
+   "seq": 24,
+   "summary": ""
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "dc503f1575e85c13180ed95349c97dbf1b62dfbe88b31798df11a66d109040c2",
+   "content": {
+    "payload": {
+     "approval_id": "362cf61a-c6b5-44a7-9a5d-3adfeb040158",
+     "authority_reference": null,
+     "draft_id": "3482eddb-9925-4674-87d9-29a85c30e751",
+     "frameworks": [
+      "dora"
+     ],
+     "kind": "submission",
+     "milestone": "DORA initial notification v1",
+     "reason": "",
+     "stage": "dora_initial",
+     "submitted_at": "2026-12-22T01:23:38.084201+00:00",
+     "verified": false
+    },
+    "summary": "Cara Compliance (compliance) asked a second person to check that DORA initial notification v1 reached the authority"
+   },
+   "content_mac": "e5060698bdf5209f602ba6e2d2273e659c1e63e880d43e2a642a280736b3c69b",
+   "created_at": "2026-12-22T01:23:38.091939+00:00",
+   "event_type": "approval.requested",
+   "hash": "5efc40f2f27a05bc3774f44014e5792da32ddd184952f360eebe383e2e877ec8",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "7dea1d0b-ef5e-411b-9f64-8db3e68422b8",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "04582a326b327268a6d074a9f6adbfbacd34d784e3e97795071ce5259619442d",
+   "salt": "62a9e851d9d3c61a47c927ccc86ea425",
+   "seq": 25,
+   "summary": ""
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "a9ad83f32fe25654ee1e6f83419bad187ff3dfe1830b1d870e1c15dac7b8400b",
+   "content": {
+    "payload": {
+     "clocks": {
+      "dora": {
+       "anchor_at": "2026-12-22T01:23:37.676737+00:00",
+       "anchor_event": "classified_as_major",
+       "deadlines": [
+        {
+         "due_at": "2026-12-22T05:23:37.676737+00:00",
+         "label": "Initial notification",
+         "provisional": false
+        },
+        {
+         "due_at": "2026-12-25T01:23:38.084201+00:00",
+         "label": "Intermediate report",
+         "provisional": false
+        },
+        {
+         "due_at": "2027-01-25T01:23:38.084201+00:00",
+         "label": "Final report",
+         "provisional": true
+        }
+       ],
+       "method": "Delegated Regulation 2025/301 Article 5",
+       "profile_version": 1,
+       "rule_version": "dora_v2"
+      },
+      "gdpr": {
+       "anchor_at": "2026-03-10T08:15:00+00:00",
+       "anchor_event": "awareness",
+       "deadlines": [
+        {
+         "due_at": "2026-03-13T08:15:00+00:00",
+         "label": "Supervisory authority notification",
+         "provisional": false
+        }
+       ],
+       "method": "GDPR Articles 33(1) and 34(1)",
+       "profile_version": 1,
+       "rule_version": "gdpr_v1"
+      }
+     },
+     "trigger": "dora_initial v1 recorded as submitted",
+     "version": 2
+    },
+    "summary": "Deadlines version 2 after dora_initial v1 recorded as submitted: DORA initial notification due 2026-12-22 05:23 UTC; DORA intermediate report due 2026-12-25 01:23 UTC; DORA final report due 2027-01-25 01:23 UTC (provisional); GDPR supervisory authority notification due 2026-03-13 08:15 UTC"
+   },
+   "content_mac": "fe7caa9dec1b3d81d5fbce2abd84b22a742b9f84a53eff4bebfee22463e942bf",
+   "created_at": "2026-12-22T01:23:38.097078+00:00",
+   "event_type": "deadlines.calculated",
+   "hash": "3b1f9bffdce8c65645fa2cec430604431d908f68ca7f97dde1747b2443a9c794",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "8c199669-4591-4949-8218-a8a2b8a8f10a",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {},
+   "prev_hash": "5efc40f2f27a05bc3774f44014e5792da32ddd184952f360eebe383e2e877ec8",
+   "salt": "96fc1467b11ef7689bf9415d602289ce",
+   "seq": 26,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "9acbc7ac099aaa18ba24ed81a9ee7f13cc89778c1b8e2c1c94f1d9c23aa5044d",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.101797+00:00",
+   "event_type": "records.committed",
+   "hash": "5014ae50d1b0c2c14a656882b7f0f885119bc99636121c69043bc7a63e642e24",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "6784feda-f682-4f62-9451-7f9de21f765f",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "created_at": "ecf632ce71903943e41696b7263222c5b808e3b8148e544361c502de84290afe",
+       "decided_at": "8ddfb0da77af8450dc837d46bdd8f85b816cefcf02a67ccb825d830fcc7be3ca",
+       "decided_by_id": "68df4c78a3927edcce301a5aa72060a9c5a10254bfb06fcb1c635e48092f6bc1",
+       "decision_note": "9ad43081b238c0f95acfa3104d43c75df67cc36c7ee071fb4b5753ecb2b9cce8",
+       "emergency_at": "5bf3d01c14a87640952d861cb61b6a8deac1e7db8e1708e114189d4a5c5e23a3",
+       "emergency_by_id": "2551ab0a24d85cad4c749d3da3094e2c61ba567d8ef256715da9e84a1bf33007",
+       "emergency_reason": "cf1b4c4cd682ac1adc13283b42f58a30c977920adc9b0b2658923736ab004222",
+       "id": "f643c982c5c6b289fa83d1a36d38e2360c75033ea9b096936041facf1cac93fb",
+       "incident_id": "3119d30bbe2266afd2baa53055c7ffa62af78bcd5faa743899a2141332f2946f",
+       "kind": "2f89a7e71bec03a9ea53567b0696a1db0536f264a55bb9b0b15beff0ca334c17",
+       "payload": "d47f7f5cec7c0f28c57f693ca9fd6d25fcf352b7d532f701d908209d9efee41e",
+       "reason": "0072116702d4887b13a84a0620d454e7c1466e612db20ca71c7afdca16252afe",
+       "requested_at": "7f1807e9d49041735b549a4cc14da11c7ff7037e3767332829f2e98496af7f20",
+       "requested_by_id": "0a13278bf139b55ca973ca03b3a20cb37d1a641bc8fc6ce08282aa903e8a0437",
+       "status": "349fb4eebe5794429253ef354b5901492aecfa690fd3ab18919707cfadf3717c",
+       "subject_id": "6052c78e2db23321472a7ad3a8d05cd33813058799523ce6f98e6ce4f8ddc174",
+       "summary": "3dd248d49cbb6809a98f2814a45b3b5b3ebaf1b8bafadc452b3f9db64cb5a66e"
+      },
+      "id": "362cf61a-c6b5-44a7-9a5d-3adfeb040158",
+      "type": "approval"
+     },
+     {
+      "fields": {
+       "approved_at": "c2339337523d59ec0b2d149b82ba0029c370ec5053a4e2776d2ea94007864c69",
+       "approved_by_id": "70fc9e94a787055f169467bff2ca100033688e6a87b267ee477be767d7072bfb",
+       "authority_answered_at": "fd05772eb26ef2a2cc47db20eff6083b268888e4f062114ad908d40934303529",
+       "authority_note": "99a4fba7b9b3835d1dd9193154b9865c89024f611b1a2ff1543be1969fe9ed48",
+       "authority_reference": "24219ebfc394712d01b2500bc7f3a4652b30a3a13f51ae6da5b138f672c648c6",
+       "content": "2580381525e3d9fda3f06d009a8aeae90bde0d970516538653ebf3f5ee5a4218",
+       "created_at": "ae2ae8f686029e68cc7d4e0f74e7ff98a49d4d33d8fbf81bce55f193cdf6b4e3",
+       "created_by_id": "54bf4de5beaa9a63e948518e64f081a4ebe2311284959176600b2760105121a0",
+       "deterministic_content": "f0a9eaddd2d9dc1819b8bc335f008fa3bba9fbeb7d6d7c5cc0c58ad8aaea86d4",
+       "exported_at": "e469e8ffa69082bd1b2d4e34c8c96693d2024a8e16187759d4a0ac5e8f2c58a2",
+       "exported_format": "f27e528a92b78301a8f7f5275819193d47bfd010fc1a8ad8545496b1c5fb7784",
+       "framework": "f3047252ae73612af53826b7e54c3e9dc64aebcc1039ac876d2a58e158ec5d28",
+       "id": "665244d95a3fa0a5c8648c2bb1c0137ea00f7e85630df00bcc0f1e280428b046",
+       "incident_id": "aab63643bb67b649076d39bd40cf5af7671d1bbd76d72696c693ac18a46abf38",
+       "model_used": "12a8507840881a58fdcd239f51ae192858b5ae7109e2b093d31b546d18cc11d9",
+       "placeholders": "7c7e874d58c3779efec3b5b8202aeb4c3ed98e735f45d7d696d291ac5f052276",
+       "polish_accepted_at": "b33538e08252cf78e72a51a62a4b9a982adcda70beab7e52f7de634c9e5ac4cd",
+       "polish_accepted_by_id": "bdaabebdce61acdfd64cda4d6c338c88421c6b4fb82892f2471f521eb5a7daeb",
+       "polish_review": "ac325bb8198f380702c5042d7237a98c7dde19e3859f48157103df52ebe9c511",
+       "prompt": "325e169ce0a723bec67bec6527557e1484d279abb311cabecc99bed78766c9d6",
+       "receipt_sha256": "89595d21ffb768801d5fe28baf3f2339ea9cdf5ac64b83884e04d586401236bf",
+       "sent_file_name": "1392b4ebc4a4b8d2d3d17fc6ccb08ef5f9a1be055201e7a42ae7705d19e9a2e3",
+       "sent_file_sha256": "ffab5c0d77dd3e93c89b21a439c810b24d01d196d16e6c081337251bfaec3fbd",
+       "stage": "769e07c59fd7720fd1483ae2283adf8fd21c8d088ef910f99b1a840ebec287ca",
+       "status": "a01d56f3b029660f1896a188c9271daf1b0e1b284314514216d7af676dd2dcb1",
+       "submission_recorded_at": "32d0c4fd810519766efc45ad191161f41f63f293b1c540eb8a24a7ed392f9372",
+       "submission_verified": "86a65a40e5b57567f5c54c6c133c6f841531846114e01f72a566b85a5e751fc9",
+       "submitted_at": "dfe4679e81721db6f6bb30951b9252872cc72972d77ef67d40e42278cf4a6c8a",
+       "version": "5e576215b29565fcaba223c98f3f1aa39c63db70cf38dd583680e404538f21e7"
+      },
+      "id": "3482eddb-9925-4674-87d9-29a85c30e751",
+      "type": "draft"
+     }
+    ]
+   },
+   "prev_hash": "3b1f9bffdce8c65645fa2cec430604431d908f68ca7f97dde1747b2443a9c794",
+   "salt": "f885cbd4173f926d3e9f7dc6650958a2",
+   "seq": 27,
+   "summary": "Committed 2 record(s) to the trail: draft, second-person check"
+  },
+  {
+   "actor_id": null,
+   "actor_label": "webhook:phishing-scanner",
+   "body_hash": "60c8c40039f645a95b44b1e5f394b358ca06f9d341e73a63d13dab0ceda3c4be",
+   "content": null,
+   "content_mac": "13cd702c6b62af48ec0981cb381d93fa173d49d676787b6a8092f5170dfa6221",
+   "created_at": "2026-12-22T01:23:38.113251+00:00",
+   "event_type": "incident.created",
+   "hash": "f5450d1e001adc42123721b82b3ba8d2a24ba0c36935e2cf5fec8447f1c7fcd3",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "eb8c60b4-b474-443c-9174-f80e34b132c3",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {},
+   "prev_hash": "5014ae50d1b0c2c14a656882b7f0f885119bc99636121c69043bc7a63e642e24",
+   "salt": "286e94a23a2a5b2909ee94e48fb287ce",
+   "seq": 28,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "2083477e8cb25de683a2195d4c93b7164c3a12edbfad3bcce48f2b5e2f74c543",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.116862+00:00",
+   "event_type": "records.committed",
+   "hash": "006795689931a3f2046611f543d9cae0798bbb284676ed6af187fbcf71f18aab",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "1ac9c0bb-0c34-46b9-b6e1-2d0ebd2bb6a9",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "awareness_at": "662d876f4048bf18b56ab6becfb56f12d1d9e5cbb7cd79e11c7cfaf1d08ad50e",
+       "awareness_confirmed_at": "b6afd4bb491060e5d2981849df6c90e4d16122852d75ce2edf7daf2d5b7ce805",
+       "awareness_confirmed_by_id": "94a83695f44b2bf0ec5833697fd565d1f3c4ca611b7c6721151551b56eb3b51b",
+       "claimed_awareness_at": "4c8a214e647c3452dc2e25ffaed68eb6d1da89d979ff2563f953942b9b8533d8",
+       "claimed_detected_at": "42ac4389df1476818fda979e47a219e84145893c8b0901f2325f3e3dd9e1ff30",
+       "classification_confirmed_at": "47543306ff3125272acb1d0a1332500bb1ed82b9223ac635f41a469d8e1e931a",
+       "closed_at": "ca6ab2085f06ce97264e67d447848206651f025f4340f527cb404a2423a7f9d5",
+       "closed_by_id": "ed4e2199d6696e7ce6aa25928c373626770982f67e9a256eb62007a060a0d503",
+       "closure_exception": "eae5738d3f52eeaa2758ba7bc01a4936c03af70bd9315f978901a979ab0c30ee",
+       "closure_justification": "575669e8fcf9e0353370f46db1c67ad32a1bacc86174a44159ba0e3efe49d3f2",
+       "confirmed_by_id": "0bb4babef017ad32af6a6614ff26a5308534f32e06db529f2ad5db85f77480ac",
+       "created_at": "b79112808833386a08e1fa3112970c81129645aa8f25c6a4a81af4aefc22b600",
+       "created_by_id": "4214b0f771b6fec2bc58299ae3112d1eee7fa5a8333a0eaf2aa4c70e3da8883e",
+       "description": "33a9ab6cbd6407763a3cae07019c8c0255412c1d0fe5b9dd9a7a60b189a06377",
+       "detected_at": "e9927bd70a6b8125d0b63b7c1040dd6c5ec617129fc4cecdd466ff33a6d228e3",
+       "erased_at": "196d838cb50bdec6c8f22630c2a1cdfeabb0ad3481aabc10524f23c98d286884",
+       "fact_proposal": "495afdf137f7e2ce90ae7c3563a45ab817d09f48500b37aa1ab1be386b19290e",
+       "facts": "c841f54a77a92c215c343575bad55169348b1a18ba771d24d01391bb39a778bf",
+       "id": "6d9b8e48ab81c21c725f133784acc4789adb2a05e34e275d5e5cf2d381b67cf9",
+       "raw_payload": "4971fb20e8f2c55fbbbac6197ad3ca1a7f4deea5ac1976748b1ebce789a46824",
+       "received_at": "6860b492a0a82448b1fa0fe220e518b0765b134d6f096b3d339dc6281f6debff",
+       "regulatory_profile": "b1062f22565dd2a5453f311c071ab93824ce0748bae3c2531381c06e1af8ce73",
+       "review_due_at": "e4fb9ec9a185956b01ebd6f1eb7b719824918bbb9e3d715d44530425714d7a8d",
+       "review_opened_at": "69b3d0a2a8f19a401aa359c7dc90c9078633a1b70c8d0f88f85941e09aefb8d6",
+       "review_reasons": "687d26b86c7b95eb2564da600849f9cf447e88adeeee55825b2b186d43020415",
+       "source": "2d054f30731c0fdfa32e27d59681d8d17448be5a92cbcf22eb733ed0cd800283",
+       "source_key": "a66c913bae024b66a76ca0f20453801f9ed0149e7e691c7ad4d991f69d3e3bbe",
+       "source_reference": "0f29d8c1b40c24ea47855d948d57facb9e983b4f297d8a93332d09d3efb6f30d",
+       "source_system": "475a466412f609890e2f2e5f2798fc95fa4cf30500c0e2aff8d0ce84fe4e5388",
+       "status": "965e1fb6f8161d34e62ceaa13a8601ecf61fc78fa445744e9e1615b8ba89b1ce",
+       "title": "4c05bd716a8adf915fbe7c530ea37d53061572ba37bc8aaf992dd63f558c5dd8"
+      },
+      "id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+      "type": "incident"
+     }
+    ]
+   },
+   "prev_hash": "f5450d1e001adc42123721b82b3ba8d2a24ba0c36935e2cf5fec8447f1c7fcd3",
+   "salt": "f2221ed18bc8e239376e2ca2017f39e9",
+   "seq": 29,
+   "summary": "Committed 1 record(s) to the trail: incident"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "472a170862ce34b759008803a65da6630a844b654112c757f9089881d3002f8e",
+   "content": null,
+   "content_mac": "c909c95f4b2f1a2c1f451f3b8b11bf2eb079e1bd631de491c995df4c61a3fb93",
+   "created_at": "2026-12-22T01:23:38.370597+00:00",
+   "event_type": "incident.closed",
+   "hash": "8cbd08b1df7415da5d7904c2bf87cf78118eca8f2855bbd384b91e8b4aaa3b97",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "892639dc-febd-43c7-be8d-8e0b9dc655b9",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {},
+   "prev_hash": "006795689931a3f2046611f543d9cae0798bbb284676ed6af187fbcf71f18aab",
+   "salt": "e13931816d01c33c4e9a5da301ca9800",
+   "seq": 30,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "2e9e93c8435a42544846d944e0e56927973397a73d1e5e34d2dd829118f7f6e4",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.374244+00:00",
+   "event_type": "records.committed",
+   "hash": "92a214c6ff39e64129f256e125e7262f5b7bc5cdbe793419b2147d6eacfea2db",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "908c2d7e-fc77-4a1a-8b4a-8b4ca511c29a",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "awareness_at": "662d876f4048bf18b56ab6becfb56f12d1d9e5cbb7cd79e11c7cfaf1d08ad50e",
+       "awareness_confirmed_at": "b6afd4bb491060e5d2981849df6c90e4d16122852d75ce2edf7daf2d5b7ce805",
+       "awareness_confirmed_by_id": "94a83695f44b2bf0ec5833697fd565d1f3c4ca611b7c6721151551b56eb3b51b",
+       "claimed_awareness_at": "4c8a214e647c3452dc2e25ffaed68eb6d1da89d979ff2563f953942b9b8533d8",
+       "claimed_detected_at": "42ac4389df1476818fda979e47a219e84145893c8b0901f2325f3e3dd9e1ff30",
+       "classification_confirmed_at": "47543306ff3125272acb1d0a1332500bb1ed82b9223ac635f41a469d8e1e931a",
+       "closed_at": "1abbe08f512cf502bcf5ea259d672e5b89af79cc691084b2fa6c969a113aefb1",
+       "closed_by_id": "4ab5be48e995d0ffabb73df8ca5ef8b87a87f7ab05f3313c3eaab5cab831b8ae",
+       "closure_exception": "eae5738d3f52eeaa2758ba7bc01a4936c03af70bd9315f978901a979ab0c30ee",
+       "closure_justification": "575669e8fcf9e0353370f46db1c67ad32a1bacc86174a44159ba0e3efe49d3f2",
+       "confirmed_by_id": "0bb4babef017ad32af6a6614ff26a5308534f32e06db529f2ad5db85f77480ac",
+       "created_at": "b79112808833386a08e1fa3112970c81129645aa8f25c6a4a81af4aefc22b600",
+       "created_by_id": "4214b0f771b6fec2bc58299ae3112d1eee7fa5a8333a0eaf2aa4c70e3da8883e",
+       "description": "33a9ab6cbd6407763a3cae07019c8c0255412c1d0fe5b9dd9a7a60b189a06377",
+       "detected_at": "e9927bd70a6b8125d0b63b7c1040dd6c5ec617129fc4cecdd466ff33a6d228e3",
+       "erased_at": "196d838cb50bdec6c8f22630c2a1cdfeabb0ad3481aabc10524f23c98d286884",
+       "fact_proposal": "495afdf137f7e2ce90ae7c3563a45ab817d09f48500b37aa1ab1be386b19290e",
+       "facts": "c841f54a77a92c215c343575bad55169348b1a18ba771d24d01391bb39a778bf",
+       "id": "6d9b8e48ab81c21c725f133784acc4789adb2a05e34e275d5e5cf2d381b67cf9",
+       "raw_payload": "4971fb20e8f2c55fbbbac6197ad3ca1a7f4deea5ac1976748b1ebce789a46824",
+       "received_at": "6860b492a0a82448b1fa0fe220e518b0765b134d6f096b3d339dc6281f6debff",
+       "regulatory_profile": "b1062f22565dd2a5453f311c071ab93824ce0748bae3c2531381c06e1af8ce73",
+       "review_due_at": "e4fb9ec9a185956b01ebd6f1eb7b719824918bbb9e3d715d44530425714d7a8d",
+       "review_opened_at": "69b3d0a2a8f19a401aa359c7dc90c9078633a1b70c8d0f88f85941e09aefb8d6",
+       "review_reasons": "687d26b86c7b95eb2564da600849f9cf447e88adeeee55825b2b186d43020415",
+       "source": "2d054f30731c0fdfa32e27d59681d8d17448be5a92cbcf22eb733ed0cd800283",
+       "source_key": "a66c913bae024b66a76ca0f20453801f9ed0149e7e691c7ad4d991f69d3e3bbe",
+       "source_reference": "0f29d8c1b40c24ea47855d948d57facb9e983b4f297d8a93332d09d3efb6f30d",
+       "source_system": "475a466412f609890e2f2e5f2798fc95fa4cf30500c0e2aff8d0ce84fe4e5388",
+       "status": "473e1f52eb1d8fb41a47bef61546dbc514d2ce8742bbfa84f4159156417daee7",
+       "title": "4c05bd716a8adf915fbe7c530ea37d53061572ba37bc8aaf992dd63f558c5dd8"
+      },
+      "id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+      "type": "incident"
+     }
+    ]
+   },
+   "prev_hash": "8cbd08b1df7415da5d7904c2bf87cf78118eca8f2855bbd384b91e8b4aaa3b97",
+   "salt": "f15d694c63c18414d6e8836a42fa8d05",
+   "seq": 31,
+   "summary": "Committed 1 record(s) to the trail: incident"
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "c6c30b374d4e640608971b709817a65809412418bb72e39804e9aa21d41a1d89",
+   "content": null,
+   "content_mac": "d12298c11cbf1cdb2b33683a62a838bb1d9ee1e7d58d931bd59f93708b9cf832",
+   "created_at": "2026-12-22T01:23:38.626476+00:00",
+   "event_type": "approval.requested",
+   "hash": "7115ff8dda42571983dc9adac2fc9689b75bf40620d78e766f611f142e786d90",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "9253d6dd-e9ab-441d-a8e8-34fee968387f",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {},
+   "prev_hash": "92a214c6ff39e64129f256e125e7262f5b7bc5cdbe793419b2147d6eacfea2db",
+   "salt": "baef1cebdae73c7cbe2077d49d0ea10d",
+   "seq": 32,
+   "summary": ""
+  },
+  {
+   "actor_id": null,
+   "actor_label": "system",
+   "body_hash": "08bd010447609118f1a723e890b637d0f6d010d0749cf427cc8801bc4ab26073",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.629886+00:00",
+   "event_type": "records.committed",
+   "hash": "2e92f6e60bf86f353ca2da528865e39eccf9b06f93f41960004f9dff6aa37a94",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "34a526bf-de0a-4e10-af84-98ead9a7b4de",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {
+    "format": "corvin-record/1",
+    "mac_alg": "hmac-sha-256",
+    "records": [
+     {
+      "fields": {
+       "created_at": "08442e7c88ff7f0d11abd96b25dc00ed214a5d46b562cfa7d35886f7feb6ea26",
+       "decided_at": "e9b26e876fdec1dd9ee71c4f09ecafe030771c998db5a22e5abbf69583974401",
+       "decided_by_id": "f23472a0d0981be70450ae7f56b970842d001e3aafe40fdeaf462262f3091525",
+       "decision_note": "5663fae65542711070f9128a64008aa1786f696d8e69df40a5c2456510469364",
+       "emergency_at": "c0da113d0172d0da4701565d5d74cff11fd5afeff07fdcd5a1698faf3c0293eb",
+       "emergency_by_id": "365764ebf8c2c25620ee8da7ffad0c4e9067ee7167d8b3bfef7b5dbbd3f94f2b",
+       "emergency_reason": "634d16e991b3f8db4ab38cc4e97cff8cb11e7e6018afc8fbe6fabbd39c60e0d7",
+       "id": "6a63ba0df18b462ecf36f2b6fbb25da99e0569addb3afa62a75df61957d15064",
+       "incident_id": "0acb2b8d67e78e3a8dffba7a8a61f3700b969c5c91ca6f1cee6535209fcf3204",
+       "kind": "625b6af40c74a577891ea3886b4cd1d3b39748a0014902af7830ff35a9107aa8",
+       "payload": "e193e736df15c054388b01a3a5789da5bed4d3cf53418c776ebcac3cb3152bb4",
+       "reason": "7f208d1891b64c99b7a0fded865b5948d9c727d86c50197af0257a8ad2626476",
+       "requested_at": "7b8dae91814ca35338f9cfedbbfd499db470cae8f95b72f692a28272ae54d53d",
+       "requested_by_id": "d4e8c63081e43abd28ab5ccc2ec92fa5958aa8646e23c1adeaeb5a5318611c4a",
+       "status": "fc924c2ac846bc87ab9cd830ef4cf131523c987f2db969266587ffed3e2b9a22",
+       "subject_id": "860f1553b6eaf8a15ed4e0483015fee23d54776c781a40506669ce4fe3bac358",
+       "summary": "5bbd7324a544054ca5456b0b23c09a6b524923095b15db78eb18650730a42583"
+      },
+      "id": "bf305066-6e35-4e52-aeae-157d6b24e825",
+      "type": "approval"
+     }
+    ]
+   },
+   "prev_hash": "7115ff8dda42571983dc9adac2fc9689b75bf40620d78e766f611f142e786d90",
+   "salt": "b975bfdc89a9055137a23e7f4bc491fe",
+   "seq": 33,
+   "summary": "Committed 1 record(s) to the trail: second-person check"
+  },
+  {
+   "actor_id": "3d5398fa-0352-416c-adce-539e62b216dc",
+   "actor_label": "Ada Admin (admin)",
+   "body_hash": "cdff1dc86e853a3239fcf3f33ce54f44238b6170789b547ce3eaace610d57330",
+   "content": null,
+   "content_mac": "bad011167e6c5c4ae6d7e653b0e81a528eff6e33c8effe1aa13d66dd64cd7f80",
+   "created_at": "2026-12-22T01:23:38.881595+00:00",
+   "event_type": "approval.approved",
+   "hash": "c1060ef54a05af1d3a05512a0798b4a425b35f203bd870acb86fdcbd1fc8c24a",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "f0712521-ff15-4d9f-a574-d0a322591601",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {},
+   "prev_hash": "2e92f6e60bf86f353ca2da528865e39eccf9b06f93f41960004f9dff6aa37a94",
+   "salt": "76053dab291f094d4933588dbf51db4d",
+   "seq": 34,
+   "summary": ""
+  },
+  {
+   "actor_id": "3d5398fa-0352-416c-adce-539e62b216dc",
+   "actor_label": "Ada Admin (admin)",
+   "body_hash": "a53930122da0f0fb8e0d037fc56294476685e0d91070c6d91541b48ae16e43cc",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:38.889130+00:00",
+   "event_type": "incident.erased",
+   "hash": "a34012dc6f7397fdd8d452e0d93d022b5d80586b6fd72aa83adaa94ede27c275",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "a5ce06ae-c4e6-40bb-825a-abeecb84fa35",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "payload": {
+    "approval_id": "bf305066-6e35-4e52-aeae-157d6b24e825",
+    "approved_by": "Ada Admin (admin)",
+    "basis": "retention_ended",
+    "content_rows_deleted": 4,
+    "events_before_format_4": 0,
+    "legal_basis": "GDPR Art. 5(1)(e), storage limitation: kept no longer than necessary",
+    "note": "Closed for longer than the retention period; nothing pending with the authority.",
+    "requested_at": "2026-12-22T01:23:38.623370+00:00",
+    "requested_by": "Cara Compliance (compliance)"
+   },
+   "prev_hash": "c1060ef54a05af1d3a05512a0798b4a425b35f203bd870acb86fdcbd1fc8c24a",
+   "salt": "e233e1130abf497c1f64678082420447",
+   "seq": 35,
+   "summary": "Incident erased: the retention period ended (GDPR Art. 5(1)(e), storage limitation: kept no longer than necessary). Asked by Cara Compliance (compliance), agreed by Ada Admin (admin). Note: Closed for longer than the retention period; nothing pending with the authority.."
+  },
+  {
+   "actor_id": "2746de95-7055-4809-8de5-4460b5868cce",
+   "actor_label": "Cara Compliance (compliance)",
+   "body_hash": "b03401c8941754b981716581d02346b276bf4e9f7a3e476d7408499567dfe581",
+   "content_mac": null,
+   "created_at": "2026-12-22T01:23:39.164611+00:00",
+   "event_type": "audit.checkpoint",
+   "hash": "b6aba7428727dfa90411a4bc7a1450748261a21899f337c6b027d6c1d7955a9a",
+   "hash_alg": "sha-256",
+   "hash_version": 4,
+   "id": "b6bc4e89-1d1a-46ea-bd28-66d629973239",
+   "incident_id": null,
+   "payload": {
+    "events": 35,
+    "format": "corvin-audit-checkpoint/2",
+    "hash": "a34012dc6f7397fdd8d452e0d93d022b5d80586b6fd72aa83adaa94ede27c275",
+    "hash_alg": "sha-256",
+    "issued_at": "2026-12-22T01:23:39.152092+00:00",
+    "key_id": "af19b2aee620747e",
+    "previous_key_id": "cb5b023285129186",
+    "seq": 35,
+    "sig_alg": "ed25519",
+    "signature": "eXVOu+jPtpbWAiqSxUa83/wUZ62SralT+UTOmyBmVsTrQ777wzrATFCXyxnx4n1wDhO66UIENVoHU4SjNPy9Cw==",
+    "timestamp": {
+     "authority": "Test Time Stamping Signer",
+     "format": "corvin-checkpoint-timestamp/1",
+     "time": "2026-12-22T01:23:39+00:00",
+     "token": "MIIDyAYJKoZIhvcNAQcCoIIDuTCCA7UCAQMxDzANBglghkgBZQMEAgEFADCBiQYLKoZIhvcNAQkQAQSgegR4MHYCAQEGBCoDBAEwLzALBglghkgBZQMEAgEEIBNJFnS4YzHO5+ucZrbARVV6ANyEqqpNnxFcCNEPQIJRAgEDGA8yMDI2MTIyMjAxMjMzOVowAwIBAQIhANh7TZ2pyQgqv49xdhpoLjNNv4rvDc2aypVKqM94EEkOoIIBwTCCAb0wggFkoAMCAQICFGuUWVypJ2+p7OqePDkkcs6LmcuUMAoGCCqGSM49BAMCMCAxHjAcBgNVBAMMFVRlc3QgVGltZSBTdGFtcGluZyBDQTAeFw0yNjEyMjEwMTIzMzdaFw0yNzAxMjEwMTIzMzdaMCQxIjAgBgNVBAMMGVRlc3QgVGltZSBTdGFtcGluZyBTaWduZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQh8ufI0q1V0ZIvmcDsz4zonXdaWVwXOnFW3kRT/8oHCMxl1KtUnpiFyZcJFiQ8B1PdRfFCaSxkb9Nce6B4d0gjo3gwdjAMBgNVHRMBAf8EAjAAMB0GA1UdDgQWBBRqD9aDPm/uXlrTtPgmQr0+2PoDczAfBgNVHSMEGDAWgBRgWPPdJsbkWiL6MjPf7mWDp1HGeTAOBgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwgwCgYIKoZIzj0EAwIDRwAwRAIgBvwPl8Ag8k/LSrK68VW8xQFWt6/pc4T6wL0jHx1EYFgCIHr7OmlcZya44OvsNpl5tWstt+lVhpeJllTqEXXkilWZMYIBTDCCAUgCAQEwODAgMR4wHAYDVQQDDBVUZXN0IFRpbWUgU3RhbXBpbmcgQ0ECFGuUWVypJ2+p7OqePDkkcs6LmcuUMA0GCWCGSAFlAwQCAQUAoIGkMBoGCSqGSIb3DQEJAzENBgsqhkiG9w0BCRABBDAcBgkqhkiG9w0BCQUxDxcNMjYxMjIyMDEyMzM5WjAvBgkqhkiG9w0BCQQxIgQgcpGqIxBZeiZrp3kgvE/ZD7V8XYawxbWt6WOOMHmyHqowNwYLKoZIhvcNAQkQAi8xKDAmMCQwIgQgMaoNsSO/XZlCl3/MFA+YfcbSEjQYFrf5buy1ogj878MwCgYIKoZIzj0EAwIERzBFAiEAjhbJqnczXJpKSsEss/2PVS7q7K+7kLE/5/cTmqfz1PsCIA8vIb9guCBwyVJciLpRdvWkQHuVmYvz/FeS8yoHhRS0"
+    }
+   },
+   "prev_hash": "a34012dc6f7397fdd8d452e0d93d022b5d80586b6fd72aa83adaa94ede27c275",
+   "salt": "2036ae43e2c0482f4c1bec7d41ad5b83",
+   "seq": 36,
+   "summary": "Cara Compliance (compliance) issued a signed checkpoint at event #35, timestamped by Test Time Stamping Signer, with a new signing key (af19b2aee620747e; before: cb5b023285129186)"
+  }
+ ],
+ "exported_at": "2026-12-22T01:23:39.415805+00:00",
+ "format": "corvin-audit-export/7",
+ "how_to_verify": "python scripts/verify_audit_export.py <this file> [--checkpoints <checkpoints.jsonl> --public-key <base64 key> (once per key)] [--timestamp-ca <the timestamp authority's certificate, PEM>]",
+ "manifest": {
+  "chain_hash": "b6aba7428727dfa90411a4bc7a1450748261a21899f337c6b027d6c1d7955a9a",
+  "chain_seq": 36,
+  "events": 36,
+  "format": "corvin-export-manifest/1",
+  "hash_alg": "sha-256",
+  "incident_id": null,
+  "issued_at": "2026-12-22T01:23:39.427697+00:00",
+  "key_id": "af19b2aee620747e",
+  "last_seq": 36,
+  "scope": "full",
+  "sig_alg": "ed25519",
+  "signature": "M1ES5Axbh8gUIL+iiLXvrX9UUr9OnAnCxViYbiowi1DgC+EL6vqmVxHlFp7VkcXLBTVW2qmsUVe6ppcWXEq3Ag=="
+ },
+ "public_key": "ua+tuJ7+WiktnzRIyp2pcXDI/pEF+LOceE2G5tudvvk=",
+ "public_keys": [
+  "ua+tuJ7+WiktnzRIyp2pcXDI/pEF+LOceE2G5tudvvk=",
+  "btmbMGO2qyxvUsNMewW5lqiFM9hLlR1X+uHR+L6F/g0="
+ ],
+ "record_keys": {
+  "33f0ebf2-d542-4444-9c52-9fc7c40e8a69": "884a7f6145f61c8adb0dc2a8a39f77eec45db5027b4dbf96cb39e922db1f7adc"
+ },
+ "records": [
+  {
+   "fields": {
+    "created_at": "2026-12-22T01:23:38.090510+00:00",
+    "decided_at": null,
+    "decided_by_id": null,
+    "decision_note": null,
+    "emergency_at": null,
+    "emergency_by_id": null,
+    "emergency_reason": null,
+    "id": "362cf61a-c6b5-44a7-9a5d-3adfeb040158",
+    "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+    "kind": "submission",
+    "payload": {
+     "authority_reference": null,
+     "draft_id": "3482eddb-9925-4674-87d9-29a85c30e751",
+     "frameworks": [
+      "dora"
+     ],
+     "milestone": "DORA initial notification v1",
+     "stage": "dora_initial",
+     "submitted_at": "2026-12-22T01:23:38.084201+00:00",
+     "verified": false
+    },
+    "reason": "",
+    "requested_at": "2026-12-22T01:23:38.084201+00:00",
+    "requested_by_id": "2746de95-7055-4809-8de5-4460b5868cce",
+    "status": "pending",
+    "subject_id": "3482eddb-9925-4674-87d9-29a85c30e751",
+    "summary": "DORA initial notification v1 recorded as submitted at 2026-12-22 01:23 UTC (unverified: no reference or receipt for this time)"
+   },
+   "id": "362cf61a-c6b5-44a7-9a5d-3adfeb040158",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "type": "approval"
+  },
+  {
+   "fields": {
+    "created_at": "2026-12-22T01:23:38.624645+00:00",
+    "decided_at": "2026-12-22T01:23:38.879146+00:00",
+    "decided_by_id": "3d5398fa-0352-416c-adce-539e62b216dc",
+    "decision_note": null,
+    "emergency_at": null,
+    "emergency_by_id": null,
+    "emergency_reason": null,
+    "id": "bf305066-6e35-4e52-aeae-157d6b24e825",
+    "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+    "kind": "incident_erasure",
+    "payload": {
+     "basis": "retention_ended",
+     "frameworks": [],
+     "legal_basis": "GDPR Art. 5(1)(e), storage limitation: kept no longer than necessary"
+    },
+    "reason": "",
+    "requested_at": "2026-12-22T01:23:38.623370+00:00",
+    "requested_by_id": "2746de95-7055-4809-8de5-4460b5868cce",
+    "status": "approved",
+    "subject_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+    "summary": "Erase this incident: the retention period ended"
+   },
+   "id": "bf305066-6e35-4e52-aeae-157d6b24e825",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "type": "approval"
+  },
+  {
+   "fields": {
+    "applicability": {
+     "configured": false,
+     "entity_type": "",
+     "frameworks": {
+      "dora": {
+       "applies": true,
+       "label": "",
+       "reason": "Applicability is not set; evaluated in case it applies."
+      },
+      "gdpr": {
+       "applies": true,
+       "label": "",
+       "reason": "Applicability is not set; evaluated in case it applies."
+      },
+      "nis2": {
+       "applies": true,
+       "label": "",
+       "reason": "Applicability is not set; evaluated in case it applies."
+      }
+     },
+     "nis2_override_reason": "",
+     "regimes": [],
+     "warning": "Applicability is not set, so all three regimes (DORA, NIS2 and GDPR) were evaluated. An admin should set the entity type and regimes in Settings."
+    },
+    "confirmed_at": "2026-12-22T01:23:37.676737+00:00",
+    "confirmed_by_id": "2746de95-7055-4809-8de5-4460b5868cce",
+    "created_at": "2026-12-22T01:23:37.654022+00:00",
+    "facts_snapshot": {
+     "affected_clients_count": 8600,
+     "affected_clients_pct": 12.0,
+     "affected_financial_counterparts_pct": 0.0,
+     "affected_transactions_count_pct": 0.0,
+     "affected_transactions_value_pct": 0.0,
+     "affects_other_persons_considerable_damage": false,
+     "breach_likely_high_risk_to_individuals": true,
+     "breach_likely_risk_to_individuals": true,
+     "critical_services_affected": true,
+     "data_loss_adverse_impact": true,
+     "data_loss_confidentiality": true,
+     "data_subjects_affected_count": 4300,
+     "downtime_affects_critical_functions": false,
+     "downtime_minutes": 45,
+     "economic_impact_amount_eur": 150000.0,
+     "incident_duration_hours": 6.0,
+     "malicious_unauthorised_access": true,
+     "member_states_affected_count": 1,
+     "personal_data_involved": true,
+     "relevant_clients_or_counterparts_affected": false,
+     "reputational_impact": false,
+     "severe_operational_disruption": false,
+     "significant_financial_loss": false
+    },
+    "id": "ac4b61b8-52de-4195-9a9b-fcd05cd86e0b",
+    "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+    "is_confirmed": true,
+    "profile": {
+     "entity_type": "",
+     "member_state": "",
+     "nis2_identified_entity": false,
+     "nis2_override_reason": "",
+     "regimes": [],
+     "version": null
+    },
+    "results": {
+     "dora": {
+      "explanations": [
+       "[MET] Article 6: critical services are affected. The incident has affected ICT services or network and information systems supporting critical or important functions, or financial services that require authorisation, registration or supervision, or it is a successful, malicious and unauthorised access to the entity's network and information systems. (dora.critical_services)",
+       "[MET] Article 9(5)(b): a successful, malicious and unauthorised access to network and information systems that may result in data losses. On its own (with critical services affected) this makes the incident major. (dora.malicious_access)",
+       "[MET] Article 9(1): more than 10% of clients, or more than 100,000 clients, or more than 30% of financial counterparts, or more than 10% of the daily average number or value of transactions are affected, or a relevant client or financial counterpart (Article 1(3)) is affected. (dora.clients_counterparts_transactions)",
+       "[NOT MET] Article 9(2): reputational impact as described in Article 2 (media attention, repeated complaints, inability to meet regulatory requirements, or likely loss of clients or counterparts). (dora.reputational_impact)",
+       "[NOT MET] Article 9(3): the incident lasts longer than 24 hours, or ICT services supporting critical or important functions are down for more than 2 hours. (dora.duration_and_downtime)",
+       "[NOT MET] Article 9(4): impact in two or more Member States. (dora.geographical_spread)",
+       "[MET] Article 9(5)(a): loss of availability, authenticity, integrity or confidentiality of data with an adverse impact on the implementation of business objectives or on meeting regulatory requirements. (dora.data_losses)",
+       "[MET] Article 9(6): costs and losses have exceeded, or are likely to exceed, EUR 100,000. (dora.economic_impact)"
+      ],
+      "fired_rules": [
+       "dora.critical_services",
+       "dora.malicious_access",
+       "dora.clients_counterparts_transactions",
+       "dora.data_losses",
+       "dora.economic_impact"
+      ],
+      "indeterminate_rules": [],
+      "label": "DORA major incident",
+      "missing_fields": [],
+      "not_fired_rules": [
+       "dora.reputational_impact",
+       "dora.duration_and_downtime",
+       "dora.geographical_spread"
+      ],
+      "result": "reportable"
+     },
+     "gdpr": {
+      "explanations": [
+       "[MET] A breach of security led to the accidental or unlawful destruction, loss, alteration, unauthorised disclosure of, or access to, personal data. (gdpr.breach_occurred)",
+       "[MET] The breach is not unlikely to result in a risk to the rights and freedoms of natural persons (the Article 33(1) notification trigger). (gdpr.risk_to_individuals)"
+      ],
+      "fired_rules": [
+       "gdpr.breach_occurred",
+       "gdpr.risk_to_individuals"
+      ],
+      "indeterminate_rules": [],
+      "label": "GDPR Article 33 notification required",
+      "missing_fields": [],
+      "not_fired_rules": [],
+      "result": "reportable"
+     },
+     "nis2": {
+      "explanations": [
+       "[NOT MET] Has caused, or is capable of causing, severe operational disruption of the service or financial loss for the entity. (nis2.severe_operational_or_financial)",
+       "[NOT MET] Has affected, or is capable of affecting, other natural or legal persons by causing considerable material or non-material damage. (nis2.affects_other_persons)"
+      ],
+      "fired_rules": [],
+      "indeterminate_rules": [],
+      "label": "Not a NIS2 significant incident on the data provided",
+      "missing_fields": [],
+      "not_fired_rules": [
+       "nis2.severe_operational_or_financial",
+       "nis2.affects_other_persons"
+      ],
+      "result": "not_reportable"
+     }
+    },
+    "ruleset_versions": {
+     "dora": 2,
+     "gdpr": 1,
+     "nis2": 1
+    }
+   },
+   "id": "ac4b61b8-52de-4195-9a9b-fcd05cd86e0b",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "type": "classification_run"
+  },
+  {
+   "fields": {
+    "approved_at": "2026-12-22T01:23:38.063878+00:00",
+    "approved_by_id": "2746de95-7055-4809-8de5-4460b5868cce",
+    "authority_answered_at": null,
+    "authority_note": null,
+    "authority_reference": null,
+    "content": "# DORA Initial Notification: Major ICT-Related Incident\n\n**Entity:** filled in by the test suite\n**Member State:** filled in by the test suite\n**Competent Authority:** filled in by the test suite\n**Authority Contact:** filled in by the test suite\n\n## Incident Reference\n- Internal incident ID: 33f0ebf2-d542-4444-9c52-9fc7c40e8a69\n- Incident title: Phishing-borne exfiltration of customer records\n- Awareness timestamp (UTC): 2026-03-10 08:15:00\n- Classified-as-major timestamp (UTC): 2026-12-22 01:23:37\n\n## Basis for Classification as a Major Incident\nThis incident was classified as a DORA major ICT-related incident on the following basis:\n- [MET] Article 6: critical services are affected. The incident has affected ICT services or network and information systems supporting critical or important functions, or financial services that require authorisation, registration or supervision, or it is a successful, malicious and unauthorised access to the entity's network and information systems. (dora.critical_services)\n- [MET] Article 9(5)(b): a successful, malicious and unauthorised access to network and information systems that may result in data losses. On its own (with critical services affected) this makes the incident major. (dora.malicious_access)\n- [MET] Article 9(1): more than 10% of clients, or more than 100,000 clients, or more than 30% of financial counterparts, or more than 10% of the daily average number or value of transactions are affected, or a relevant client or financial counterpart (Article 1(3)) is affected. (dora.clients_counterparts_transactions)\n- [NOT MET] Article 9(2): reputational impact as described in Article 2 (media attention, repeated complaints, inability to meet regulatory requirements, or likely loss of clients or counterparts). (dora.reputational_impact)\n- [NOT MET] Article 9(3): the incident lasts longer than 24 hours, or ICT services supporting critical or important functions are down for more than 2 hours. (dora.duration_and_downtime)\n- [NOT MET] Article 9(4): impact in two or more Member States. (dora.geographical_spread)\n- [MET] Article 9(5)(a): loss of availability, authenticity, integrity or confidentiality of data with an adverse impact on the implementation of business objectives or on meeting regulatory requirements. (dora.data_losses)\n- [MET] Article 9(6): costs and losses have exceeded, or are likely to exceed, EUR 100,000. (dora.economic_impact)\n\n## Incident Description\nA mailbox was compromised via a phishing link; a CRM export was exfiltrated.\n\n## Impact Summary\nCriteria from Delegated Regulation (EU) 2024/1772, Articles 6 and 9.\n\n- Critical services affected (Art. 6): Yes\n- Successful, malicious and unauthorised access (Art. 9(5)(b)): Yes\n- Clients affected: 12.0%\n- Clients affected (number): 8600\n- Financial counterparts affected: 0.0%\n- Transactions affected by number: 0.0%\n- Transactions affected by value: 0.0%\n- Relevant clients or financial counterparts affected: No\n- Reputational impact (Art. 9(2)): No\n- Incident duration: 6.0 hours\n- Service downtime: 45 minutes\n- Downtime of services supporting critical or important functions: No\n- EU Member States affected: 1\n- Data loss (confidentiality): Yes\n- Data loss (integrity): filled in by the test suite\n- Data loss (availability): filled in by the test suite\n- Data loss (authenticity): filled in by the test suite\n- Data loss with adverse impact on business objectives or regulatory requirements: Yes\n- Costs and losses, actual or likely: EUR 150000.0\n\n## Statutory Deadline\n- Initial notification due (UTC): 2026-12-22 05:23:37\n- Basis: 4 hours from classification as major; classified more than 24 hours after awareness (Delegated Regulation 2025/301, Article 5(2))\n\n## Confirmation\nThis classification was reviewed and confirmed by: Cara Compliance (compliance)\n\n---\n*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an\nauthorized representative of filled in by the test suite. Corvin does not submit\nnotifications to any authority on the entity's behalf.*",
+    "created_at": "2026-12-22T01:23:38.015294+00:00",
+    "created_by_id": "2746de95-7055-4809-8de5-4460b5868cce",
+    "deterministic_content": "# DORA Initial Notification: Major ICT-Related Incident\n\n**Entity:** [PLACEHOLDER: entity legal name]\n**Member State:** [PLACEHOLDER: member state]\n**Competent Authority:** [PLACEHOLDER: DORA competent authority name]\n**Authority Contact:** [PLACEHOLDER: DORA competent authority contact details]\n\n## Incident Reference\n- Internal incident ID: 33f0ebf2-d542-4444-9c52-9fc7c40e8a69\n- Incident title: Phishing-borne exfiltration of customer records\n- Awareness timestamp (UTC): 2026-03-10 08:15:00\n- Classified-as-major timestamp (UTC): 2026-12-22 01:23:37\n\n## Basis for Classification as a Major Incident\nThis incident was classified as a DORA major ICT-related incident on the following basis:\n- [MET] Article 6: critical services are affected. The incident has affected ICT services or network and information systems supporting critical or important functions, or financial services that require authorisation, registration or supervision, or it is a successful, malicious and unauthorised access to the entity's network and information systems. (dora.critical_services)\n- [MET] Article 9(5)(b): a successful, malicious and unauthorised access to network and information systems that may result in data losses. On its own (with critical services affected) this makes the incident major. (dora.malicious_access)\n- [MET] Article 9(1): more than 10% of clients, or more than 100,000 clients, or more than 30% of financial counterparts, or more than 10% of the daily average number or value of transactions are affected, or a relevant client or financial counterpart (Article 1(3)) is affected. (dora.clients_counterparts_transactions)\n- [NOT MET] Article 9(2): reputational impact as described in Article 2 (media attention, repeated complaints, inability to meet regulatory requirements, or likely loss of clients or counterparts). (dora.reputational_impact)\n- [NOT MET] Article 9(3): the incident lasts longer than 24 hours, or ICT services supporting critical or important functions are down for more than 2 hours. (dora.duration_and_downtime)\n- [NOT MET] Article 9(4): impact in two or more Member States. (dora.geographical_spread)\n- [MET] Article 9(5)(a): loss of availability, authenticity, integrity or confidentiality of data with an adverse impact on the implementation of business objectives or on meeting regulatory requirements. (dora.data_losses)\n- [MET] Article 9(6): costs and losses have exceeded, or are likely to exceed, EUR 100,000. (dora.economic_impact)\n\n## Incident Description\nA mailbox was compromised via a phishing link; a CRM export was exfiltrated.\n\n## Impact Summary\nCriteria from Delegated Regulation (EU) 2024/1772, Articles 6 and 9.\n\n- Critical services affected (Art. 6): Yes\n- Successful, malicious and unauthorised access (Art. 9(5)(b)): Yes\n- Clients affected: 12.0%\n- Clients affected (number): 8600\n- Financial counterparts affected: 0.0%\n- Transactions affected by number: 0.0%\n- Transactions affected by value: 0.0%\n- Relevant clients or financial counterparts affected: No\n- Reputational impact (Art. 9(2)): No\n- Incident duration: 6.0 hours\n- Service downtime: 45 minutes\n- Downtime of services supporting critical or important functions: No\n- EU Member States affected: 1\n- Data loss (confidentiality): Yes\n- Data loss (integrity): [PLACEHOLDER: integrity data loss (yes/no)]\n- Data loss (availability): [PLACEHOLDER: availability data loss (yes/no)]\n- Data loss (authenticity): [PLACEHOLDER: authenticity data loss (yes/no)]\n- Data loss with adverse impact on business objectives or regulatory requirements: Yes\n- Costs and losses, actual or likely: EUR 150000.0\n\n## Statutory Deadline\n- Initial notification due (UTC): 2026-12-22 05:23:37\n- Basis: 4 hours from classification as major; classified more than 24 hours after awareness (Delegated Regulation 2025/301, Article 5(2))\n\n## Confirmation\nThis classification was reviewed and confirmed by: Cara Compliance (compliance)\n\n---\n*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an\nauthorized representative of [PLACEHOLDER: entity legal name]. Corvin does not submit\nnotifications to any authority on the entity's behalf.*",
+    "exported_at": null,
+    "exported_format": null,
+    "framework": "dora",
+    "id": "3482eddb-9925-4674-87d9-29a85c30e751",
+    "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+    "model_used": "deterministic-template",
+    "placeholders": [],
+    "polish_accepted_at": null,
+    "polish_accepted_by_id": null,
+    "polish_review": null,
+    "prompt": "",
+    "receipt_sha256": null,
+    "sent_file_name": null,
+    "sent_file_sha256": "bb3d1c27b031984f2e3d9995ae35176dc91183eba7c43d0893f9b16bd37aebd4",
+    "stage": "dora_initial",
+    "status": "submitted",
+    "submission_recorded_at": "2026-12-22T01:23:38.084201+00:00",
+    "submission_verified": false,
+    "submitted_at": "2026-12-22T01:23:38.084201+00:00",
+    "version": 1
+   },
+   "id": "3482eddb-9925-4674-87d9-29a85c30e751",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "type": "draft"
+  },
+  {
+   "fields": {
+    "awareness_at": "2026-03-10T08:15:00+00:00",
+    "awareness_confirmed_at": "2026-12-22T01:23:37.613057+00:00",
+    "awareness_confirmed_by_id": "0480779b-383f-458a-a15c-5bd80ba6e342",
+    "claimed_awareness_at": "2026-03-10T08:15:00+00:00",
+    "claimed_detected_at": "2026-03-10T08:00:00+00:00",
+    "classification_confirmed_at": "2026-12-22T01:23:37.676737+00:00",
+    "closed_at": null,
+    "closed_by_id": null,
+    "closure_exception": null,
+    "closure_justification": null,
+    "confirmed_by_id": "2746de95-7055-4809-8de5-4460b5868cce",
+    "created_at": "2026-12-22T01:23:37.584926+00:00",
+    "created_by_id": null,
+    "description": "A mailbox was compromised via a phishing link; a CRM export was exfiltrated.",
+    "detected_at": "2026-03-10T08:00:00+00:00",
+    "erased_at": null,
+    "fact_proposal": null,
+    "facts": {
+     "affected_clients_count": 8600,
+     "affected_clients_pct": 12.0,
+     "affected_financial_counterparts_pct": 0.0,
+     "affected_transactions_count_pct": 0.0,
+     "affected_transactions_value_pct": 0.0,
+     "affects_other_persons_considerable_damage": false,
+     "breach_likely_high_risk_to_individuals": true,
+     "breach_likely_risk_to_individuals": true,
+     "critical_services_affected": true,
+     "data_loss_adverse_impact": true,
+     "data_loss_confidentiality": true,
+     "data_subjects_affected_count": 4300,
+     "downtime_affects_critical_functions": false,
+     "downtime_minutes": 45,
+     "economic_impact_amount_eur": 150000.0,
+     "incident_duration_hours": 6.0,
+     "malicious_unauthorised_access": true,
+     "member_states_affected_count": 1,
+     "personal_data_involved": true,
+     "relevant_clients_or_counterparts_affected": false,
+     "reputational_impact": false,
+     "severe_operational_disruption": false,
+     "significant_financial_loss": false
+    },
+    "id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+    "raw_payload": {
+     "awareness_at": "2026-03-10T08:15:00Z",
+     "description": "A mailbox was compromised via a phishing link; a CRM export was exfiltrated.",
+     "detected_at": "2026-03-10T08:00:00Z",
+     "facts": {
+      "affected_clients_count": 8600,
+      "affected_clients_pct": 12,
+      "affected_financial_counterparts_pct": 0,
+      "affected_transactions_count_pct": 0,
+      "affected_transactions_value_pct": 0,
+      "affects_other_persons_considerable_damage": false,
+      "breach_likely_high_risk_to_individuals": true,
+      "breach_likely_risk_to_individuals": true,
+      "critical_services_affected": true,
+      "data_loss_adverse_impact": true,
+      "data_loss_confidentiality": true,
+      "data_subjects_affected_count": 4300,
+      "downtime_affects_critical_functions": false,
+      "downtime_minutes": 45,
+      "economic_impact_amount_eur": 150000,
+      "incident_duration_hours": 6,
+      "malicious_unauthorised_access": true,
+      "member_states_affected_count": 1,
+      "personal_data_involved": true,
+      "relevant_clients_or_counterparts_affected": false,
+      "reputational_impact": false,
+      "severe_operational_disruption": false,
+      "significant_financial_loss": false
+     },
+     "schema_version": 1,
+     "source_reference": "PS-0001",
+     "source_system": "phishing-scanner",
+     "title": "Phishing-borne exfiltration of customer records"
+    },
+    "received_at": "2026-12-22T01:23:37.569312+00:00",
+    "regulatory_profile": {
+     "entity_type": "",
+     "member_state": "",
+     "nis2_identified_entity": false,
+     "nis2_override_reason": "",
+     "reason": "",
+     "regimes": [],
+     "set_at": "2026-12-22T01:23:37.676737+00:00",
+     "set_by": "Cara Compliance (compliance)",
+     "source": "confirmation",
+     "version": 1
+    },
+    "review_due_at": null,
+    "review_opened_at": null,
+    "review_reasons": null,
+    "source": "webhook",
+    "source_key": "09593f006637378d7de75aaf594ff8cd83648cf95c7c6308da6d81a283905534",
+    "source_reference": "PS-0001",
+    "source_system": "phishing-scanner",
+    "status": "confirmed",
+    "title": "Phishing-borne exfiltration of customer records"
+   },
+   "id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "incident_id": "33f0ebf2-d542-4444-9c52-9fc7c40e8a69",
+   "type": "incident"
+  },
+  {
+   "fields": {
+    "awareness_at": "2026-12-22T01:23:38.109519+00:00",
+    "awareness_confirmed_at": null,
+    "awareness_confirmed_by_id": null,
+    "claimed_awareness_at": null,
+    "claimed_detected_at": null,
+    "classification_confirmed_at": null,
+    "closed_at": "2026-12-22T01:23:38.368152+00:00",
+    "closed_by_id": "2746de95-7055-4809-8de5-4460b5868cce",
+    "closure_exception": null,
+    "closure_justification": null,
+    "confirmed_by_id": null,
+    "created_at": "2026-12-22T01:23:38.112083+00:00",
+    "created_by_id": null,
+    "description": "",
+    "detected_at": null,
+    "erased_at": "2026-12-22T01:23:38.885879+00:00",
+    "fact_proposal": null,
+    "facts": {},
+    "id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+    "raw_payload": null,
+    "received_at": "2026-12-22T01:23:38.109519+00:00",
+    "regulatory_profile": null,
+    "review_due_at": null,
+    "review_opened_at": null,
+    "review_reasons": null,
+    "source": "webhook",
+    "source_key": null,
+    "source_reference": null,
+    "source_system": "phishing-scanner",
+    "status": "closed",
+    "title": "Erased incident"
+   },
+   "id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "incident_id": "5fd651e3-c365-4cfb-88f8-e8ad25adfb82",
+   "type": "incident"
+  }
+ ],
+ "scope": "full"
+}

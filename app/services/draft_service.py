@@ -528,7 +528,7 @@ def exported_files(db: Session, draft: Draft) -> list[ExportedFile]:
     for event in events:
         payload = event.payload or {}
         file_hash = payload.get("file_sha256")
-        if payload.get("draft_id") == draft.id and payload.get("content_sha256") == content:
+        if file_hash and payload.get("draft_id") == draft.id and payload.get("content_sha256") == content:
             found.setdefault(
                 file_hash,
                 ExportedFile(
@@ -595,6 +595,7 @@ def mark_draft_submitted(
         )
 
     exports = exported_files(db, draft)
+    sent: ExportedFile | None
     if sent_file_sha256 is None:
         if not exports:
             raise DraftNotAllowedError(
