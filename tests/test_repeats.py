@@ -17,6 +17,7 @@ from sqlalchemy import select
 from test_held_changes import _second_admin
 
 from app.audit.service import verify_full_trail
+from app.clocks.utils import ensure_utc
 from app.models import (
     Approval,
     AuditEvent,
@@ -28,7 +29,7 @@ from app.models import (
 )
 from app.models.customer_config import SINGLETON_ID
 from app.rules_engine.loader import load_all_rulesets
-from app.services import incident_service, lease_service, repeat_service
+from app.services import clock_service, incident_service, lease_service, profile_service, repeat_service
 
 NOW = datetime(2026, 9, 15, 9, 0, tzinfo=UTC)
 # One alone meets no threshold of Article 9. Two together pass 10% of
@@ -135,6 +136,38 @@ def test_two_minor_incidents_with_one_cause_are_proposed_as_one_major(db):
     (event,) = _checked(db)
     assert event.payload["compared"] == 2 and event.payload["proposed"] == [combined.id]
     assert verify_full_trail(db).ok
+
+
+def test_the_deadline_follows_the_last_incident(db):
+    """Implementing Regulation 2025/302 Annex II field 2.2: for recurring
+    incidents, awareness is when the last one was detected. That is over a
+    day ago, so the report is due 4 hours after a person confirms
+    (2025/301 Article 5(2))."""
+    _incident(db, _day(4, 2))
+    last = _incident(db, _day(8, 20))
+    last.awareness_at = _day(8, 20) + timedelta(hours=2)
+    db.commit()
+    (combined,) = repeat_service.check(db, now=NOW).proposed
+    assert combined.detected_at == last.detected_at and combined.awareness_at == last.awareness_at
+    run = incident_service.latest_classification_run(combined)
+    incident_service.confirm_classification(db, combined, run.id, _user(db))
+    confirmed = incident_service.latest_confirmed_run(combined)
+    clock = clock_service.compute_incident_clocks(combined, confirmed)["dora"]
+    assert clock.deadlines[0].due_at == confirmed.confirmed_at + timedelta(hours=4)
+
+
+def test_before_that_the_page_counts_from_the_check_not_from_weeks_ago(db):
+    """Provisional is the earliest the deadline can fall, and these
+    incidents only count together since the check found them."""
+    _incident(db, _day(4, 2))
+    _incident(db, _day(8, 20))
+    (combined,) = repeat_service.check(db, now=NOW).proposed
+    db.refresh(combined)
+    # The dashboard passes today's settings, where GDPR applies too.
+    settings = profile_service.from_config(db.get(CustomerConfig, SINGLETON_ID))
+    (due,) = clock_service.provisional_deadlines(combined, settings)
+    assert due.deadline.due_at == ensure_utc(combined.created_at) + timedelta(hours=4)
+    assert due.anchor_event == "repeat_check" and "Article 5(2)" in due.deadline.basis
 
 
 def test_the_figures_are_added_up_and_yes_wins(db):
@@ -385,7 +418,8 @@ def test_the_pages_link_the_incidents_both_ways(app_client, db):
         assert f'href="/incidents/{member.id}"' in page and member.title in page
         assert f'href="/incidents/{combined.id}"' in app_client.get(f"/incidents/{member.id}").text
     assert "Article 8(2)" in page and "added up" in page
-    assert "Corvin's check found these incidents" in page and "The sending system set it" not in page
+    assert "the last of these incidents was detected" in page and "The sending system set it" not in page
+    assert "specific cause" in page  # not only Corvin's broad category (2025/302 field 4.2)
     shown = app_client.get(f"/api/incidents/{combined.id}", headers=bearer(app_client, "analyst")).json()
     assert shown["combines"] == [first.id, second.id]
     assert app_client.get("/dashboard?view=signoff").text.count(combined.id) >= 1

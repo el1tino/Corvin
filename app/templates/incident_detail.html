@@ -120,8 +120,8 @@
     <p>It is the time the alert arrived. The sending system's claim is kept, but only a person confirms when the
       organisation became aware: the deadlines run from it.</p>
     {% elif unconfirmed and combined_from %}
-    <p>It is when Corvin's check found these incidents belong together. Confirm it, or give the time the organisation
-      knew: the deadlines run from it.</p>
+    <p>It is when the last of these incidents was detected, as the DORA form asks (Implementing Regulation 2025/302,
+      Annex II, field 2.2). Confirm it or give the right one: the deadlines run from it.</p>
     {% elif unconfirmed %}
     <p>The sending system set it, before Corvin kept senders' times as claims. Confirm it or give the right
       one: the deadlines run from it.</p>
@@ -156,8 +156,9 @@
 {% if combined_from %}
 <section class="card" id="repeats" aria-labelledby="repeats-heading">
   <h2 id="repeats-heading">Incidents counted together</h2>
-  <p>None of these was confirmed as major on its own. They share a root cause and fall within six months, so together they may
-    count as one major incident (Delegated Regulation 2024/1772 Article 8(2)).</p>
+  <p>None of these was confirmed as major on its own. They share a kind of root cause and fall within six months, so together they
+    may count as one major incident (Delegated Regulation 2024/1772 Article 8(2)). Confirm that only if
+    the specific cause is the same, not just the kind (Implementing Regulation 2025/302, Annex II, field 4.2).</p>
   <ul>
     {% for i in combined_from %}
     <li><a href="/incidents/{{ i.id }}">{{ i.title }}</a> <span class="muted">{{ (i.detected_at or i.awareness_at or i.created_at)|localtime(tz) }}</span></li>

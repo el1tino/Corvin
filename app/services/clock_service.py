@@ -36,6 +36,7 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_nis2_clock,
 )
+from ..clocks.utils import ensure_utc
 from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
 from . import applicability_service, approval_service
 from .working_day_service import weekend_rule
@@ -48,6 +49,7 @@ ANCHOR_LABELS = {
     "awareness": "awareness",
     "detection": "detection",
     "earliest": "the earlier of detection and awareness",
+    "repeat_check": "the check that found these incidents",
 }
 METHODS = {
     "dora": "Delegated Regulation 2025/301 Article 5",
@@ -334,6 +336,11 @@ DORA_PROVISIONAL_BASIS = (
     "(Delegated Regulation 2025/301, Article 5(1)(a)). If it is first classified as major after 24 hours, "
     "4 hours after that classification (Article 5(2))."
 )
+REPEAT_PROVISIONAL_BASIS = (
+    "As if they were confirmed as major right after the check: 4 hours after classification, and no later "
+    "than 24 hours from awareness of the last incident unless that has passed (Delegated Regulation "
+    "2025/301, Article 5(1)(a) and Article 5(2))."
+)
 NO_AWARENESS_NOTE = (
     "The awareness time is not recorded, so these run from detection, the earliest awareness can be."
 )
@@ -395,7 +402,9 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     later ones run from a report being sent. DORA's initial notification
     runs from classification as major, which has not happened, so its outer
     limit for an incident classified in time is shown: 24 hours from
-    awareness. Without an awareness time they run from detection.
+    awareness. Without an awareness time they run from detection. Repeat
+    incidents (repeat_service) only count together since the check found
+    them, so theirs is as if someone had confirmed them right then.
     """
     if incident.status is IncidentStatus.CLOSED:
         return []
@@ -403,6 +412,8 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     if anchor_at is None:
         return []
     anchor_event = "awareness" if incident.awareness_at else "detection"
+    # Frozen at the first confirmation, or set on repeat incidents from the start.
+    profile = incident.regulatory_profile or profile
     if incident.classification_confirmed_at is not None:
         unsettled = {
             *approval_service.contested_regimes(incident),
@@ -410,7 +421,6 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
         }
         if not unsettled:
             return []
-        profile = incident.regulatory_profile or profile
         applies: Callable[[str], bool] = unsettled.__contains__
     else:
         applies = applicability_service.assess(
@@ -418,7 +428,12 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
         ).applies
 
     found: list[ProvisionalDeadline] = []
-    if applies("dora"):
+    if applies("dora") and incident.combines is not None:
+        found_at = ensure_utc(incident.created_at)
+        due_at = compute_dora_clock(anchor_at, found_at).deadlines[0].due_at
+        initial = Deadline("Initial notification", due_at, REPEAT_PROVISIONAL_BASIS)
+        found.append(ProvisionalDeadline("dora", initial, "repeat_check", found_at, METHODS["dora"]))
+    elif applies("dora"):
         initial = Deadline("Initial notification", anchor_at + timedelta(hours=24), DORA_PROVISIONAL_BASIS)
         found.append(ProvisionalDeadline("dora", initial, anchor_event, anchor_at, METHODS["dora"]))
     if applies("nis2"):

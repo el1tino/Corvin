@@ -165,6 +165,7 @@ def create_combined(
     Does not commit."""
     label = actor.display_label() if actor else "system"
     cause = ROOT_CAUSES[root_cause].lower()
+    aware_at = ensure_utc(members[-1].awareness_at or members[-1].detected_at or members[-1].created_at)
     dates = [ensure_utc(m.detected_at or m.awareness_at or m.created_at) for m in (members[0], members[-1])]
     first, last = (f"{at.day} {at:%B %Y}" for at in dates)
     incident = Incident(
@@ -178,8 +179,10 @@ def create_combined(
         facts=facts,
         combines=[m.id for m in members],
         root_cause=root_cause,
-        # The moment the check found them; a person confirms or changes it.
-        awareness_at=now,
+        # For recurring incidents the form's "became aware" is when the last
+        # one was detected (Implementing Regulation 2025/302, Annex II, field 2.2).
+        detected_at=members[-1].detected_at,
+        awareness_at=aware_at,
         regulatory_profile={
             **profile_service.from_config(db.get(CustomerConfig, SINGLETON_ID)),
             "regimes": ["dora"],
@@ -202,7 +205,7 @@ def create_combined(
             "source": incident.source.value,
             "combines": incident.combines,
             "root_cause": root_cause,
-            "awareness_at": _utc_iso(now),
+            "awareness_at": _utc_iso(aware_at),
         },
         incident_id=incident.id,
         actor_id=actor.id if actor else None,

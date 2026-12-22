@@ -12,13 +12,14 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
   the DORA Register of Information (xBRL-CSV), and any direct submission to an
   authority portal are out of scope.
-- Repeat incidents (2024/1772 Art. 8(2)) are found by the root cause chosen at
-  closure, so an incident still open, without one or "not established" is not
-  compared. Their figures are added up, which counts a client hit twice twice;
-  a person corrects them before confirming. An incident counts in one combined
-  incident at a time. The texts read so far do not say when the deadline
-  starts for a combined incident: Corvin proposes the moment its check found
-  it, and a person confirms or changes that.
+- Repeat incidents (2024/1772 Art. 8(2)) are found by the kind of root cause
+  chosen at closure, so an incident still open, without one or "not
+  established" is not compared. The law asks for the same specific cause, so a
+  person has to judge that. Their figures are added up, which counts a client
+  hit twice twice; a person corrects them before confirming. An incident
+  counts in one combined incident at a time.
+- An authority can decide that a significant entity gets no weekend or holiday
+  relief (2025/301 Art. 5(6)). Corvin has no setting for that decision.
 - NIS2 intermediate reports on request and progress reports for ongoing
   incidents (Art. 23(4)(c) and (e)) are not tracked.
 - Deadline lengths (4h, 24h, 72h, one month) are in code
