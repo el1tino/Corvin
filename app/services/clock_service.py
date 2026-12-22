@@ -338,7 +338,7 @@ DORA_PROVISIONAL_BASIS = (
 )
 REPEAT_PROVISIONAL_BASIS = (
     "As if they were confirmed as major right after the check: 4 hours after classification, and no later "
-    "than 24 hours from awareness of the last incident unless that has passed (Delegated Regulation "
+    "than 24 hours after the last incident was detected unless that has passed (Delegated Regulation "
     "2025/301, Article 5(1)(a) and Article 5(2))."
 )
 NO_AWARENESS_NOTE = (

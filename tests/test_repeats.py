@@ -148,7 +148,7 @@ def test_the_deadline_follows_the_last_incident(db):
     last.awareness_at = _day(8, 20) + timedelta(hours=2)
     db.commit()
     (combined,) = repeat_service.check(db, now=NOW).proposed
-    assert combined.detected_at == last.detected_at and combined.awareness_at == last.awareness_at
+    assert combined.detected_at == combined.awareness_at == last.detected_at != last.awareness_at
     run = incident_service.latest_classification_run(combined)
     incident_service.confirm_classification(db, combined, run.id, _user(db))
     confirmed = incident_service.latest_confirmed_run(combined)

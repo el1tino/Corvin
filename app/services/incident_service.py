@@ -165,9 +165,9 @@ def create_combined(
     Does not commit."""
     label = actor.display_label() if actor else "system"
     cause = ROOT_CAUSES[root_cause].lower()
-    aware_at = ensure_utc(members[-1].awareness_at or members[-1].detected_at or members[-1].created_at)
     dates = [ensure_utc(m.detected_at or m.awareness_at or m.created_at) for m in (members[0], members[-1])]
     first, last = (f"{at.day} {at:%B %Y}" for at in dates)
+    aware_at = dates[1]
     incident = Incident(
         title=f"Repeat incidents: {cause} ({len(members)} incidents, {first} to {last})",
         description=(
@@ -179,8 +179,9 @@ def create_combined(
         facts=facts,
         combines=[m.id for m in members],
         root_cause=root_cause,
-        # For recurring incidents the form's "became aware" is when the last
-        # one was detected (Implementing Regulation 2025/302, Annex II, field 2.2).
+        # For recurring incidents the form's "became aware" is when the last one
+        # was detected, even if someone became aware of that one later
+        # (Implementing Regulation 2025/302, Annex II, field 2.2).
         detected_at=members[-1].detected_at,
         awareness_at=aware_at,
         regulatory_profile={
