@@ -5,6 +5,7 @@ limitations stated. The README keeps the short version; the detail moved to
 docs/features.md and docs/limitations.md."""
 
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -69,3 +70,13 @@ def test_links_to_repository_files_resolve():
             if "://" in target or target.startswith("mailto:"):
                 continue
             assert (page.parent / target).exists(), f"{page.name} links to missing {target}"
+
+
+def test_a_clone_on_windows_starts_too():
+    """Git for Windows gives text files Windows line endings unless told not
+    to, and then the container can't run its startup script."""
+    files = ["docker/entrypoint.sh", ".env.example", "tests/fixtures/sample-trail/verify.sh"]
+    said = subprocess.run(
+        ["git", "check-attr", "eol", "--", *files], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    assert said.stdout.splitlines() == [f"{name}: eol: lf" for name in files]
