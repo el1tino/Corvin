@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import PASSWORD, USERS, bearer, classify_and_confirm
 
+from app.api.incident_view import fact_value
+
 MAJOR = {
     "critical_services_affected": True,
     "malicious_unauthorised_access": True,
@@ -183,3 +185,20 @@ def test_closing_without_a_classification_says_what_that_means(client):
     assert (
         "Nobody has confirmed a classification" in closing and "No statutory deadline is open" not in closing
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "kind", "shown"),
+    [
+        (150000.0, "number", "150\u00a0000"),
+        (1250000.5, "number", "1\u00a0250\u00a0000.5"),
+        (8600, "number", "8\u00a0600"),
+        (45, "number", "45"),
+        (12.0, "percent", "12%"),
+        (0.0, "percent", "0%"),
+        (12.5, "percent", "12.5%"),
+        (True, "yesno", "Yes"),
+    ],
+)
+def test_facts_are_shown_as_people_write_numbers(value, kind, shown):
+    assert fact_value(value, kind) == shown

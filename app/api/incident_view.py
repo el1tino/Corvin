@@ -43,6 +43,9 @@ def explained(line: str) -> Explanation:
 
 def fact_value(value: Any, kind: str) -> str:
     text = review_service.value_text(value)
+    if kind == "number" and text.replace(".", "", 1).isdecimal():
+        whole, _, rest = text.partition(".")  # 150 000, as EU texts group digits
+        return f"{int(whole):,}".replace(",", "\u00a0") + (f".{rest}" if rest else "")
     return f"{text}%" if kind == "percent" else text.capitalize() if kind == "yesno" else text
 
 

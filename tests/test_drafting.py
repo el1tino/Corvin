@@ -4,7 +4,7 @@ from app.drafting.generator import extract_placeholders, generate_draft, render_
 
 def _context(**facts_overrides):
     facts = {
-        "affected_clients_pct": 15,
+        "affected_clients_pct": 15.0,
         "downtime_minutes": 200,
         "critical_services_affected": True,
         "member_states_affected_count": 3,
@@ -45,7 +45,7 @@ def _context(**facts_overrides):
 def test_deterministic_render_fills_known_facts_and_placeholders_unknowns():
     content = render_deterministic("dora_initial", _context())
     assert "Acme Fintech BV" in content
-    assert "15%" in content or "15.0%" in content  # affected_clients_pct rendered
+    assert "affected: 15%" in content  # stored as 15.0; a whole number reads as one
     assert "[PLACEHOLDER: a description of the incident" in content
     # A field present in facts must never show up as a placeholder.
     assert "[PLACEHOLDER: percentage of clients affected]" not in content

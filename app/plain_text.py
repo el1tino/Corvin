@@ -22,3 +22,8 @@ def one_line(text: str) -> str:
 def readable(text: str) -> str:
     """For longer text: its lines kept, whatever the line breaks were."""
     return "\n".join(_visible(line).rstrip() for line in text.splitlines())
+
+
+def number_text(value: int | float) -> str:
+    """A number as people write it: 150000, not 150000.0."""
+    return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)

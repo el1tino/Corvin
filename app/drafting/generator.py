@@ -25,6 +25,7 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from ..plain_text import number_text
 from .llm_client import LLMClient, LLMUnavailable, NonEuLlmBlocked
 from .polish_guard import check_polish
 
@@ -67,7 +68,7 @@ def _placeholder(value: Any, description: str) -> str:
         return f"[PLACEHOLDER: {description}]"
     if isinstance(value, bool):
         return "Yes" if value else "No"
-    return str(value)
+    return number_text(value) if isinstance(value, int | float) else str(value)
 
 
 def _build_env() -> Environment:

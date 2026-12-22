@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from ..audit.service import append_event
 from ..config import get_settings
 from ..models import ClassificationRun, Incident, IncidentStatus
+from ..plain_text import number_text
 
 # Facts that are material for a regime even when its result and criteria
 # stay the same: the brief's examples (C3) that the rules don't already
@@ -67,7 +68,7 @@ def value_text(value: Any) -> str:
         return "unknown"
     if isinstance(value, bool):
         return "yes" if value else "no"
-    return str(value)
+    return number_text(value) if isinstance(value, int | float) else str(value)
 
 
 def _rule_text(rule_id: str, *runs: dict) -> str:
