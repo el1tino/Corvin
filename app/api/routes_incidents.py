@@ -263,7 +263,11 @@ def close_incident(
                 ],
             },
         ) from exc
-    except (incident_service.ReviewOpenError, approval_service.ApprovalPendingError) as exc:
+    except (
+        incident_service.ReviewOpenError,
+        incident_service.AwarenessMissingError,
+        approval_service.ApprovalPendingError,
+    ) as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"message": str(exc)}) from exc
     except (incident_service.ClosureExceptionError, incident_service.RootCauseError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

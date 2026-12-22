@@ -52,7 +52,7 @@
     {{ next.anchor_at|localtime(tz) }}. {{ next.basis[:1]|upper }}{{ next.basis[1:].rstrip('.') }}.
     <a href="#deadlines">All deadlines</a></p>
   {% else %}
-  <p class="muted">No deadline is open.</p>
+  <p class="muted">{{ "Its deadlines can't be worked out yet." if deadlines_unknown else "No deadline is open." }}</p>
   {% endif %}
   {% if next.missing %}
   <h3>Still missing</h3>
@@ -97,7 +97,7 @@
     <dd>{{ incident.classification_confirmed_at|localtime(tz) }}</dd>
     {% if major_at %}
     <dt>Classified as DORA major</dt>
-    <dd>{{ major_at|localtime(tz) }} <span class="muted">({{ awareness_to_major }} after awareness)</span></dd>
+    <dd>{{ major_at|localtime(tz) }}{% if awareness_to_major %} <span class="muted">({{ awareness_to_major }} after awareness)</span>{% endif %}</dd>
     {% endif %}
     {% if incident.status.value == 'closed' %}
     <dt>Closed</dt>
@@ -774,7 +774,10 @@
 
 <section class="card" id="closing" aria-labelledby="closing-heading">
   <h2 id="closing-heading">Closing this incident</h2>
-  {% if incident.status.value != 'closed' and (open_obligations or undecided_repeat) %}
+  {% if incident.status.value != 'closed' and deadlines_unknown %}
+  <p>It can't be closed yet: it is reportable, and without an awareness time its deadlines can't be worked out.
+    <a href="#times">Set the awareness time</a> first.</p>
+  {% elif incident.status.value != 'closed' and (open_obligations or undecided_repeat) %}
     {% if undecided_repeat %}
     <p>It can't be closed until someone confirms its classification or a compliance user says it is not a repeat.</p>
     {% else %}

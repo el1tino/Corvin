@@ -642,6 +642,7 @@ def incident_detail(
         no_awareness_note=clock_service.NO_AWARENESS_NOTE,
         missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
+        deadlines_unknown=incident_service.deadlines_unknown(incident),
         major_at=major_at,
         awareness_to_major=(
             _span(major_at - incident.awareness_at) if major_at and incident.awareness_at else None
@@ -1174,6 +1175,7 @@ def incident_close_submit(
         incident_service.ClosureExceptionError,
         incident_service.RootCauseError,
         incident_service.ReviewOpenError,
+        incident_service.AwarenessMissingError,
         approval_service.ApprovalPendingError,
     ) as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")

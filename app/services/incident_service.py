@@ -1038,6 +1038,17 @@ class ClosureBlockedError(Exception):
         )
 
 
+class AwarenessMissingError(Exception):
+    """Reportable, but without the time its deadlines run from. Nothing is
+    listed as open then, only because nothing can be worked out."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This incident is reportable, but it has no awareness time, so its deadlines can't be worked "
+            "out. Set the awareness time before closing it."
+        )
+
+
 class ClosureExceptionError(ValueError):
     """The exception reason or justification is missing or not allowed."""
 
@@ -1051,6 +1062,16 @@ def open_obligations(incident: Incident) -> list[OpenDeadline]:
     soonest first. Closing the incident would drop these."""
     clocks = clock_service.compute_incident_clocks(incident, latest_confirmed_run(incident))
     return clock_service.outstanding_deadlines(incident, clocks)
+
+
+def deadlines_unknown(incident: Incident) -> bool:
+    """Confirmed as reportable, with no awareness time to count from."""
+    run = latest_confirmed_run(incident)
+    return (
+        incident.awareness_at is None
+        and run is not None
+        and any(r.get("result") == "reportable" for r in run.results.values())
+    )
 
 
 def is_undecided_repeat(incident: Incident) -> bool:
@@ -1095,7 +1116,8 @@ def close_incident(
     With deadlines open, only a compliance user can close it, with one of
     CLOSURE_EXCEPTIONS and a written justification; the deadlines stay
     live. Without open deadlines an exception has nothing to cover and is
-    not recorded.
+    not recorded. A reportable incident without an awareness time can't be
+    closed at all: setting that one time shows what is open.
     """
     permissions.require(actor, Action.CLOSE_INCIDENT)
     incident_lock.hold(db, incident.id)
@@ -1112,6 +1134,8 @@ def close_incident(
             "check it, or settle it alone on the emergency path with a reason."
         )
 
+    if deadlines_unknown(incident):
+        raise AwarenessMissingError()
     still_open = open_obligations(incident)
     needs_exception = bool(still_open) or is_undecided_repeat(incident)
     if needs_exception and not exception:

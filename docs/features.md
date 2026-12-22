@@ -88,7 +88,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     deadlines can't be closed (the API answers 409 with the list). A compliance
     user can close it anyway with a reason from a fixed list and a written
     justification; it then appears under "Closed with exceptions" and its
-    deadline reminders keep running. Closing takes a root cause from a short
+    deadline reminders keep running. A reportable incident without an
+    awareness time can't be closed either, because its deadlines can't be
+    worked out until someone gives that time. Closing takes a root cause from a short
     fixed list; incidents closed before Corvin asked for one are shown as
     having none. While an incident is closed its facts, times, classification
     and profile can't change (409); a compliance user or an admin reopens it
