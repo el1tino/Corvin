@@ -18,7 +18,11 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: node scripts/check_audit_vectors.mjs
-      - run: pip-audit -r requirements.txt -r requirements-dev.txt
+      # One accepted exception, agreed by the owner on 22 December 2026:
+      # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), a crash in Pillow's ImageMath.
+      # Pillow comes with ReportLab, nothing here uses ImageMath, and 13.0.0
+      # is the newest version. Remove it once a fixed Pillow is out.
+      - run: pip-audit -r requirements.txt -r requirements-dev.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
       - run: pytest --cov=app --cov-report=term-missing --cov-fail-under=95
 
   test-postgres:
