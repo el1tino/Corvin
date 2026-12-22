@@ -7,7 +7,7 @@
 ## Incident Reference
 - Internal incident ID: {{ incident.id }}
 - Incident title: {{ incident.title }}
-- Intermediate report sent (UTC): {{ facts.get('dora_intermediate_report_sent_at') | ph('date/time the intermediate report was actually sent') }}
+- Intermediate report sent (UTC): {{ (facts.get('dora_intermediate_report_sent_at') or sent.intermediate_at) | ph('date/time the intermediate report was actually sent') }}
 
 ## Root Cause Analysis
 {{ facts.get('dora_root_cause') | ph('the confirmed root cause of the incident') }}

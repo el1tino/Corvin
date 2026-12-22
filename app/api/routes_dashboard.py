@@ -43,7 +43,14 @@ from ..models import (
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
-from ..schemas.facts import FACT_FIELDS, TEXT_FACTS, IncidentFacts, deciding_facts
+from ..schemas.facts import (
+    FACT_FIELDS,
+    TEXT_FACTS,
+    TIME_FACTS,
+    IncidentFacts,
+    deciding_facts,
+    stored_time,
+)
 from ..services import (
     applicability_service,
     approval_service,
@@ -51,6 +58,7 @@ from ..services import (
     dashboard_service,
     deadline_service,
     draft_service,
+    duty_service,
     erasure_service,
     fallback_service,
     incident_lock,
@@ -84,16 +92,17 @@ def _localtime(dt: datetime | None, tz_name: str, fmt: str = "%Y-%m-%d %H:%M %Z"
 
 def _draft_name(draft: Draft) -> str:
     """'DORA initial notification, version 2'."""
-    label = clock_service.STAGE_DEADLINE_LABEL[draft.stage.value].lower()
+    label = clock_service.STAGE_LABEL[draft.stage.value].lower()
     return f"{draft.framework.upper()} {label}, version {draft.version}"
 
 
 templates.env.filters["localtime"] = _localtime
 templates.env.filters["from_iso"] = datetime.fromisoformat
 templates.env.filters["in_box"] = form_times.in_box
+templates.env.filters["stored_time"] = stored_time
 templates.env.filters["explained"] = incident_view.explained
 templates.env.filters["placeholder_name"] = next_step_service.placeholder_name
-templates.env.globals["stage_labels"] = clock_service.STAGE_DEADLINE_LABEL
+templates.env.globals["stage_labels"] = clock_service.STAGE_LABEL
 templates.env.globals["template_model"] = DETERMINISTIC_MODEL_LABEL
 templates.env.globals["draft_name"] = _draft_name
 templates.env.globals["relative_due"] = dashboard_service.relative_due
@@ -182,7 +191,7 @@ def _facts_from_form(form) -> dict:
         raw = form.get(field)
         if raw in (None, ""):
             continue
-        if field in TEXT_FACTS:
+        if field in TEXT_FACTS + TIME_FACTS:
             facts[field] = raw
             continue
         try:
@@ -196,9 +205,15 @@ class FactsFormError(ValueError):
     """A fact on a form failed validation; the message names it."""
 
 
-def _validated_facts(form) -> dict:
+def _validated_facts(form, stored: dict | None = None) -> dict:
+    """`stored`: the facts the form was filled with, whose times come back
+    without their seconds (form_times)."""
+    facts = _facts_from_form(form)
+    for name in TIME_FACTS:
+        if name in facts:
+            facts[name] = form_times.read(form, name, current=stored_time((stored or {}).get(name)))
     try:
-        return IncidentFacts(**_facts_from_form(form)).to_engine_dict()
+        return IncidentFacts(**facts).to_engine_dict()
     except ValidationError as exc:
         err = exc.errors()[0]
         field = ".".join(str(part) for part in err["loc"]) or "facts"
@@ -573,11 +588,6 @@ def incident_detail(
 
     latest_run = incident_service.latest_classification_run(incident)
     confirmed_run = incident_service.latest_confirmed_run(incident)
-    reportable = (
-        {fw for fw, r in confirmed_run.results.items() if r["result"] == "reportable"}
-        if confirmed_run
-        else set()
-    )
     # What people did. The records.committed events (keyed hashes of the
     # incident's records, brief item H4) are in the export and on the Audit page.
     events = (
@@ -609,7 +619,7 @@ def incident_detail(
         incident=incident,
         next_step=next_step_service.for_incident(incident, now, profile),
         rule_warnings=rules_service.warnings_for(db, incident),
-        fact_groups=incident_view.fact_groups(incident.facts),
+        fact_groups=incident_view.fact_groups(incident.facts, config.default_timezone),
         folded_groups=folded,
         unknown_facts=incident_view.unknown_facts(incident, folded),
         blocking_checks=approval_service.blocking(incident),
@@ -670,7 +680,10 @@ def incident_detail(
         ),
         met=clock_service.met_milestones(incident),
         unchecked=clock_service.unchecked_milestones(incident),
-        available_stages={fw: s for fw, s in clock_service.FRAMEWORK_STAGES.items() if fw in reportable},
+        available_stages=duty_service.available_stages(incident, confirmed_run),
+        open_duties=incident_service.open_duties(incident),
+        delays_told=duty_service.delays_told(incident),
+        report_to_delay=duty_service.report_to_delay(incident, confirmed_run),
         events=events,
         reminders=(reminders := reminder_service.reminders_for(db, incident)),
         open_reminders=[r for r in reminders if r.is_open],
@@ -796,7 +809,7 @@ def incident_facts_submit(
         held = incident_service.update_facts(
             db,
             incident,
-            facts=_validated_facts(form),
+            facts=_validated_facts(form, incident.facts),
             detected_at=form_times.read(form, "detected_at", current=incident.detected_at),
             awareness_at=form_times.read(form, "awareness_at", current=incident.awareness_at),
             actor=user,
@@ -1316,9 +1329,10 @@ def incident_approve_draft(
         draft_service.approve_draft(db, draft, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
+    receiver = "the clients" if draft.to_clients else "the authority"
     return _redirect(
         f"/incidents/{incident_id}",
-        msg="Text approved. Export it, send that file to the authority, then record it as sent",
+        msg=f"Text approved. Export it, send that file to {receiver}, then record it as sent",
         at=f"draft-{draft_id}",
     )
 
@@ -1389,14 +1403,20 @@ async def incident_mark_draft_submitted(
         return _redirect(
             f"/incidents/{incident_id}",
             msg=(
-                "Recorded as sent, but unverified: there is no reference or receipt for this time. "
+                "Recorded as sent, but unverified: nothing shows this time. A second person must check it"
+                if draft.to_clients
+                else "Recorded as sent, but unverified: there is no reference or receipt for this time. "
                 "Add the authority's answer when it comes. A second person must check it"
             ),
             at=f"draft-{draft_id}",
         )
     return _redirect(
         f"/incidents/{incident_id}",
-        msg="Recorded as sent. Dependent clocks now run from this time; a second person must check it",
+        msg=(
+            "Recorded as sent; a second person must check it"
+            if draft.stage.value in clock_service.NOTICES
+            else "Recorded as sent. Dependent clocks now run from this time; a second person must check it"
+        ),
         at=f"draft-{draft_id}",
     )
 

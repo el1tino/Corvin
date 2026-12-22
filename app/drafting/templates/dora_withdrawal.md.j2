@@ -1,0 +1,27 @@
+# DORA Notice: Major Incident Reclassified as Non-Major
+
+**Entity:** {{ customer.entity_name | ph('entity legal name') }}
+**Competent Authority:** {{ customer.dora_authority_name | ph('DORA competent authority name') }}
+**Authority Contact:** {{ customer.dora_authority_contact | ph('DORA competent authority contact details') }}
+**Type of Report:** Major incident reclassified as non-major (Implementing Regulation (EU) 2025/302, Article 5)
+
+## Incident Reference
+- Internal incident ID: {{ incident.id }}
+- Incident title: {{ incident.title }}
+- Reference given by the authority: {{ sent.initial_reference | ph('the reference the authority gave the initial notification, or "none"') }}
+- Initial notification sent (UTC): {{ sent.initial_at | ph('date/time the initial notification was sent') }}
+- Reclassified as non-major (UTC): {{ timestamps.reclassified_at | ph('date/time of the decision that it is not major') }}
+
+## Why It Is Not a Major Incident
+{{ '' | ph('why the incident does not meet the criteria for a major incident, at no time met them and is not expected to') }}
+
+The criteria as assessed on the corrected facts:
+{% for line in classification.explanations %}
+- {{ line }}
+{% endfor %}
+
+## Confirmation
+This reclassification was reviewed and confirmed by: {{ confirmed_by | ph('name and role of the confirming officer') }}
+
+---
+*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an authorized representative of {{ customer.entity_name | ph('entity legal name') }}. Corvin does not submit notifications to any authority on the entity's behalf.*

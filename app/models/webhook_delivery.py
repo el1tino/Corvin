@@ -30,6 +30,7 @@ class DeliveryOutcome(enum.StrEnum):
     UNAUTHORIZED = "unauthorized"  # no valid signature from a known source, or a stale timestamp
     INVALID = "invalid"  # a known source sent a payload that failed validation (quarantined)
     TOO_LARGE = "too_large"  # over WEBHOOK_MAX_BODY_BYTES; not read
+    TEST = "test"  # a correct call that only tried the connection; no incident
     RATE_LIMITED = "rate_limited"  # over the source's calls a minute
 
 

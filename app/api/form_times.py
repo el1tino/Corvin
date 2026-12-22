@@ -21,6 +21,7 @@ LABELS = {
     "detected_at": "The detection time",
     "awareness_at": "The awareness time",
     "submitted_at": "The submission time",
+    "regular_activities_recovered_at": "The time regular activities were back",
 }
 
 

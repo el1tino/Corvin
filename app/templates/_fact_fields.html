@@ -3,7 +3,8 @@
    keeps the fact missing, so the engine says "needs human input" instead
    of reading a blank as "No". The groups in `folded` (regimes this
    organisation is not assessed under) are closed, and sent all the same. #}
-{% macro fact_inputs(values, prefix="", folded=()) %}
+{% from "_time_fields.html" import time_box %}
+{% macro fact_inputs(values, tz, prefix="", folded=()) %}
 {% for group in ["DORA", "NIS2", "GDPR"] %}
 {% if group in folded %}<details class="fact-folded">
 <summary>{{ group }} facts: not assessed for this organisation</summary>{% endif %}
@@ -12,6 +13,10 @@
   <div class="fact-grid">
   {% for f in fact_fields if f.group == group %}
     {% set v = values.get(f.name) %}
+    {% if f.kind == "time" %}
+    {% set moment = v|stored_time %}
+    {{ time_box(f.name, f.label, tz, moment, typed=(v or '') if not moment else '', id=prefix ~ f.name) }}
+    {% else %}
     <div class="fact{{ ' fact-wide' if f.kind == 'text' }}">
       <label for="{{ prefix }}{{ f.name }}">{{ f.label }}</label>
       {% if f.kind == "yesno" %}
@@ -27,6 +32,7 @@
              id="{{ prefix }}{{ f.name }}" name="{{ f.name }}" value="{{ v if v is not none else '' }}">
       {% endif %}
     </div>
+    {% endif %}
   {% endfor %}
   </div>
 </fieldset>

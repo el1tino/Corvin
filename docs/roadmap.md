@@ -44,7 +44,10 @@ rules in [`rules.md`](rules.md). Updated 22 December 2026.
   on every rule version and deadline length; a Rules page with a
   three-monthly check against the law and warnings on affected incidents
   (Phase 5, item 5); a GDPR breach register with every breach, reported or
-  not (section 6, item 6, part).
+  not (section 6, item 6, part); what DORA asks for besides the reports: the
+  notice to clients, taking back "major", the updated intermediate report
+  and the notice of a delay (section 6, part); a sender script, a
+  connection test and a guide for connecting a SIEM.
 
 ## Next, up to the brief's cut line
 
@@ -74,16 +77,11 @@ date, a test and often an owner decision.
 - **H6, rest.** One obligation record per regime, each with its own anchor,
   profile and lifecycle. Today one confirmation covers all regimes.
 - **Section 6 flows:**
-  - DORA client notification;
-  - DORA reclassification from major to non-major;
-  - DORA updates after the first intermediate report, including the
-    monthly rhythm;
   - NIS2 intermediate, progress and final reports, and notices to service
     recipients;
   - the rest of GDPR: phased follow-ups, an Article 34 task with its
     exemptions, and a processor mode;
   - structured DORA template fields;
-  - the DORA delay notice;
   - combined submissions.
 - **Remaining Medium items:**
   - M7: fact provenance;

@@ -7,6 +7,7 @@ from sqlalchemy.orm import object_session
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
 from ..models import Approval, ClassificationRun, DeadlineReminder, Draft, Incident, WebhookDelivery
 from ..services import clock_service, incident_service, profile_service, rules_service
+from ..services.duty_service import Duty
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
@@ -244,7 +245,13 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "drafts": [serialize_draft(d) for d in incident.drafts],
         "clocks": serialize_clocks(incident, clock_service.compute_incident_clocks(incident, confirmed_run)),
         "provisional": serialize_provisional(incident, profile_service.governing(db, incident)),
+        "duties": serialize_duties(incident_service.open_duties(incident)),
     }
+
+
+def serialize_duties(duties: list[Duty]) -> list[dict[str, Any]]:
+    """What DORA asks for besides the reports; `stage` is the text to draft."""
+    return [{"stage": duty.stage, "what": duty.what, "why": duty.why} for duty in duties]
 
 
 def serialize_delivery(delivery: WebhookDelivery) -> dict[str, Any]:

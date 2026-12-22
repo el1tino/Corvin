@@ -10,12 +10,19 @@ rather than silently reading as "missing" forever.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
 
 from app.audit.jcs import canonicalize
 from app.plain_text import readable
+
+from .base import CLOCK_SKEW, Time
+
+CLIENTS_AFFECTED = "clients_financial_interests_affected"
+RECOVERED_AT = "regular_activities_recovered_at"
+_TIME = TypeAdapter(Time)
 
 
 class IncidentFacts(BaseModel):
@@ -59,6 +66,12 @@ class IncidentFacts(BaseModel):
     data_loss_adverse_impact: bool | None = None
     # Article 9(6)
     economic_impact_amount_eur: float | None = Field(default=None, ge=0)
+    # Not criteria, but the intermediate report states both (Delegated
+    # Regulation 2025/301 Article 3(c) and (i)), and each can mean that
+    # someone must be told (services/duty_service.py). The time is kept as
+    # ISO 8601 in UTC.
+    regular_activities_recovered_at: str | None = None
+    clients_financial_interests_affected: bool | None = None
 
     # --- NIS2 ---
     severe_operational_disruption: bool | None = None
@@ -86,6 +99,16 @@ class IncidentFacts(BaseModel):
     def _plain_text(cls, value: Any) -> Any:
         return (readable(value).strip() or None) if isinstance(value, str) else value
 
+    @field_validator(RECOVERED_AT, mode="before")
+    @classmethod
+    def _utc_time(cls, value: Any) -> Any:
+        if value is None or value == "":
+            return None
+        moment = _TIME.validate_python(value).astimezone(UTC)
+        if moment > datetime.now(UTC) + CLOCK_SKEW:
+            raise ValueError("is in the future")
+        return moment.isoformat(timespec="seconds")
+
     @model_validator(mode="after")
     def _fits_the_audit_trail(self) -> IncidentFacts:
         try:
@@ -104,9 +127,12 @@ class FactField:
 
     name: str
     label: str
-    kind: str  # "yesno" (Unknown / Yes / No), "number", "percent" or "text"
+    kind: str  # "yesno" (Unknown / Yes / No), "number", "percent", "text" or "time"
     group: str
     step: str = "1"
+    # False for a fact no rule reads: a change to it leaves every
+    # classification as it was.
+    decides: bool = True
 
 
 # One list drives both forms, so every schema field is asked for and a
@@ -181,6 +207,14 @@ FACT_FIELDS: tuple[FactField, ...] = (
     FactField(
         "economic_impact_amount_eur", "Costs and losses, actual or likely (EUR)", "number", "DORA", "0.01"
     ),
+    FactField(
+        CLIENTS_AFFECTED,
+        "Clients' financial interests affected (if so, they must be told)",
+        "yesno",
+        "DORA",
+        decides=False,
+    ),
+    FactField(RECOVERED_AT, "Regular activities back to normal since", "time", "DORA", decides=False),
     FactField("severe_operational_disruption", "Severe operational disruption", "yesno", "NIS2"),
     FactField("significant_financial_loss", "Significant financial loss", "yesno", "NIS2"),
     FactField(
@@ -197,20 +231,33 @@ FACT_FIELDS: tuple[FactField, ...] = (
         "Effects of the personal data breach, actual or likely (Art. 33)",
         "text",
         "GDPR",
+        decides=False,
     ),
     FactField(
         "gdpr_measures_taken",
         "What was done or is planned to put it right (Art. 33)",
         "text",
         "GDPR",
+        decides=False,
     ),
 )
 
-# Written for people and documents. No rule reads them, so a change to one
-# leaves every classification as it was.
+# Written for people and documents.
 TEXT_FACTS = tuple(f.name for f in FACT_FIELDS if f.kind == "text")
+TIME_FACTS = tuple(f.name for f in FACT_FIELDS if f.kind == "time")
+_DECIDES_NOTHING = frozenset(f.name for f in FACT_FIELDS if not f.decides)
 
 
 def deciding_facts(facts: dict[str, Any]) -> dict[str, Any]:
     """The facts a classification can depend on."""
-    return {name: value for name, value in facts.items() if name not in TEXT_FACTS}
+    return {name: value for name, value in facts.items() if name not in _DECIDES_NOTHING}
+
+
+def stored_time(value: Any) -> datetime | None:
+    """A time fact as stored. None for anything else, such as what an older
+    alert sent under the same name."""
+    try:
+        moment = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    return moment.astimezone(UTC) if moment.tzinfo else None

@@ -49,6 +49,10 @@ class WebhookIncidentIn(BaseModel):
         ),
     )
     facts: IncidentFacts = IncidentFacts()
+    test: bool = Field(
+        default=False,
+        description="A connection test: checked and logged like any call, but no incident is opened",
+    )
 
     @field_validator("source_system")
     @classmethod

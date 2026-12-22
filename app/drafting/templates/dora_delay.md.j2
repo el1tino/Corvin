@@ -1,0 +1,22 @@
+# DORA Notice of a Delayed Report
+
+**Entity:** {{ customer.entity_name | ph('entity legal name') }}
+**Competent Authority:** {{ customer.dora_authority_name | ph('DORA competent authority name') }}
+**Authority Contact:** {{ customer.dora_authority_contact | ph('DORA competent authority contact details') }}
+
+## Incident Reference
+- Internal incident ID: {{ incident.id }}
+- Incident title: {{ incident.title }}
+
+## The Report That Will Be Late
+- Report: {{ delayed.label | ph('which report will be late') }}
+- Its time limit (UTC): {{ delayed.due_at | ph('the time limit of that report') }}
+- Expected to be sent (UTC): {{ '' | ph('when you expect to send it') }}
+
+## Reasons for the Delay
+{{ '' | ph('why the report cannot be sent within its time limit') }}
+
+This notice is given under Article 5(3) of Delegated Regulation (EU) 2025/301.
+
+---
+*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an authorized representative of {{ customer.entity_name | ph('entity legal name') }}. Corvin does not submit notifications to any authority on the entity's behalf.*

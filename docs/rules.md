@@ -15,7 +15,7 @@ the rules against the official texts and your national law before real use.
 | DORA, Regulation (EU) 2022/2554 | 17 January 2025 | The articles named here, 22 December 2026 |
 | DORA classification, Delegated Regulation (EU) 2024/1772 | With DORA | Yes, 22 December 2026 |
 | DORA time limits, Delegated Regulation (EU) 2025/301 | 12 March 2025 | Yes, 22 December 2026 |
-| DORA report forms, Implementing Regulation (EU) 2025/302 | 12 March 2025 | Only the parts on repeat incidents, 22 December 2026 |
+| DORA report forms, Implementing Regulation (EU) 2025/302 | 12 March 2025 | Only the parts on repeat incidents and on taking back "major" (Article 5), 22 December 2026 |
 | NIS2, Directive (EU) 2022/2555 | 18 October 2024, through national law | The articles named here, 22 December 2026 |
 | Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026 |
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | The articles named here, 22 December 2026 |
@@ -101,6 +101,19 @@ instead of 72, and change where incidents are reported. A search on
 | Finland: the final report, one month from the notification sent | Act 124/2025 section 13 | `test_nis2_jurisdiction.py::test_the_final_report_still_runs_from_the_notification_actually_submitted` |
 | `gdpr_article_33`: 72 hours from awareness | GDPR Article 33(1) | `test_clocks.py::test_gdpr_72_hour_clock_and_high_risk_flag` |
 | People at high risk are told without undue delay; no number of hours is shown | GDPR Article 34(1) | `test_phase0_baseline.py::test_keep_gdpr_notice_to_individuals_never_gets_a_72_hour_deadline` |
+
+## What else must be sent
+
+DORA asks for these too, without giving a number of hours, so they have no
+clock. The first three keep an incident from being closed until they are done
+or a compliance user gives a reason; the last one is only offered.
+
+| What | Source | Tests |
+|---|---|---|
+| `dora_clients`: clients are told, without undue delay, of a major incident that affects their financial interests, and of what was done about it | DORA Article 19(3) | `test_duties.py::test_clients_are_told_of_a_major_incident_that_affects_their_interests`, `test_duties.py::test_telling_the_clients_settles_it` |
+| `dora_withdrawal`: the authority is told, with the reasons, when an incident reported as major at no time met the criteria | 2025/302 Article 5 | `test_duties.py::test_the_authority_is_told_when_a_reported_incident_never_was_major`, `test_duties.py::test_nothing_is_taken_back_that_was_never_reported` |
+| The intermediate report is updated, without undue delay, once regular activities are back | 2025/301 Article 5(1)(b) | `test_duties.py::test_the_intermediate_report_is_updated_once_activities_are_back`, `test_duties.py::test_no_update_is_owed_after_the_final_report` |
+| `dora_delay`: the authority is told of a late report, and why, before its time limit. The report stays due | 2025/301 Article 5(3) | `test_duties.py::test_a_delay_notice_names_the_report_and_its_time_limit`, `test_duties.py::test_the_report_stays_due_after_a_delay_notice` |
 
 ## Records to keep
 

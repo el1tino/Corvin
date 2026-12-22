@@ -1,6 +1,7 @@
 # Webhook contract
 
-How a SIEM, EDR or scanner sends alerts to Corvin.
+How a SIEM, EDR or scanner sends alerts to Corvin: the exact format. For the
+short way, with a ready script, see [Connect a SIEM](connect-a-siem.md).
 
 ```
 POST /webhook/incidents
@@ -51,7 +52,12 @@ as it stands; or `awareness_at`, and a `reason` if it moves a deadline later on
 a confirmed incident, which then answers `202` and waits for a second person).
 The incident shows `awareness_confirmed_by` and `awareness_confirmed_at`.
 
-Every call is logged with its outcome (`accepted`, `duplicate`,
+With `"test": true` a call is checked like any other and answers `200` with
+the `source` it was signed by, and no incident is opened. `unknown_facts` in
+an answer names the facts Corvin does not have, such as a misspelled one: they
+are kept, but decide nothing.
+
+Every call is logged with its outcome (`accepted`, `duplicate`, `test`,
 `unauthorized`, `invalid`, `too_large`, `rate_limited`), the source that
 signed it (none when no secret verified), the time and the SHA-256 of the
 body. An invalid payload from a known source is kept for a person to look at;
@@ -92,8 +98,16 @@ default the latest export of the approved text), `authority_reference` and
 
 Two facts are text, at most 5,000 characters each: `gdpr_likely_consequences`
 (the effects of a personal data breach) and `gdpr_measures_taken` (what was
-done about it). They fill the breach register and the GDPR report draft and
-change no result.
+done about it). They fill the breach register and the GDPR report draft.
+`clients_financial_interests_affected` (true or false) and
+`regular_activities_recovered_at` (a time) fill the DORA reports and tell
+Corvin what else must be sent. None of the four changes a result.
+
+An incident lists what DORA asks for besides the reports in `duties`, each
+with `what`, `why` and the `stage` to draft (`dora_clients`,
+`dora_withdrawal` or `dora_intermediate`; `null` when a fact has to be filled
+in first). While any is open, closing answers `409` with them in
+`open_duties`, like `open_deadlines`.
 
 Only `schema_version` (`1`) and `title` are required. Every `facts` field is
 optional; what the sender doesn't know comes back as *needs human input*

@@ -59,10 +59,15 @@ FRAMEWORK_STAGES = {
     "gdpr": ["gdpr_article_33"],
 }
 
-# Which clock milestone each draft stage answers. Labels repeat across
-# frameworks ("Final report"), so a milestone is identified by its
-# (framework, label) pair, never by the label alone.
-STAGE_DEADLINE_LABEL = {
+# DORA messages with no number of hours, so no clock (duty_service.py).
+CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE = "dora_clients", "dora_withdrawal", "dora_delay"
+NOTICES = (CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE)
+
+# What each draft is called, which for a report is also the clock milestone
+# it answers. Labels repeat across frameworks ("Final report"), so a
+# milestone is identified by its (framework, label) pair, never by the
+# label alone.
+STAGE_LABEL = {
     "dora_initial": "Initial notification",
     "dora_intermediate": "Intermediate report",
     "dora_final": "Final report",
@@ -70,10 +75,13 @@ STAGE_DEADLINE_LABEL = {
     "nis2_notification": "Incident notification",
     "nis2_final": "Final report",
     "gdpr_article_33": "Supervisory authority notification",
+    CLIENT_NOTICE: "Notice to clients",
+    WITHDRAWAL: "Notice that it is not major",
+    DELAY_NOTICE: "Notice of a delay",
 }
 
 _STAGE_BY_MILESTONE = {
-    (framework, STAGE_DEADLINE_LABEL[stage]): stage
+    (framework, STAGE_LABEL[stage]): stage
     for framework, stages in FRAMEWORK_STAGES.items()
     for stage in stages
 }
@@ -88,7 +96,7 @@ class OpenDeadline:
     deadline: Deadline
 
 
-def _stands(incident: Incident, draft) -> bool:
+def stands(incident: Incident, draft) -> bool:
     """Recorded as submitted, and no second person disputed it (brief item
     C6). A submission still waiting for its check counts for the clocks
     that run from it, so they start at once."""
@@ -99,7 +107,7 @@ def _submissions(incident: Incident, stage: str) -> list[datetime]:
     return [
         d.submitted_at
         for d in incident.drafts
-        if d.submitted_at is not None and d.stage.value == stage and _stands(incident, d)
+        if d.submitted_at is not None and d.stage.value == stage and stands(incident, d)
     ]
 
 
@@ -110,7 +118,7 @@ def earliest_submission(incident: Incident, stage: str) -> datetime | None:
     return min(times) if times else None
 
 
-def _latest_submission(incident: Incident, stage: str) -> datetime | None:
+def latest_submission(incident: Incident, stage: str) -> datetime | None:
     """The most recent submission, for DORA's final report: one month after
     "the latest updated intermediate report" (2025/301 Article 5(1)(c))."""
     times = _submissions(incident, stage)
@@ -172,7 +180,7 @@ def compute_incident_clocks(
             awareness_at=awareness_at,
             classification_at=major_at,
             initial_notification_sent_at=earliest_submission(incident, "dora_initial"),
-            intermediate_report_sent_at=_latest_submission(incident, "dora_intermediate"),
+            intermediate_report_sent_at=latest_submission(incident, "dora_intermediate"),
             weekend_rule=weekend_rule(
                 profile.get("member_state") or "",
                 profile.get("entity_type") or "",
@@ -213,10 +221,10 @@ def compute_incident_clocks(
 
 
 def _milestone(draft) -> tuple[str, str]:
-    return (draft.framework, STAGE_DEADLINE_LABEL[draft.stage.value])
+    return (draft.framework, STAGE_LABEL[draft.stage.value])
 
 
-def _answered_no(draft) -> bool:
+def answered_no(draft) -> bool:
     """The authority rejected it (brief item H1): the report reached it, so
     clocks that run from it keep running, but its milestone is open again."""
     return draft.status is DraftStatus.REJECTED
@@ -231,7 +239,7 @@ def met_milestones(incident: Incident) -> set[tuple[str, str]]:
         _milestone(draft)
         for draft in incident.drafts
         if draft.submitted_at is not None
-        and not _answered_no(draft)
+        and not answered_no(draft)
         and approval_service.submission_state(incident, draft) in (None, "settled")
     }
 
@@ -246,7 +254,7 @@ def unchecked_milestones(incident: Incident) -> dict[tuple[str, str], Approval]:
         if (
             draft.submitted_at is not None
             and key not in met
-            and not _answered_no(draft)
+            and not answered_no(draft)
             and approval_service.submission_state(incident, draft) == "unchecked"
         ):
             found[key] = next(

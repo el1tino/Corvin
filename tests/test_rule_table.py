@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from app.rules_engine.loader import load_all_rulesets
-from app.services.clock_service import FRAMEWORK_STAGES
+from app.services.clock_service import FRAMEWORK_STAGES, NOTICES
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGE = (ROOT / "docs" / "rules.md").read_text(encoding="utf-8")
@@ -16,12 +16,12 @@ ROWS = [
 ]
 
 
-def test_every_rule_and_every_deadline_has_a_row():
+def test_every_rule_deadline_and_notice_has_a_row():
     listed = set(re.findall(r"`([a-z0-9_.]+)`", " ".join(row[0] for row in ROWS)))
     rules = {rule.id for ruleset in load_all_rulesets().values() for rule in ruleset.rules}
     stages = {stage for stages in FRAMEWORK_STAGES.values() for stage in stages}
     assert rules and stages
-    assert listed == rules | stages
+    assert listed == rules | stages | set(NOTICES)
 
 
 def test_every_row_names_its_article_and_tests_that_exist():

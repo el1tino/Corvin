@@ -7,7 +7,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    is whoever's secret verified, never what the payload says. The same
    alert sent twice (same source and `source_reference`) returns the
    existing incident and logs the repeat delivery without touching its
-   facts, also when the two arrive at the same moment.
+   facts, also when the two arrive at the same moment. One file a SIEM can
+   run turns its alert into this format, signs it and sends it, with a test
+   call that opens no incident ([Connect a SIEM](connect-a-siem.md)).
 2. **Classification.** A transparent, versioned, *rules-as-data* engine returns
    `reportable` / `not_reportable` / `needs_human_input` per framework, with
    which rules fired and which facts are still missing, in plain language.
@@ -85,7 +87,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     lock itself out, and a production deployment gets its first admin from
     `scripts/create_admin.py`.
 11. **Closing never drops a live deadline.** An incident with open statutory
-    deadlines can't be closed (the API answers 409 with the list). A compliance
+    deadlines, or something else DORA still asks for (item 25), can't be closed
+    (the API answers 409 with the list). A compliance
     user can close it anyway with a reason from a fixed list and a written
     justification; it then appears under "Closed with exceptions" and its
     deadline reminders keep running. A reportable incident without an
@@ -251,6 +254,16 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     with what happened, by whom it was decided and the root cause; the audit
     trail keeps who took a copy. The two texts change no result and no
     deadline.
+
+25. **What DORA asks for besides the reports.** Four messages have no number
+    of hours of their own, so they are easy to forget. When clients'
+    financial interests are affected, Corvin says the clients must be told
+    and drafts a notice with nothing internal in it. When an incident was
+    reported as major and never was, it drafts the notice that says so. When
+    regular activities are back, it asks for an updated intermediate report.
+    And when a report can't be sent in time, it drafts the notice of the
+    delay; the report itself stays due. Each is approved, exported and
+    recorded as sent like any report, and a second person checks it.
 
 ## More screenshots
 

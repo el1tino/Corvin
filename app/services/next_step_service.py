@@ -15,7 +15,14 @@ from datetime import datetime
 from ..models import DraftStatus, Incident, IncidentStatus
 from ..models.draft import DRAFTED
 from ..schemas.facts import FACT_FIELDS
-from . import approval_service, breach_service, clock_service, dashboard_service, incident_service
+from . import (
+    approval_service,
+    breach_service,
+    clock_service,
+    dashboard_service,
+    duty_service,
+    incident_service,
+)
 from .dashboard_service import DashboardRow, NextAction
 
 FACT_LABELS = {f.name: f.label for f in FACT_FIELDS}
@@ -40,6 +47,8 @@ class Gap:
 class NextStep:
     action: NextAction
     missing: list[Gap]
+    # Why, when the action is something else DORA asks for (duty_service).
+    why: str | None = None
     # None of these when no deadline is open.
     milestone: str | None = None
     due_at: datetime | None = None
@@ -83,6 +92,12 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict) -> list[Gap]:
             gaps.append(Gap(f"Facts that decide {framework.upper()}: {wanted}", "facts"))
         for check in approval_service.blocking(incident):
             gaps.append(Gap(f"A second person's check: {approval_service.KIND_LABELS[check.kind]}", "checks"))
+        for duty in incident_service.open_duties(incident):
+            if duty.what != row.next_action.label:
+                gaps.append(Gap(duty.what, duty.section))
+        late = row.nearest.deadline.label if row.nearest and row.nearest.framework == "dora" else None
+        if row.is_overdue and late and late not in duty_service.delays_told(incident):
+            gaps.append(Gap("The authority must be told why the DORA report is late", "drafts"))
         if unwritten := breach_service.unwritten(incident, profile):
             gaps.append(Gap(f"For the breach register: {' and '.join(unwritten)}", "facts"))
 
@@ -102,6 +117,8 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict) -> list[Gap]:
 def for_incident(incident: Incident, now: datetime, profile: dict) -> NextStep:
     row = dashboard_service.build_row(incident, now, profile)
     gaps = _gaps(incident, row, profile)
+    duties = incident_service.open_duties(incident)
+    why = next((duty.why for duty in duties if duty.what == row.next_action.label), None)
     live = incident.status is not IncidentStatus.CLOSED or incident.closure_exception is not None
 
     # Whichever falls first: a statutory deadline, or the provisional one of
@@ -115,6 +132,7 @@ def for_incident(incident: Incident, now: datetime, profile: dict) -> NextStep:
         return NextStep(
             action=row.next_action,
             missing=gaps,
+            why=why,
             milestone=f"{nearest.framework.upper()} {nearest.deadline.label.lower()}",
             due_at=nearest.deadline.due_at,
             state=OVERDUE if row.is_overdue else STATUTORY,
@@ -126,6 +144,7 @@ def for_incident(incident: Incident, now: datetime, profile: dict) -> NextStep:
         return NextStep(
             action=row.next_action,
             missing=gaps,
+            why=why,
             milestone=f"{provisional.framework.upper()} {provisional.deadline.label.lower()}",
             due_at=provisional.deadline.due_at,
             state=PROVISIONAL,
@@ -133,4 +152,4 @@ def for_incident(incident: Incident, now: datetime, profile: dict) -> NextStep:
             anchor_event=provisional.anchor_event,
             anchor_at=provisional.anchor_at,
         )
-    return NextStep(action=row.next_action, missing=gaps)
+    return NextStep(action=row.next_action, missing=gaps, why=why)

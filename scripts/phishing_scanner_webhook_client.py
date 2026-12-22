@@ -1,24 +1,18 @@
-"""Example integration: feeding Corvin from a phishing/email-threat scanner.
+"""The demo alert: a phishing scanner that confirmed a data exfiltration.
 
-This is the reference implementation for the build spec's demo scenario:
-"a confirmed phishing-borne data exfiltration should arrive as a
-pre-populated incident with personal-data-involved already set, so the
-GDPR path lights up automatically."
+"A confirmed phishing-borne data exfiltration should arrive as a
+pre-populated incident with personal-data-involved already set, so the GDPR
+path lights up automatically" (the build spec's demo scenario).
 
-It is deliberately a plain `requests` script, not a Corvin module; it
-models what a *separate* system (the builder's existing Python client-server
-email/threat scanner, or any other SIEM/EDR) would run when it confirms a
-phishing incident involving data exfiltration. Point CORVIN_URL at a
-running Corvin instance and adapt `build_payload()` to pull real fields
-from your scanner's own alert data.
-
-Each sending system has its own Standard Webhooks secret on the server
-(WEBHOOK_SOURCES), and the call is signed with it: Corvin takes the source
-from whichever secret verifies, never from the payload.
+It shows what a system that knows its own facts sends; the sending itself is
+scripts/send_to_corvin.py, which is what a real SIEM uses
+(docs/connect-a-siem.md).
 
 Usage:
-    CORVIN_URL=http://localhost:8000 CORVIN_WEBHOOK_SECRET=whsec_... \\
-        python scripts/phishing_scanner_webhook_client.py
+    docker compose exec web python -m scripts.phishing_scanner_webhook_client
+
+or, without Docker, `python -m scripts.phishing_scanner_webhook_client` from
+the repository's folder, with CORVIN_URL set if Corvin is not on port 8000.
 
 Without CORVIN_WEBHOOK_SECRET it uses the demo source's published secret,
 which a development server accepts and a production server refuses.
@@ -26,16 +20,12 @@ which a development server accepts and a production server refuses.
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import json
 import os
-import time
+import sys
 import uuid
 from datetime import UTC, datetime
 
-import requests
+from scripts.send_to_corvin import NotSent, report, send
 
 # The demo source's secret, published in app/config.py and .env.example.
 DEMO_SECRET = "whsec_Y29ydmluLWRlbW8tb25seS13ZWJob29rLXNlY3JldCE="
@@ -84,40 +74,19 @@ def build_payload(*, affected_mailboxes: int, records_exfiltrated: int) -> dict:
     }
 
 
-def signed_headers(body: bytes, secret: str) -> dict[str, str]:
-    """Standard Webhooks: HMAC-SHA256 over "{id}.{timestamp}.{body}", keyed
-    with the base64 bytes after "whsec_"."""
-    message_id = f"msg_{uuid.uuid4().hex}"
-    timestamp = str(int(time.time()))
-    key = base64.b64decode(secret.removeprefix("whsec_"))
-    digest = hmac.new(key, f"{message_id}.{timestamp}.".encode() + body, hashlib.sha256).digest()
-    return {
-        "Content-Type": "application/json",
-        "webhook-id": message_id,
-        "webhook-timestamp": timestamp,
-        "webhook-signature": "v1," + base64.b64encode(digest).decode(),
-    }
-
-
-def send(payload: dict) -> requests.Response:
-    base_url = os.environ.get("CORVIN_URL", "http://localhost:8000")
+def main() -> int:
+    url = os.environ.get("CORVIN_URL", "http://localhost:8000")
     secret = os.environ.get("CORVIN_WEBHOOK_SECRET")
     if not secret:
         print("CORVIN_WEBHOOK_SECRET is not set: signing with the published demo secret.")
-        secret = DEMO_SECRET
-    # Sign the exact bytes that are sent.
-    body = json.dumps(payload).encode()
-    return requests.post(
-        f"{base_url}/webhook/incidents", data=body, headers=signed_headers(body, secret), timeout=10
-    )
-
-
-def main() -> None:
     payload = build_payload(affected_mailboxes=1, records_exfiltrated=4300)
-    response = send(payload)
-    print(f"POST /webhook/incidents -> {response.status_code}")
-    print(response.json() if response.ok else response.text)
+    try:
+        print(report(payload, send(payload, url, secret or DEMO_SECRET), url))
+    except NotSent as exc:
+        print(f"Not sent to Corvin. {exc}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

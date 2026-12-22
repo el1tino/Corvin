@@ -105,6 +105,7 @@ from . import (
     approval_service,
     clock_service,
     dashboard_service,
+    duty_service,
     incident_service,
     lease_service,
     permissions,
@@ -478,6 +479,15 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
         )
     if d.deadline.provisional:
         lines.append("This deadline is provisional: it is projected from an earlier one not yet submitted.")
+    elif d.framework == "dora" and check is None:
+        told = duty_service.delays_told(incident).get(d.deadline.label)
+        if told is not None:
+            at = to_local(told, tz_name).strftime("%Y-%m-%d %H:%M %Z")
+            lines.append(f"The authority was told on {at} that it will be late.")
+        elif reminder.kind == OVERDUE:
+            lines.append("If the authority does not know that it is late, tell it now and say why.")
+        else:
+            lines.append("If it can't be sent in time, tell the authority before then and say why.")
     if incident.closure_exception:
         reason = incident_service.CLOSURE_EXCEPTIONS.get(
             incident.closure_exception, incident.closure_exception

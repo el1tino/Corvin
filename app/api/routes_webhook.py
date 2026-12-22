@@ -23,9 +23,9 @@ from ..config import Settings, get_settings
 from ..database import get_db
 from ..models import Incident, User
 from ..models.webhook_delivery import DeliveryOutcome, WebhookDelivery
+from ..schemas.base import CLOCK_SKEW
 from ..schemas.webhook import WebhookIncidentIn
 from ..services import webhook_service
-from ..services.incident_service import CLOCK_SKEW
 from ..services.permissions import Action
 from . import webhook_auth
 from .serializers import serialize_delivery, serialize_incident
@@ -138,6 +138,20 @@ def _handle(db: Session, headers: Mapping[str, str], body: bytes | None, setting
         refused(DeliveryOutcome.INVALID, 422, problem, quarantine=True)
         return _refuse(422, problem)
 
+    unknown = sorted(payload.facts.model_extra or {})
+    if payload.test:
+        webhook_service.log(
+            db,
+            outcome=DeliveryOutcome.TEST,
+            status_code=200,
+            now=now,
+            body=body,
+            source=call.source,
+            message_id=call.message_id,
+            detail="A connection test; no incident was opened",
+        )
+        return JSONResponse({"test": True, "source": call.source, "unknown_facts": unknown})
+
     result = webhook_service.accept(
         db, source=call.source, message_id=call.message_id, payload=payload, body=body, now=now
     )
@@ -145,7 +159,7 @@ def _handle(db: Session, headers: Mapping[str, str], body: bytes | None, setting
         return _repeat(webhook_service.replay(db, result, body=body, now=now))
     incident, created = result
     return JSONResponse(
-        {**serialize_incident(incident), "repeat_delivery": not created},
+        {**serialize_incident(incident), "repeat_delivery": not created, "unknown_facts": unknown},
         status_code=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
     )
 
@@ -173,7 +187,9 @@ async def receive_incident(request: Request, db: Session = Depends(get_db)) -> J
     The same message ID again answers 200 with the incident it led to and
     changes nothing. A repeat of an alert already received (same source and
     `source_reference`) answers 200 with the existing incident and
-    `"repeat_delivery": true`; on a confirmed incident, facts that would
+    `"repeat_delivery": true`. `"test": true` checks the call and opens no
+    incident; `unknown_facts` in the answer names facts Corvin does not have.
+    On a confirmed incident, facts that would
     change the classification wait in `fact_proposal` for a person. Every
     call is logged (GET /api/webhook-deliveries).
     """

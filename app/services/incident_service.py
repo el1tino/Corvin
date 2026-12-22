@@ -11,7 +11,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -33,11 +33,13 @@ from ..models import (
 from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line, readable
 from ..rules_engine import evaluate_all
+from ..schemas.base import CLOCK_SKEW
 from ..schemas.facts import deciding_facts
 from . import (
     approval_service,
     clock_service,
     deadline_service,
+    duty_service,
     incident_lock,
     permissions,
     profile_service,
@@ -46,6 +48,7 @@ from . import (
 )
 from .approval_service import ApprovalPendingError
 from .clock_service import OpenDeadline
+from .duty_service import Duty
 from .permissions import Action
 from .review_service import ProposalPendingError, ReviewOpenError
 
@@ -517,10 +520,6 @@ def confirm_awareness(
     db.commit()
     db.refresh(incident)
     return check
-
-
-# How far ahead of Corvin's clock a time may be and still count as now.
-CLOCK_SKEW = timedelta(minutes=5)
 
 
 def _time_moves(
@@ -1021,21 +1020,28 @@ def describe_deadline(open_deadline: OpenDeadline) -> str:
 
 
 class ClosureBlockedError(Exception):
-    """Closing would drop statutory deadlines that are still open."""
+    """Closing would drop statutory deadlines, or something else the law
+    asks for, that is still open."""
 
-    def __init__(self, open_deadlines: list[OpenDeadline]):
+    def __init__(self, open_deadlines: list[OpenDeadline], duties: list[Duty]):
         self.open_deadlines = open_deadlines
-        if not open_deadlines:
+        self.duties = duties
+        if not open_deadlines and not duties:
             super().__init__(
                 "These incidents may count as one major incident. Confirm or change its classification "
                 "first, or ask a compliance user to close it as not a repeat."
             )
             return
-        listed = "; ".join(describe_deadline(o) for o in open_deadlines)
-        super().__init__(
-            f"This incident has open statutory deadlines: {listed}. Record the submissions first, "
-            "or ask a compliance user to close it with an exception."
-        )
+        still_open = []
+        if open_deadlines:
+            listed = "; ".join(describe_deadline(o) for o in open_deadlines)
+            still_open.append(
+                f"This incident has open statutory deadlines: {listed}. Record the submissions first"
+            )
+        if duties:
+            asked = "; ".join(duty.what for duty in duties)
+            still_open.append(f"{'Also' if open_deadlines else 'Before closing this incident'}: {asked}")
+        super().__init__(f"{'. '.join(still_open)}. Or ask a compliance user to close it with an exception.")
 
 
 class AwarenessMissingError(Exception):
@@ -1062,6 +1068,11 @@ def open_obligations(incident: Incident) -> list[OpenDeadline]:
     soonest first. Closing the incident would drop these."""
     clocks = clock_service.compute_incident_clocks(incident, latest_confirmed_run(incident))
     return clock_service.outstanding_deadlines(incident, clocks)
+
+
+def open_duties(incident: Incident) -> list[Duty]:
+    """What else DORA still asks for under the confirmed classification."""
+    return duty_service.owed(incident, latest_confirmed_run(incident))
 
 
 def deadlines_unknown(incident: Incident) -> bool:
@@ -1110,10 +1121,10 @@ def close_incident(
     exception: str | None = None,
     justification: str = "",
 ) -> Incident:
-    """Close the incident, unless that would drop an open statutory deadline.
-    Closing it takes a root cause, one of ROOT_CAUSES.
+    """Close the incident, unless that would drop an open statutory deadline
+    or duty (duty_service). Closing it takes a root cause, one of ROOT_CAUSES.
 
-    With deadlines open, only a compliance user can close it, with one of
+    With something open, only a compliance user can close it, with one of
     CLOSURE_EXCEPTIONS and a written justification; the deadlines stay
     live. Without open deadlines an exception has nothing to cover and is
     not recorded. A reportable incident without an awareness time can't be
@@ -1137,9 +1148,10 @@ def close_incident(
     if deadlines_unknown(incident):
         raise AwarenessMissingError()
     still_open = open_obligations(incident)
-    needs_exception = bool(still_open) or is_undecided_repeat(incident)
+    duties = open_duties(incident)
+    needs_exception = bool(still_open or duties) or is_undecided_repeat(incident)
     if needs_exception and not exception:
-        raise ClosureBlockedError(still_open)
+        raise ClosureBlockedError(still_open, duties)
     if needs_exception:
         permissions.require(actor, Action.CLOSE_WITH_EXCEPTION)
         exception, justification = _validated_exception(incident, exception, justification)
@@ -1166,6 +1178,8 @@ def close_incident(
     summary += f". Root cause: {ROOT_CAUSES[root_cause]}"
     if still_open:
         summary += ". Deadlines still open: " + "; ".join(describe_deadline(o) for o in still_open)
+    if duties:
+        summary += ". Not done: " + "; ".join(duty.what for duty in duties)
     if exception:
         # The justification itself is kept on the incident; the trail holds
         # its hash, so the stored text can be checked against it.
@@ -1180,6 +1194,7 @@ def close_incident(
                 }
                 for o in still_open
             ],
+            "open_duties": [duty.what for duty in duties],
         }
     append_event(
         db,

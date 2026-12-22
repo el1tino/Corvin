@@ -22,7 +22,24 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy
-      - run: pytest --cov=app --cov-report=term-missing --cov-fail-under=95
+      # In four parts at the same time: one run of everything came close to
+      # the time limit above. The coverage is that of the four together.
+      - name: Every test on SQLite, with coverage
+        run: |
+          for part in 0 1 2 3; do
+            COVERAGE_FILE=.coverage.$part pytest --cov=app --cov-report= \
+              $(ls tests/test_*.py | awk "NR % 4 == $part") > part-$part.log 2>&1 &
+            pids[part]=$!
+          done
+          failed=0
+          for part in 0 1 2 3; do
+            wait "${pids[part]}" || failed=1
+            echo "--- part $part"
+            cat part-$part.log
+          done
+          coverage combine
+          coverage report --show-missing --fail-under=95 || failed=1
+          exit $failed
 
   # Apart from the tests, so a new advisory about a dependency shows as one
   # and does not keep the tests from running.
@@ -116,6 +133,8 @@ jobs:
           with get_engine().connect() as conn:
               assert powers_over_audit_trail(conn) == [], powers_over_audit_trail(conn)
           "
+      - name: The README's demo alert arrives
+        run: docker compose exec -T web python -m scripts.phishing_scanner_webhook_client
       - name: Container logs
         if: failure()
         run: docker compose logs
