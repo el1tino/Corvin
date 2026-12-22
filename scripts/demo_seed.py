@@ -76,7 +76,6 @@ def main() -> None:
                 nis2_csirt_or_authority_contact="cert@ncsc-fi.example",
                 gdpr_supervisory_authority_name="Tietosuojavaltuutetun toimisto (Data Protection Ombudsman)",
                 gdpr_supervisory_authority_contact="breaches@tietosuoja.example",
-                hosting_region="EU",
                 allow_non_eu_llm=False,
             )
             db.add(config)

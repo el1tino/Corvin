@@ -7,7 +7,7 @@ isolation from FastAPI/SQLAlchemy.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -212,16 +212,6 @@ class RuleSet:
     reportable_label: str = ""
     not_reportable_label: str = ""
     needs_human_input_label: str = ""
-
-
-@dataclass
-class RuleOutcome:
-    """The evaluated state of a single rule, kept for the explanation."""
-
-    rule_id: str
-    description: str
-    result: Tri
-    missing_fields: frozenset[str] = field(default_factory=frozenset)
 
 
 @dataclass

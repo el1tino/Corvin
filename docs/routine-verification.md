@@ -55,6 +55,7 @@ checkpoints.
    VERIFIER_DIR=/var/lib/corvin-verifier
    VERIFIER_CHECKPOINTS=/var/lib/corvin-signer/checkpoints.jsonl
    VERIFIER_PUBLIC_KEYS=<the signer's public key>
+   VERIFIER_TIMESTAMP_CA=/etc/corvin-timestamp-ca.pem
    VERIFIER_ALERT_WEBHOOK_URL=<a Slack-compatible webhook>
    VERIFIER_HEARTBEAT_URL=<a healthchecks.io or Uptime Kuma push URL>
    ```
@@ -62,7 +63,9 @@ checkpoints.
    Put a value in single quotes if it contains `&`, `$` or a space. The first
    three settings are required. The next two make the check stronger: the
    checkpoints and the key then come from outside Corvin. After a key
-   rotation, list the old and the new key, separated by a comma. If your
+   rotation, list the old and the new key, separated by a comma.
+   `VERIFIER_TIMESTAMP_CA` is for checkpoints with an outside timestamp
+   ([timestamps.md](timestamps.md)); leave it out without them. If your
    certificates come from a private authority, set `SSL_CERT_FILE` to its
    certificate.
 

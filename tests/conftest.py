@@ -122,7 +122,6 @@ def _no_llm_endpoint_overrides(monkeypatch):
         "ANTHROPIC_VERTEX_BASE_URL",
         "CLOUD_ML_REGION",
         "LLM_PROVIDER",
-        "LLM_PROVIDER_REGION",
         "VERTEX_PROJECT_ID",
         "VERTEX_REGION",
         "ALLOW_NON_EU_LLM",

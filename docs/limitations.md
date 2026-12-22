@@ -34,8 +34,10 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   database and the signing key can rewrite events after the last checkpoint
   stored elsewhere, so store checkpoints often and keep the key on a separate
   signer ([`docs/audit-signer.md`](audit-signer.md)). Whoever runs both
-  the signer and the checkpoint store can still re-sign history; an outside
-  timestamp authority (brief item M3) is not there yet. The `audit.transition`
+  the signer and the checkpoint store can still re-sign history. With an
+  outside timestamp authority ([`docs/timestamps.md`](timestamps.md)) they
+  cannot date it back without that showing. That is off by default, and the revocation of the
+  authority's certificate is not checked. The `audit.transition`
   record that starts hash format 4 is signed only by a key in the app's
   environment, not through the signer. On Postgres the app's role cannot switch off the
   audit triggers, but the role that owns the tables, and the database's

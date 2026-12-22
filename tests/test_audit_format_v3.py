@@ -226,7 +226,7 @@ def test_m1_exports_carry_the_format_and_algorithm_of_every_event(db_session):
     append_event(db_session, event_type="incident.updated", summary="one", payload=PAYLOAD)
     db_session.commit()
     export = export_full_trail(db_session, get_settings())
-    assert export["format"] == "corvin-audit-export/6"
+    assert export["format"] == "corvin-audit-export/7"
     event = export["events"][0]
     assert (event["hash_version"], event["hash_alg"]) == (4, "sha-256")
 

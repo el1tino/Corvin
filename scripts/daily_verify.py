@@ -20,6 +20,8 @@ Settings (environment):
     VERIFIER_DIR                folder for the reports and last-good.json, the memory
     VERIFIER_CHECKPOINTS        checkpoints kept outside Corvin, e.g. the signer's log (recommended)
     VERIFIER_PUBLIC_KEYS        public keys that sign them, comma-separated (recommended)
+    VERIFIER_TIMESTAMP_CA       PEM file with the timestamp authority's certificate, when
+                                checkpoints are timestamped (AUDIT_TIMESTAMP_URL in Corvin)
     VERIFIER_ALERT_WEBHOOK_URL  Slack-compatible webhook, told about every run that does not pass
     VERIFIER_HEARTBEAT_URL      called after every run that passes, so that a monitor such as
                                 healthchecks.io raises the alarm when the runs stop
@@ -70,6 +72,7 @@ class Config:
     folder: Path
     checkpoints: str = ""
     public_keys: tuple[str, ...] = ()
+    timestamp_ca: str = ""
     alert_url: str = field(default="", repr=False)
     heartbeat_url: str = field(default="", repr=False)
 
@@ -93,6 +96,7 @@ class Config:
             folder=folder,
             checkpoints=env.get("VERIFIER_CHECKPOINTS", ""),
             public_keys=tuple(k.strip() for k in env.get("VERIFIER_PUBLIC_KEYS", "").split(",") if k.strip()),
+            timestamp_ca=env.get("VERIFIER_TIMESTAMP_CA", ""),
             alert_url=env.get("VERIFIER_ALERT_WEBHOOK_URL", ""),
             heartbeat_url=env.get("VERIFIER_HEARTBEAT_URL", ""),
         )
@@ -197,9 +201,13 @@ def run_check(config: Config) -> Outcome:
             kept = verifier.read_checkpoints(config.checkpoints) if config.checkpoints else []
         except (OSError, ValueError) as exc:
             raise CouldNotCheck(f"VERIFIER_CHECKPOINTS cannot be read: {exc}") from exc
+        try:
+            timestamp_ca = Path(config.timestamp_ca).read_bytes() if config.timestamp_ca else None
+        except OSError as exc:
+            raise CouldNotCheck(f"VERIFIER_TIMESTAMP_CA cannot be read: {exc}") from exc
         export = fetch_export(config)
         try:
-            checked = verifier.check(export, kept, list(config.public_keys))
+            checked = verifier.check(export, kept, list(config.public_keys), timestamp_ca)
             if checked.scope != "the full trail":
                 raise verifier.Failure("Corvin sent one incident's trail instead of the full one")
             if previous is not None:
@@ -291,6 +299,7 @@ def findings(outcome: Outcome) -> list[tuple[str, str]]:
         ),
         ("Is everything from the last check still there?", since),
         ("Does the trail match the signed checkpoints?", signed),
+        ("Does an outside clock confirm when events were recorded?", outside_clock(done.stamps)),
     ]
     if done.records is not None:
         rows.append(
@@ -315,6 +324,19 @@ def findings(outcome: Outcome) -> list[tuple[str, str]]:
             )
         )
     return rows
+
+
+def outside_clock(stamps: verifier.Stamps | None) -> str:
+    if stamps is None:
+        return "Not checked: this machine has no timestamp authority set (VERIFIER_TIMESTAMP_CA)."
+    if not stamps.count:
+        return "No: no checkpoint carries a timestamp, so the times rest on Corvin's own clock."
+    text = (
+        f"Yes. {', '.join(stamps.authorities)} confirms that every event up to {stamps.up_to:,} existed by "
+        f"{moment(stamps.at)}. Timestamps checked: {stamps.count:,}."
+    )
+    notes = verifier.stamp_notes(stamps)
+    return text + "".join(f" {note[:1].upper()}{note[1:]}." for note in notes)
 
 
 STYLE = """

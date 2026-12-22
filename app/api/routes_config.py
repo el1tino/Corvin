@@ -34,7 +34,6 @@ def get_config(
         "nis2_csirt_or_authority_contact": config.nis2_csirt_or_authority_contact,
         "gdpr_supervisory_authority_name": config.gdpr_supervisory_authority_name,
         "gdpr_supervisory_authority_contact": config.gdpr_supervisory_authority_contact,
-        "hosting_region": config.hosting_region,
         "allow_non_eu_llm": config.allow_non_eu_llm,
         "llm_residency": _llm_residency(config),
         "entity_type": config.entity_type,
@@ -62,8 +61,6 @@ def _llm_residency(config: CustomerConfig) -> dict:
         "endpoint": status.endpoint.host,
         "region": status.endpoint.region,
         "eu_guaranteed": status.provider_is_eu,
-        # As declared in LLM_PROVIDER_REGION; shown, never trusted.
-        "provider_region": settings.llm_provider_region,
         "environment_allows_non_eu": status.environment_allows_non_eu,
         "admin_allows_non_eu": status.admin_allows_non_eu,
         "allowed": status.allowed,

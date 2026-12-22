@@ -285,7 +285,6 @@ def test_drafting_sends_data_off_region_only_when_both_keys_agree(app_client, mo
     from app.drafting import llm_client
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    monkeypatch.setenv("LLM_PROVIDER_REGION", "non-eu")
     monkeypatch.setenv("ALLOW_NON_EU_LLM", "true")
     get_settings.cache_clear()
     sent = []
@@ -308,7 +307,7 @@ def test_drafting_sends_data_off_region_only_when_both_keys_agree(app_client, mo
     assert sent == [] and first["model_used"] != "claude-opus-5-5"
 
     stored = app_client.get("/api/config", headers=admin).json()
-    editable = {k: v for k, v in stored.items() if k not in ("hosting_region", "llm_residency")}
+    editable = {k: v for k, v in stored.items() if k != "llm_residency"}
     resp = app_client.put("/api/config", json={**editable, "allow_non_eu_llm": True}, headers=admin)
     assert resp.status_code == 200 and resp.json()["llm_residency"]["allowed"] is True
 

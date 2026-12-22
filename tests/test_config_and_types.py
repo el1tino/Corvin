@@ -64,6 +64,27 @@ def test_misspelled_effort_fails_at_startup_not_on_every_draft():
         Settings(anthropic_effort="hgih")
 
 
+def test_settings_that_did_nothing_or_misled_are_gone(app_client, monkeypatch):
+    """HOSTING_REGION was never read (the page always said EU), the declared
+    LLM_PROVIDER_REGION was shown but never trusted, and JWT_ALGORITHM had one
+    safe value. An old .env that still sets them loads."""
+    from conftest import bearer
+
+    from app.config import get_settings
+
+    for name in ("HOSTING_REGION", "LLM_PROVIDER_REGION", "JWT_ALGORITHM"):
+        monkeypatch.setenv(name, "none")
+    get_settings.cache_clear()
+    assert not {"hosting_region", "llm_provider_region", "jwt_algorithm"} & set(Settings.model_fields)
+
+    admin = bearer(app_client, "admin")  # signed with HS256 whatever JWT_ALGORITHM says
+    config = app_client.get("/api/config", headers=admin).json()
+    assert "hosting_region" not in config and "provider_region" not in config["llm_residency"]
+    app_client.post("/login", data={"username": "admin@example.com", "password": "password123"})
+    page = app_client.get("/settings").text
+    assert "LLM endpoint" in page and "Hosting region" not in page and "LLM_PROVIDER_REGION" not in page
+
+
 def test_short_jwt_secret_is_rejected():
     weak = Settings(jwt_secret_key="a" * 31, webhook_sources=WEBHOOK_SOURCES).weak_secrets()
     assert weak == ["JWT_SECRET_KEY (shorter than 32 bytes)"]

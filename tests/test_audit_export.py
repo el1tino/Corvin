@@ -84,7 +84,7 @@ def test_incident_export_verifies_on_its_own_without_other_incidents(app_client,
     incident_id, other_title = two_incidents(app_client)
     export = incident_export(app_client, incident_id)
 
-    assert export["format"] == "corvin-audit-export/6" and export["scope"] == "incident"
+    assert export["format"] == "corvin-audit-export/7" and export["scope"] == "incident"
     assert len(export["chain"]) > len(export["events"]) >= 2
     assert {e["incident_id"] for e in export["events"]} == {incident_id}
     assert other_title not in json.dumps(export)

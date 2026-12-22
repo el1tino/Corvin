@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import ColumnElement, func, or_, select, true
 from sqlalchemy.orm import Session
@@ -28,6 +29,7 @@ from ..audit.hashing import GENESIS_HASH
 from ..audit.manifest import claims_of, unsigned_manifest
 from ..audit.service import append_event, verify_full_trail
 from ..audit.signer import SignerError, public_keys, signer_for
+from ..audit.timestamp import TimestampConfigError, TimestampError, authority_for
 from ..audit.verify import VerificationResult
 from ..config import Settings
 from ..models import AuditEvent, User
@@ -191,6 +193,12 @@ class CheckpointStatus:
     last: dict[str, Any] | None = None
     signer: str | None = None
     previous_public_keys: tuple[str, ...] = ()
+    timestamps_from: str | None = None  # the timestamp authority's host
+
+    @property
+    def last_stamped_at(self) -> datetime | None:
+        stamp = (self.last or {}).get("timestamp")
+        return datetime.fromisoformat(stamp["time"]) if stamp else None
 
     @property
     def last_issued_at(self) -> datetime | None:
@@ -202,9 +210,37 @@ def latest_checkpoint(db: Session) -> dict[str, Any] | None:
         select(AuditEvent).where(AuditEvent.event_type == "audit.checkpoint").order_by(AuditEvent.seq.desc())
     )
     event = db.execute(stmt.limit(1)).scalar_one_or_none()
-    if event is None:
-        return None
+    return None if event is None else _logged_checkpoint(event)
+
+
+def _logged_checkpoint(event: AuditEvent) -> dict[str, Any]:
     return {k: v for k, v in event.payload.items() if k != KEY_CHANGE_FIELD}
+
+
+def first_timestamps(db: Session, incident_id: str) -> list[dict[str, Any]]:
+    """For each event of an incident, the first timestamped checkpoint that
+    covers it: together they show since when those events exist."""
+    seqs = db.scalars(
+        select(AuditEvent.seq).where(AuditEvent.incident_id == incident_id).order_by(AuditEvent.seq)
+    ).all()
+    found: list[dict[str, Any]] = []
+    for seq in seqs:
+        if found and found[-1]["seq"] >= seq:
+            continue
+        later = db.scalars(
+            select(AuditEvent)
+            .where(AuditEvent.event_type == "audit.checkpoint", AuditEvent.seq > seq)
+            .order_by(AuditEvent.seq)
+            .execution_options(yield_per=20)
+        )
+        checkpoint = next(
+            (c for c in map(_logged_checkpoint, later) if c["seq"] >= seq and "timestamp" in c), None
+        )
+        later.close()
+        if checkpoint is None:
+            break
+        found.append(checkpoint)
+    return found
 
 
 def checkpoint_status(db: Session, settings: Settings) -> CheckpointStatus:
@@ -220,6 +256,7 @@ def checkpoint_status(db: Session, settings: Settings) -> CheckpointStatus:
         last=last,
         signer=signer.description,
         previous_public_keys=tuple(keys[1:]),
+        timestamps_from=urlsplit(settings.audit_timestamp_url).hostname,
     )
 
 
@@ -228,7 +265,11 @@ def issue_checkpoint(
 ) -> dict[str, Any]:
     """Sign the current end of the chain, after checking the whole chain, and
     log that a checkpoint was issued. Commits. The caller stores the returned
-    checkpoint outside the database; that copy is what catches tampering."""
+    checkpoint outside the database; that copy is what catches tampering.
+
+    With a timestamp authority set, the checkpoint carries its stamp (brief
+    item M3). One that could not be stamped is still issued: the log and the
+    trail say why, and the scheduled job tries again."""
     signer = signer_for(settings)
     if signer is None:
         raise CheckpointRefused(
@@ -250,7 +291,15 @@ def issue_checkpoint(
         checkpoint = signer.sign(seq=seq, hash=digest, events=result.events_checked)
     except SignerError as exc:
         raise CheckpointRefused(f"No checkpoint was signed: {exc}.") from exc
-    summary, logged = f"{actor_label} issued a signed checkpoint at event #{seq}", dict(checkpoint)
+    summary = f"{actor_label} issued a signed checkpoint at event #{seq}"
+    try:
+        if authority := authority_for(settings):
+            checkpoint["timestamp"] = authority.stamp(checkpoint)
+            summary += f", timestamped by {checkpoint['timestamp']['authority']}"
+    except (TimestampConfigError, TimestampError) as exc:
+        logger.error("The checkpoint at event #%s was not timestamped: %s", seq, exc)
+        summary += f", not timestamped: {exc}"
+    logged = dict(checkpoint)
     # A rotation shows in the trail: the first checkpoint under a new key
     # names the one before (brief item M2).
     if previous and previous.get("key_id") != checkpoint["key_id"]:
@@ -287,7 +336,12 @@ def export_incident_trail(db: Session, settings: Settings, incident_id: str) -> 
     return _with_manifest(
         db,
         settings,
-        lambda: audit_service.export_incident_trail(db, incident_id, **_signing_context(db, settings)),
+        lambda: audit_service.export_incident_trail(
+            db,
+            incident_id,
+            timestamps=first_timestamps(db, incident_id),
+            **_signing_context(db, settings),
+        ),
     )
 
 

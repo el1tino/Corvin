@@ -4,7 +4,8 @@
 Works on both exports: one incident's (Incident page, "Download
 machine-verifiable JSON export") and the full trail (Audit page). Uses only
 the Python standard library, except for checking signatures (checkpoints and
-the manifest), which needs the `cryptography` package.
+the manifest), which needs the `cryptography` package, and timestamps, which
+need `tsp-client`.
 
 What it checks:
 
@@ -63,6 +64,16 @@ What it checks:
 7. The timeline of an incident's export, the part people read, says what
    the events say: nothing changed, missing or added.
 
+8. Timestamps (--timestamp-ca): a checkpoint may carry the stamp of an
+   outside timestamp authority (RFC 3161), a token over
+       SHA-256(JCS(the checkpoint's signed fields and its signature))
+   Each stamp must be for that checkpoint, lead to the certificate given,
+   and agree within 5 minutes with the time the checkpoint says it was
+   signed. The chain must have the checkpoint's hash there. That shows since
+   when the events exist without trusting Corvin's clock or key; events first
+   stamped more than a day after the time they carry are named. Whether the
+   authority's certificate was revoked is not checked.
+
 What it cannot check: that Corvin itself counted right. A signed manifest is
 Corvin's statement of what it handed over; the full trail, checked by
 scripts/daily_verify.py, is what shows an event Corvin kept back. An export
@@ -70,6 +81,7 @@ without a signed manifest passes with a note saying so.
 
 Usage:
     python verify_audit_export.py EXPORT.json [--checkpoints FILE.jsonl] [--public-key BASE64 ...]
+                                  [--timestamp-ca FILE.pem]
 
 Exit code 0: verified. 1: a check failed (the first problem is printed).
 2: the files could not be read.
@@ -79,13 +91,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import bisect
 import hashlib
 import hmac
 import json
 import math
 import sys
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 GENESIS_HASH = "0" * 64
 LINK_PREFIX = "corvin-audit-v2"
@@ -95,6 +108,7 @@ EXPORT_FORMATS = (
     "corvin-audit-export/4",
     "corvin-audit-export/5",
     "corvin-audit-export/6",
+    "corvin-audit-export/7",
 )
 MANIFEST_FORMAT = "corvin-export-manifest/1"
 MANIFEST_SIGNED_FIELDS = (
@@ -137,6 +151,11 @@ CHECKPOINT_SIGNED_FIELDS = {
         "hash_alg",
     ),
 }
+STAMP_FORMAT = "corvin-checkpoint-timestamp/1"
+# How far a stamp may be from the time its checkpoint says it was signed.
+STAMP_TOLERANCE = timedelta(minutes=5)
+# An event first stamped longer than this after the time it carries is named.
+LATE_STAMP = timedelta(days=1)
 MAX_SAFE_INTEGER = 2**53 - 1
 
 
@@ -200,11 +219,15 @@ def jcs_number(value: float) -> str:
     return ("-" if value < 0 else "") + text
 
 
-def canonical_timestamp(value: str) -> str:
+def moment_of(value: str) -> datetime:
     moment = datetime.fromisoformat(value)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=UTC)
-    return moment.astimezone(UTC).isoformat()
+    return moment.astimezone(UTC)
+
+
+def canonical_timestamp(value: str) -> str:
+    return moment_of(value).isoformat()
 
 
 def body_hash_v2(event: dict) -> str:
@@ -589,6 +612,150 @@ def check_checkpoint(checkpoint: dict, links: list[dict], keys: dict) -> None:
         )
 
 
+@dataclass
+class Stamps:
+    """What the timestamps say about the events in the export."""
+
+    count: int = 0
+    authorities: list[str] = field(default_factory=list)
+    # Every event up to `up_to` existed by `at`.
+    up_to: int = 0
+    at: datetime | None = None
+    late: list[int] = field(default_factory=list)  # first stamped over LATE_STAMP after their own time
+    ahead: list[int] = field(default_factory=list)  # they carry a time after their stamp
+    waiting: list[dict] = field(default_factory=list)  # events no stamp covers yet
+
+
+def stamped_checkpoints(export: dict, checkpoints: list[dict]) -> list[dict]:
+    """Every checkpoint with a stamp: the ones given, those listed for an
+    incident, and those logged in a full trail. Each stamp once, in order."""
+    logged = [e.get("payload") for e in export["events"] if e["event_type"] == "audit.checkpoint"]
+    found = [*checkpoints, *export.get("timestamps", []), *logged]
+    stamped = [cp for cp in found if isinstance(cp, dict) and cp.get("timestamp")]
+    return sorted({cp["timestamp"]["token"]: cp for cp in stamped}.values(), key=lambda cp: cp["seq"])
+
+
+def stamp_verifier(ca: bytes):
+    try:
+        from cryptography import x509
+        from cryptography.x509.verification import Store
+        from tsp_client import TSPVerifier
+    except ImportError as exc:
+        raise Failure("checking timestamps needs the tsp-client package (pip install tsp-client)") from exc
+    try:
+        return TSPVerifier(ca_store=Store(x509.load_pem_x509_certificates(ca)))
+    except ValueError as exc:
+        raise Failure("the --timestamp-ca file holds no PEM certificate") from exc
+
+
+def check_stamp(checkpoint: dict, links: list[dict], verifier) -> tuple[datetime, str]:
+    """When the checkpoint was stamped, and by whom."""
+    from cryptography.x509.oid import NameOID
+    from tsp_client import DigestMismatchError
+
+    stamp, seq = checkpoint["timestamp"], checkpoint["seq"]
+    if stamp.get("format") != STAMP_FORMAT:
+        raise Failure(f"the timestamp at event #{seq} has an unknown format {stamp.get('format')!r}")
+    fields = (*CHECKPOINT_SIGNED_FIELDS["corvin-audit-checkpoint/2"], "signature")
+    message = jcs({name: checkpoint[name] for name in fields}).encode("utf-8")
+    try:
+        # The certificates are checked as of the stamp's own time, so a stamp
+        # stays good after they expire.
+        result = verifier.verify(
+            base64.b64decode(stamp["token"]), message=message, verification_time="gen_time"
+        )
+    except DigestMismatchError as exc:
+        raise Failure(f"the timestamp at event #{seq} is not for the checkpoint it is on") from exc
+    except Exception as exc:  # a broken token raises whatever its parser raises
+        raise Failure(f"the timestamp at event #{seq} does not check out: {exc}") from exc
+    if not 0 <= seq <= len(links):
+        raise Failure(
+            f"a checkpoint timestamped at {result.gen_time:%Y-%m-%d %H:%M} UTC covers event #{seq}, but the "
+            f"chain ends at #{len(links)}: the newest events were deleted",
+            len(links) + 1,
+        )
+    if seq and links[seq - 1]["hash"] != checkpoint["hash"]:
+        raise Failure(
+            f"event #{seq} has a different hash from the checkpoint timestamped at "
+            f"{result.gen_time:%Y-%m-%d %H:%M} UTC: the chain was rewritten",
+            seq,
+        )
+    if abs(result.gen_time - moment_of(checkpoint["issued_at"])) > STAMP_TOLERANCE:
+        raise Failure(
+            f"the checkpoint at event #{seq} says it was signed at {checkpoint['issued_at']}, but the "
+            f"timestamp authority's clock said {result.gen_time.isoformat()}: it was dated back or forward"
+        )
+    subject = result.signing_certificate.subject
+    names = subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+    authority = str(names[0].value) if names else subject.rfc4514_string()
+    if (moment_of(stamp["time"]), stamp["authority"]) != (result.gen_time, authority):
+        raise Failure(f"the timestamp at event #{seq} says something else than its token")
+    return result.gen_time, authority
+
+
+def check_stamps(stamped: list[dict], links: list[dict], events: list[dict], ca: bytes) -> Stamps:
+    """Check every stamp, then find the first one to cover each event.
+    Checkpoints' own log entries are left out: on an idle system the last
+    one waits for the next activity."""
+    verifier, done = stamp_verifier(ca), Stamps(count=len(stamped))
+    first = {}  # by event number: the earliest time of the stamps from there on
+    earliest = None
+    for checkpoint in reversed(stamped):
+        at, authority = check_stamp(checkpoint, links, verifier)
+        if earliest is None:
+            done.up_to = checkpoint["seq"]
+        earliest = at if earliest is None else min(earliest, at)
+        first[checkpoint["seq"]] = earliest
+        if authority not in done.authorities:
+            done.authorities.insert(0, authority)
+    done.at = first.get(done.up_to)
+    covered = sorted(first)
+    for event in events:
+        if event["event_type"] == "audit.checkpoint":
+            continue
+        position = bisect.bisect_left(covered, event["seq"])
+        if position == len(covered):
+            done.waiting.append(event)
+            continue
+        wait = first[covered[position]] - moment_of(event["created_at"])
+        if wait > LATE_STAMP:
+            done.late.append(event["seq"])
+        elif wait < -STAMP_TOLERANCE:
+            done.ahead.append(event["seq"])
+    return done
+
+
+def span(seqs: list[int]) -> str:
+    return f"#{seqs[0]}" if len(seqs) == 1 else f"{len(seqs)} events between #{seqs[0]} and #{seqs[-1]}"
+
+
+def stamp_notes(stamps: Stamps) -> list[str]:
+    if not stamps.count:
+        return [
+            "no checkpoint here carries a timestamp, so when these events were recorded rests on Corvin's "
+            "own clock and key"
+        ]
+    notes = []
+    if stamps.late:
+        notes.append(
+            f"first timestamped more than a day after the time they carry: {span(stamps.late)}. Either they "
+            "are from before timestamps were turned on or while there were none, or they were added later "
+            "with an older date; this file cannot tell which"
+        )
+    if stamps.ahead:
+        notes.append(
+            f"dated after the timestamp that shows they were already there: {span(stamps.ahead)}. Corvin's "
+            "clock was wrong then"
+        )
+    if stamps.waiting:
+        since = moment_of(stamps.waiting[0]["created_at"])
+        notes.append(
+            f"newer than the last timestamp, so not covered by one yet: "
+            f"{span([e['seq'] for e in stamps.waiting])}, from {since:%Y-%m-%d %H:%M} UTC on"
+        )
+    return notes
+
+
 def check_manifest(export: dict, links: list[dict], keys: dict | None) -> bool:
     """Compare the export with what its manifest says it holds. Returns
     whether the manifest is signed; `keys` is None when there are none."""
@@ -654,10 +821,16 @@ class Checked:
     erased: dict[str, int]
     linkage_only: int
     complete_as_of: str | None = None  # when the signed manifest was made
+    stamps: Stamps | None = None  # None: not checked, for want of --timestamp-ca
     notes: list[str] = field(default_factory=list)
 
 
-def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | str | None) -> Checked:
+def check(
+    export: dict,
+    checkpoints: list[dict],
+    public_key_texts: list[str] | str | None,
+    timestamp_ca: bytes | None = None,
+) -> Checked:
     """Every check above; Failure at the first problem."""
     if export.get("format") not in EXPORT_FORMATS:
         raise Failure(f"not a Corvin audit export (format {export.get('format')!r})")
@@ -670,7 +843,10 @@ def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | s
 
     if export.get("checkpoint"):
         checkpoints = [export["checkpoint"], *checkpoints]
-    # The export's own checkpoint is usually in the stored file too: count each once.
+    stamped = stamped_checkpoints(export, checkpoints)
+    # The export's own checkpoint is usually in the stored file too: count each
+    # once. A separate signer's log has them without their timestamps.
+    checkpoints = [{k: v for k, v in cp.items() if k != "timestamp"} for cp in checkpoints]
     checkpoints = list({json.dumps(cp, sort_keys=True): cp for cp in checkpoints}.values())
     notes, keys = [], None
     manifest = export["manifest"] if isinstance(export.get("manifest"), dict) else {}
@@ -690,6 +866,16 @@ def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | s
     if not checkpoints:
         notes.append(
             "no checkpoints were checked; without them, deleting the newest events cannot be detected"
+        )
+
+    stamps = None
+    if timestamp_ca is not None:
+        stamps = check_stamps(stamped, links, events, timestamp_ca)
+        notes += stamp_notes(stamps)
+    elif stamped:
+        notes.append(
+            f"{len(stamped)} timestamp(s) by an outside authority were not checked; pass --timestamp-ca with "
+            "that authority's certificate"
         )
 
     # After the chain, and before the records: with an event missing, the
@@ -722,12 +908,18 @@ def check(export: dict, checkpoints: list[dict], public_key_texts: list[str] | s
         erased=erased_incidents(events),
         linkage_only=linkage_only,
         complete_as_of=complete_as_of,
+        stamps=stamps,
         notes=notes,
     )
 
 
-def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | str | None) -> str:
-    done = check(export, checkpoints, public_key_texts)
+def verify(
+    export: dict,
+    checkpoints: list[dict],
+    public_key_texts: list[str] | str | None,
+    timestamp_ca: bytes | None = None,
+) -> str:
+    done = check(export, checkpoints, public_key_texts, timestamp_ca)
     summary = (
         f"PASS: chain of {len(done.links)} events verified; {done.events_in_full} event(s) of {done.scope} "
         f"checked in full; {done.checkpoints} checkpoint(s) verified."
@@ -736,6 +928,11 @@ def verify(export: dict, checkpoints: list[dict], public_key_texts: list[str] | 
         summary += (
             f" The signed manifest shows that nothing was taken out of this file since Corvin made it at "
             f"{done.complete_as_of}."
+        )
+    if done.stamps is not None and done.stamps.count:
+        summary += (
+            f" {done.stamps.count} timestamp(s) by {', '.join(done.stamps.authorities)} verified: every "
+            f"event up to #{done.stamps.up_to} existed by {done.stamps.at:%Y-%m-%d %H:%M:%S} UTC."
         )
     if done.records is not None:
         summary += f" {done.records} record(s) match what the trail committed."
@@ -761,18 +958,26 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         help="an Ed25519 public key (base64) that signs checkpoints; repeat it for each key after a rotation",
     )
+    parser.add_argument(
+        "--timestamp-ca",
+        help="the timestamp authority's certificate (PEM), to check the timestamps on checkpoints",
+    )
     args = parser.parse_args(argv)
 
     try:
         with open(args.export, encoding="utf-8") as handle:
             export = json.load(handle)
         checkpoints = read_checkpoints(args.checkpoints) if args.checkpoints else []
+        timestamp_ca = None
+        if args.timestamp_ca:
+            with open(args.timestamp_ca, "rb") as handle:
+                timestamp_ca = handle.read()
     except (OSError, ValueError) as exc:
         print(f"ERROR: could not read the files: {exc}", file=sys.stderr)
         return 2
 
     try:
-        print(verify(export, checkpoints, args.public_key))
+        print(verify(export, checkpoints, args.public_key, timestamp_ca))
     except Failure as failure:
         where = f" at event #{failure.seq}" if failure.seq is not None else ""
         print(f"FAIL{where}: {failure}")

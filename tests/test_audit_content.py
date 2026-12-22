@@ -182,7 +182,7 @@ def test_exports_carry_the_content_and_the_script_checks_it(app_client, tmp_path
     incident_id = _incident(app_client)
     compliance = bearer(app_client, "compliance")
     export = app_client.get(f"/api/incidents/{incident_id}/audit/export", headers=compliance).json()
-    assert export["format"] == "corvin-audit-export/6"
+    assert export["format"] == "corvin-audit-export/7"
     created = next(e for e in export["events"] if e["event_type"] == "incident.created")
     assert created["summary"] == "" and created["payload"] == {} and len(created["content_mac"]) == 64
     assert "Jane Example" in created["content"]["summary"]

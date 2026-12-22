@@ -357,8 +357,6 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
             "last_completed_at": lease_service.last_completed(db, lease_service.REMINDERS),
         },
         residency={
-            "hosting_region": config.hosting_region,
-            "llm_region": settings.llm_provider_region,
             "environment_allows_non_eu": settings.allow_non_eu_llm,
             # Judged on the form's value so a re-rendered form stays consistent.
             "status": residency_status(settings, admin_allows_non_eu=values["allow_non_eu_llm"]),

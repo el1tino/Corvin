@@ -110,6 +110,13 @@ The choices behind Corvin, and why. What it does: [features.md](features.md).
     Checkpoints go only to https addresses (plain http only to this machine),
     never to link-local, multicast or reserved addresses, and redirects are
     not followed. Setup and key rotation: [`docs/audit-signer.md`](audit-signer.md).
+  - *Independent time.* The date on a checkpoint is Corvin's own, so an outside
+    timestamp authority (RFC 3161) can sign each checkpoint's hash with the
+    time on its clock. The stamp is stored next to the signed fields, so the
+    checkpoint format did not change. A checkpoint is never held back for want
+    of a stamp: the authority being down must not stop the evidence that does
+    not depend on it. The authority's certificate is pinned by the owner, not
+    taken from a list of public ones. Setup: [`docs/timestamps.md`](timestamps.md).
   - *A manifest in every export.* A chain link does not say which incident its
     event is about, so an event taken out of one incident's export used to go
     unnoticed. Every export now states its scope, how many events it holds,

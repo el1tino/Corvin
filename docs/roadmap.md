@@ -23,16 +23,10 @@ Updated 21 December 2026.
     readable report; every export of the trail is logged.
   - M5: a signed manifest in every export, so events taken out of the file
     show.
+  - M3: checkpoints timestamped by an outside authority (RFC 3161), so
+    history cannot be dated back.
 
-## Next: the rest of Phase 3
-
-One item is left:
-
-- **M3, independent time proof.** Timestamp checkpoints through an RFC 3161
-  authority. *Needs the owner:* which authority to use, and network access
-  to it from this environment.
-
-## Then, up to the brief's cut line
+## Next, up to the brief's cut line
 
 The brief says to stop adding features here and make Corvin presentable.
 

@@ -134,9 +134,27 @@ def test_production_refuses_the_owners_login_in_the_apps_environment(app_env, mo
 def test_production_refuses_when_the_role_cannot_be_checked(app_env, tmp_path, monkeypatch):
     from app.main import app
 
-    _use(monkeypatch, owner=None, app=f"sqlite:///{tmp_path / 'missing' / 'db.sqlite'}", APP_ENV="production")
+    nobody_there = "postgresql+psycopg://app:pw@127.0.0.1:1/corvin?connect_timeout=2"
+    _use(monkeypatch, owner=None, app=nobody_there, APP_ENV="production")
     with pytest.raises(RuntimeError, match="could not be checked"), TestClient(app):
         pass
+    _use(monkeypatch, owner=None, app=DB_OVERRIDE or f"sqlite:///{tmp_path / 'app.db'}")
+
+
+def test_production_refuses_sqlite(app_env, tmp_path, monkeypatch, caplog):
+    """Only Postgres has the triggers that stop an audit event being changed
+    or deleted, so SQLite is for development and tests."""
+    from app.main import app
+
+    _use(monkeypatch, owner=None, app=f"sqlite:///{tmp_path / 'prod.db'}", APP_ENV="production")
+    with (
+        pytest.raises(RuntimeError, match="the database is sqlite.*production needs Postgres"),
+        TestClient(app),
+    ):
+        pass
+    _use(monkeypatch, owner=None, app=f"sqlite:///{tmp_path / 'dev.db'}", APP_ENV="development")
+    with TestClient(app):
+        assert "production needs Postgres" not in caplog.text
     _use(monkeypatch, owner=None, app=DB_OVERRIDE or f"sqlite:///{tmp_path / 'app.db'}")
 
 

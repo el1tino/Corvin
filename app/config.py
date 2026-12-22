@@ -134,7 +134,6 @@ class Settings(BaseSettings):
     migration_database_url: str = ""
 
     jwt_secret_key: str = INSECURE_DEFAULT_JWT_SECRET
-    jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 480
 
     # The systems allowed to post alerts, as JSON: {"name": {"secrets":
@@ -247,9 +246,6 @@ class Settings(BaseSettings):
     llm_provider: Literal["anthropic", "vertex"] = "anthropic"
     vertex_project_id: str = ""
     vertex_region: str = ""
-    # Kept so an existing .env still loads, but only shown, never trusted:
-    # declaring "eu" does not make an endpoint EU-hosted.
-    llm_provider_region: str = "non-eu"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5-5"
     # low | medium | high | xhigh | max. Polishing prose is light work, so
@@ -258,7 +254,6 @@ class Settings(BaseSettings):
     anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
 
     default_timezone: str = "Europe/Brussels"
-    hosting_region: str = "EU"
 
     # Signed audit checkpoints (app/audit/checkpoint.py): the Ed25519 private
     # key, base64. Empty turns checkpoints off. Keep it out of the database
@@ -281,6 +276,11 @@ class Settings(BaseSettings):
     audit_checkpoint_file: str = ""
     audit_checkpoint_webhook_url: str = ""  # a secret if it carries a token
     audit_checkpoint_interval_seconds: int = 900  # 0: no in-app loop (use the CLI from cron)
+    # An RFC 3161 timestamp authority that stamps every checkpoint with its own
+    # clock (app/audit/timestamp.py, brief item M3), and the PEM file with the
+    # certificate its stamps must lead to. Both or neither.
+    audit_timestamp_url: str = ""
+    audit_timestamp_ca_file: str = ""
     # The token of the daily check on another host (scripts/daily_verify.py,
     # brief item M6). It opens the full audit export and nothing else; empty
     # turns that off.

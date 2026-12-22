@@ -1,5 +1,6 @@
 """Where audit evidence may be sent: the checkpoint webhook and the signer
-(brief item M2), and where the daily check collects it from (M6).
+(brief item M2) and the timestamp authority (M3), and where the daily check
+collects it from (M6).
 
 - HTTPS only; plain HTTP only to this machine (localhost, 127.0.0.0/8, ::1),
   where nothing crosses a network.
@@ -104,15 +105,13 @@ def post_json(
     """POST `body` as JSON to a URL that passed check_url. Returns the HTTP
     status and the answer's body, error statuses included; DeliveryError
     when nothing was delivered."""
-    return _send(
-        urllib.request.Request(
-            url,
-            data=json.dumps(body, sort_keys=True).encode("utf-8"),
-            headers={"Content-Type": "application/json", **(headers or {})},
-            method="POST",
-        ),
-        timeout,
-    )
+    data = json.dumps(body, sort_keys=True).encode("utf-8")
+    return post(url, data, headers={"Content-Type": "application/json", **(headers or {})}, timeout=timeout)
+
+
+def post(url: str, data: bytes, *, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
+    """post_json for a body that is not JSON; `headers` names its type."""
+    return _send(urllib.request.Request(url, data=data, headers=headers, method="POST"), timeout)
 
 
 def get(url: str, *, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:

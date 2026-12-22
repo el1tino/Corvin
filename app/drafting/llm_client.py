@@ -6,10 +6,9 @@ single choke point every drafting call goes through, so that guarantee
 can't be bypassed by a new call site forgetting to check it.
 
 Whether a provider counts as EU is decided by the endpoint the SDK client
-will really connect to, read back from the client itself. A declared region
-(LLM_PROVIDER_REGION) is not evidence: the Claude API at api.anthropic.com
-has no EU-only processing option, so it never counts as EU, whatever the
-setting says. Anything that is not on the EU list needs both consent keys.
+will really connect to, read back from the client itself. The Claude API at
+api.anthropic.com has no EU-only processing option, so it never counts as
+EU. Anything that is not on the EU list needs both consent keys.
 """
 
 from __future__ import annotations
@@ -245,8 +244,6 @@ class ResidencyStatus:
     endpoint: LlmEndpoint
     environment_allows_non_eu: bool
     admin_allows_non_eu: bool
-    # LLM_PROVIDER_REGION as set. Shown, never trusted.
-    declared_region: str = ""
 
     @property
     def provider_is_eu(self) -> bool:
@@ -271,16 +268,6 @@ class ResidencyStatus:
         return missing
 
     @property
-    def _declared_eu_note(self) -> str:
-        if self.provider_is_eu or self.declared_region.lower() != "eu":
-            return ""
-        where = self.endpoint.host or "no usable endpoint"
-        return (
-            f"LLM_PROVIDER_REGION=eu is set, but the endpoint in use ({where}) does not guarantee "
-            "EU processing, so it is treated as non-EU. "
-        )
-
-    @property
     def _keys_text(self) -> str:
         if self.allowed:
             return "the server environment permits non-EU providers and an admin confirmed it."
@@ -292,17 +279,14 @@ class ResidencyStatus:
         if self.provider_is_eu:
             return f"The endpoint in use ({self.endpoint.host}) is {self.endpoint.eu_guarantee}."
         keys = self._keys_text
-        return self._declared_eu_note + keys[0].upper() + keys[1:]
+        return keys[0].upper() + keys[1:]
 
     @property
     def reason(self) -> str:
         """The verdict and why, standing alone (API responses, logs)."""
         if self.provider_is_eu:
             return self.detail
-        verdict = "Allowed: " if self.allowed else "Blocked: "
-        if self._declared_eu_note:
-            return verdict + self.detail
-        return verdict + self._keys_text
+        return ("Allowed: " if self.allowed else "Blocked: ") + self._keys_text
 
 
 def residency_status(
@@ -312,7 +296,6 @@ def residency_status(
         endpoint=endpoint or resolve_endpoint(settings),
         environment_allows_non_eu=settings.allow_non_eu_llm,
         admin_allows_non_eu=admin_allows_non_eu,
-        declared_region=settings.llm_provider_region,
     )
 
 

@@ -6,7 +6,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -30,6 +30,7 @@ from .api.routes_webhook import router as webhook_router
 from .audit import records
 from .audit.checkpoint import SigningKeyError, load_signing_key
 from .audit.content import IncidentErased
+from .audit.timestamp import SECONDS_BETWEEN_STAMPS
 from .auth.deps import LoginRequired, PasswordChangeRequired
 from .auth.origin import cross_site_refusal, is_cross_site
 from .auth.routes import router as auth_router
@@ -117,9 +118,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     checkpoint_interval = settings.audit_checkpoint_interval_seconds
     if sinks and checkpoint_interval > 0:
         logger.info(
-            "Signed audit checkpoints on (%s), every %ss",
+            "Signed audit checkpoints on (%s), every %ss%s",
             ", ".join(sink.name for sink in sinks),
             checkpoint_interval,
+            f", timestamped by {urlsplit(settings.audit_timestamp_url).hostname}"
+            if settings.audit_timestamp_url
+            else "",
         )
         checkpoints = asyncio.create_task(_checkpoint_loop(CheckpointJob(sinks), checkpoint_interval))
     try:
@@ -135,18 +139,25 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 def _check_database_role(settings: Settings) -> None:
     """The app must not be able to switch off the audit trail's triggers
     (brief item M4). Production refuses to start when it could, or when that
-    cannot be checked; anywhere else it is a warning."""
+    cannot be checked; anywhere else it is a warning. It also refuses SQLite,
+    which has no such triggers."""
     problems = []
     if settings.migration_database_url:
         problems.append("MIGRATION_DATABASE_URL, the login of the tables' owner, is in the app's environment")
     try:
-        with get_engine().connect() as conn:
+        engine = get_engine()
+        with engine.connect() as conn:
             powers = powers_over_audit_trail(conn)
     except SQLAlchemyError as exc:
         problems.append(f"the role in DATABASE_URL could not be checked ({exc})")
     else:
         if powers:
             problems.append(f"the role in DATABASE_URL {', '.join(powers)}")
+        if settings.is_production and engine.dialect.name != "postgresql":
+            problems.append(
+                f"the database is {engine.dialect.name}, where nothing stops an audit event being "
+                "changed or deleted (production needs Postgres)"
+            )
     if not problems:
         return
     message = f"The app's database access could undo the audit trail's protection: {'; '.join(problems)}"
@@ -204,7 +215,8 @@ def _checkpoint_pass(job: CheckpointJob) -> None:
 async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
     """Like the reminder loop: blocking work in a worker thread, and a
     failed pass is logged (as an error: tampering evidence is at stake), not
-    fatal. A confirmation, submission or closure wakes it early (brief item M2)."""
+    fatal. A confirmation, submission or closure wakes it early (brief item M2),
+    but a timestamp authority is not asked twice in quick succession (M3)."""
     while True:
         try:
             await asyncio.to_thread(_checkpoint_pass, job)
@@ -212,6 +224,8 @@ async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
             logger.error("Audit checkpoint failed: %s", exc)
         except Exception:
             logger.exception("Audit checkpoint pass failed")
+        if get_settings().audit_timestamp_url:
+            await asyncio.sleep(SECONDS_BETWEEN_STAMPS)
         await wait_for_wake(interval_seconds)
 
 

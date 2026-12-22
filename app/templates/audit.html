@@ -55,6 +55,11 @@
         {% endif %}
         <dt>Last checkpoint</dt>
         <dd>{% if signing.last %}event #{{ signing.last.seq }}, signed {{ signing.last_issued_at|localtime(tz, '%Y-%m-%d %H:%M') }}{% else %}<span class="muted">none yet</span>{% endif %}</dd>
+        <dt>Independent time</dt>
+        <dd>{% if not signing.timestamps_from %}<span class="muted">off: the times rest on this server's clock alone (see <code>docs/timestamps.md</code>)</span>
+          {%- elif signing.last_stamped_at %}{{ signing.last.timestamp.authority }} stamped the last checkpoint at {{ signing.last_stamped_at|localtime(tz, '%Y-%m-%d %H:%M') }}
+          {%- elif signing.last %}<strong>The last checkpoint has no timestamp</strong> from {{ signing.timestamps_from }}: its event below says why. The next scheduled checkpoint tries again.
+          {%- else %}from {{ signing.timestamps_from }}, with the first checkpoint{% endif %}</dd>
       </dl>
     {% else %}
       <p class="muted">Off. Without signed checkpoints stored elsewhere, deleting the newest events cannot be detected.
@@ -63,7 +68,8 @@
       {% if signing.last %}<p class="muted">The last checkpoint was at event #{{ signing.last.seq }}, signed {{ signing.last_issued_at|localtime(tz, '%Y-%m-%d %H:%M') }}.</p>{% endif %}
     {% endif %}
     <p class="muted">Anyone can check an export without Corvin: <code>python verify_audit_export.py EXPORT.json --checkpoints FILE.jsonl --public-key KEY</code>
-      (repeat <code>--public-key</code> for each key after a rotation; the script is <code>scripts/verify_audit_export.py</code> in the Corvin repository).</p>
+      (repeat <code>--public-key</code> for each key after a rotation; add <code>--timestamp-ca FILE</code> to check the
+      timestamps; the script is <code>scripts/verify_audit_export.py</code> in the Corvin repository).</p>
   </div>
   {% if signing.on %}
   <div class="verify-actions">

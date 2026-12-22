@@ -12,6 +12,8 @@ from ..config import get_settings
 from ..models import User
 
 SESSION_COOKIE = "corvin_session"
+# The only algorithm session tokens are signed with and accepted in.
+JWT_ALGORITHM = "HS256"
 
 
 def hash_password(password: str) -> str:
@@ -38,7 +40,7 @@ def create_access_token(subject: str, extra_claims: dict[str, Any] | None = None
     settings = get_settings()
     expire = datetime.now(UTC) + timedelta(minutes=settings.access_token_expire_minutes)
     to_encode: dict[str, Any] = {"sub": subject, "exp": expire, **(extra_claims or {})}
-    return jwt.encode(to_encode, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+    return jwt.encode(to_encode, settings.jwt_secret_key, algorithm=JWT_ALGORITHM)
 
 
 def issue_token(user: User) -> str:
@@ -52,14 +54,14 @@ def issue_token(user: User) -> str:
 def decode_access_token(token: str) -> dict[str, Any] | None:
     """Claims of a valid token, or None for anything else.
 
-    `algorithms` is pinned to the one configured algorithm, so a token
+    `algorithms` is pinned to the one Corvin signs with, so a token
     signed with any other (including `none`) is rejected rather than
     trusted. InvalidTokenError covers expiry, bad signatures, a wrong
     algorithm and malformed input alike.
     """
     settings = get_settings()
     try:
-        return jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+        return jwt.decode(token, settings.jwt_secret_key, algorithms=[JWT_ALGORITHM])
     except jwt.InvalidTokenError:
         return None
 
