@@ -29,8 +29,6 @@ from .delivery import DeliveryError, DestinationError, check_url, post_json
 from .hashing import HASH_ALG
 from .manifest import manifest_signature_valid, sign_manifest
 
-MIN_SIGNER_TOKEN_BYTES = 32
-
 
 class SignerConfigError(ValueError):
     """The signing settings cannot work; raised at startup."""
