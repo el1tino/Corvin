@@ -55,7 +55,7 @@ class DashboardRow:
     next_action: NextAction
     is_overdue: bool
     is_due_soon: bool
-    # Before sign-off, the soonest provisional deadline (brief item C8). It
+    # The soonest provisional deadline of a regime nobody has settled (brief item C8). It
     # sorts the row but never counts as overdue or due soon: those are for
     # confirmed, statutory deadlines.
     provisional: ProvisionalDeadline | None = None
@@ -132,6 +132,12 @@ def next_action(
         nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
     ):
         return NextAction("Check a decision", signoff)
+    # The same for a regime the confirmed decision left undecided.
+    if (undecided := approval_service.undecided_regimes(incident)) and (
+        nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
+    ):
+        regimes = " and ".join(f.upper() for f in undecided)
+        return NextAction(f"Decide {regimes}: facts are missing", signoff)
 
     if not any(r["result"] == "reportable" for r in latest.results.values()):
         return NextAction("Nothing to notify; close when resolved", "info")

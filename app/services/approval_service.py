@@ -235,6 +235,16 @@ def contested_regimes(incident: Incident) -> list[str]:
     return found
 
 
+def undecided_regimes(incident: Incident) -> list[str]:
+    """The regimes the governing decision left undecided, because a fact it
+    needed was unknown. Nobody has settled that they are not reportable, so
+    they keep their provisional deadlines too."""
+    run = _governing_run(incident)
+    if run is None:
+        return []
+    return [f for f, result in run.results.items() if result["result"] == "needs_human_input"]
+
+
 def blocking(incident: Incident) -> list[Approval]:
     """Checks that keep the incident open: waiting for a second person and
     not settled on the emergency path."""

@@ -528,13 +528,9 @@ def incident_detail(
         },
         clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
         provisional=clock_service.provisional_deadlines(incident, profile),
-        provisional_note=(
-            clock_service.CHECK_PENDING_NOTE
-            if incident.classification_confirmed_at
-            else clock_service.PROVISIONAL_NOTE
-        ),
+        provisional_note=clock_service.provisional_note(incident),
         no_awareness_note=clock_service.NO_AWARENESS_NOTE,
-        missing_facts=({} if incident.classification_confirmed_at else _labelled_missing_facts(latest_run)),
+        missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
         major_at=major_at,
         awareness_to_major=(

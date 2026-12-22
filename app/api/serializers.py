@@ -61,17 +61,15 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
 
 
 def serialize_provisional(incident: Incident, profile: dict) -> dict[str, Any] | None:
-    """Before sign-off, the provisional deadlines and the facts that could
-    still change an open outcome (brief item C8); None once a person has
-    confirmed a classification, or for a closed incident."""
+    """The provisional deadlines and the facts that could still change an
+    open outcome (brief item C8); None once a confirmed decision has settled
+    every regime, or for a closed incident."""
     provisional = clock_service.provisional_deadlines(incident, profile)
     if not provisional:
         return None
     latest = incident_service.latest_classification_run(incident)
     results = latest.results if latest else {}
-    note = clock_service.PROVISIONAL_NOTE
-    if incident.classification_confirmed_at is not None:
-        note = clock_service.CHECK_PENDING_NOTE
+    note = clock_service.provisional_note(incident)
     if incident.awareness_at is None:
         note = f"{note} {clock_service.NO_AWARENESS_NOTE}"
     return {
@@ -88,10 +86,7 @@ def serialize_provisional(incident: Incident, profile: dict) -> dict[str, Any] |
             }
             for p in provisional
         ],
-        # Before sign-off only: a confirmed decision has settled the open outcomes.
-        "missing_facts": {}
-        if incident.classification_confirmed_at
-        else incident_service.missing_facts(latest),
+        "missing_facts": incident_service.missing_facts(latest),
     }
 
 

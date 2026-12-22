@@ -342,6 +342,25 @@ CHECK_PENDING_NOTE = (
     "decision yet, or disagreed with it. Until it is settled, these are the earliest the deadlines can fall "
     "if the regime is reportable after all: provisional, not a confirmed legal deadline."
 )
+UNDECIDED_NOTE = (
+    "The confirmed classification left {regimes} undecided, because facts are missing. Until that is "
+    "decided, these are the earliest the deadlines can fall if it is reportable: provisional, not a "
+    "confirmed legal deadline. Add the facts, then run and confirm the classification again."
+)
+
+
+def provisional_note(incident: Incident) -> str:
+    """Why this incident's deadlines are provisional, for the page and the API."""
+    if incident.classification_confirmed_at is None:
+        return PROVISIONAL_NOTE
+    notes = []
+    if approval_service.contested_regimes(incident):
+        notes.append(CHECK_PENDING_NOTE)
+    if undecided := approval_service.undecided_regimes(incident):
+        notes.append(UNDECIDED_NOTE.format(regimes=" and ".join(f.upper() for f in undecided)))
+    return " ".join(notes)
+
+
 # The deadlines the sign-off reminders escalate towards: the 24-hour ones.
 FIRST_REPORTS = {("dora", "Initial notification"), ("nis2", "Early warning")}
 
@@ -363,8 +382,9 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     classification, soonest first, for every regime the profile says
     applies. What an unconfirmed run found does not hide a regime: only a
     confirmed decision can settle that one is not reportable. Once a
-    decision is confirmed, only the regimes it found not reportable whose
-    second-person check is not settled keep theirs (brief item C6).
+    decision is confirmed, two kinds of regime keep theirs: one it found not
+    reportable whose second-person check is not settled (brief item C6), and
+    one it left undecided because a fact was unknown.
 
     Only the deadlines that run from the incident itself are shown; the
     later ones run from a report being sent. DORA's initial notification
@@ -379,11 +399,14 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
         return []
     anchor_event = "awareness" if incident.awareness_at else "detection"
     if incident.classification_confirmed_at is not None:
-        contested = approval_service.contested_regimes(incident)
-        if not contested:
+        unsettled = {
+            *approval_service.contested_regimes(incident),
+            *approval_service.undecided_regimes(incident),
+        }
+        if not unsettled:
             return []
         profile = incident.regulatory_profile or profile
-        applies = contested.__contains__
+        applies = unsettled.__contains__
     else:
         applies = applicability_service.assess(
             profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")

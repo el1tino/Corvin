@@ -334,16 +334,19 @@ def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: 
     else:
         when = relative_due(reminder.due_at, now)
         status = f"is at {local} ({when})"
-    opening = (
-        f"Classification not confirmed for incident {name}. "
-        f"Its earliest provisional deadline, {what}, {status}."
-    )
-    subject = f"Corvin: classification not confirmed, provisional deadline {when}"
+    regime = first.framework.upper()
+    if first.framework in approval_service.undecided_regimes(reminder.incident):
+        subject = f"Corvin: {regime} undecided, provisional deadline {when}"
+        opening = f"The confirmed classification of incident {name} left {regime} undecided."
+        until = f"Add the missing facts, then run and confirm the classification again to settle {regime}."
+    else:
+        subject = f"Corvin: classification not confirmed, provisional deadline {when}"
+        opening = f"Classification not confirmed for incident {name}."
+        until = "No deadline clock runs until a person confirms the classification."
     lines = [
-        opening,
+        f"{opening} Its earliest provisional deadline, {what}, {status}.",
         "This is a provisional deadline, not a confirmed legal deadline: it is the earliest the deadline can "
-        "fall if the incident is reportable. No deadline clock runs until a person confirms the "
-        "classification.",
+        f"fall if the incident is reportable. {until}",
     ]
     return subject, "\n".join(lines)
 

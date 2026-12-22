@@ -396,7 +396,7 @@
 {% if provisional %}
 <section class="card provisional-card" aria-labelledby="provisional-heading">
   {% set result_label = 'Result' if incident.classification_confirmed_at else 'Unconfirmed result' %}
-  <h3 id="provisional-heading">Provisional deadlines <span class="badge badge-provisional">{{ 'not checked' if incident.classification_confirmed_at else 'not confirmed' }}</span></h3>
+  <h3 id="provisional-heading">Provisional deadlines <span class="badge badge-provisional">{{ 'not settled' if incident.classification_confirmed_at else 'not confirmed' }}</span></h3>
   <p>{{ provisional_note }}</p>
   {% if not incident.awareness_at %}<p class="flash flash-warn" role="note">{{ no_awareness_note }}</p>{% endif %}
   <div class="table-wrap">
