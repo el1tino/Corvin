@@ -10,11 +10,13 @@ from datetime import timedelta
 from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import DataError, InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -383,6 +385,24 @@ async def _http_error(request: Request, exc: StarletteHTTPException):
             "The link may be mistyped, or what it led to no longer exists.",
         )
     return _error_page(request, exc.status_code, "That did not work", str(exc.detail))
+
+
+@app.exception_handler(DataError)
+async def _cannot_be_stored(request: Request, exc: DataError):
+    """Postgres refuses a zero byte in any text, and a text longer than its
+    column. Nothing was saved. Logged as an error all the same: a form that
+    lets a person get this far lacks a check of its own."""
+    logger.error("The database refused a value during %s %s: %s", request.method, request.url.path, exc)
+    detail = "Something in this request cannot be stored or searched for. Nothing was saved."
+    return await _http_error(request, StarletteHTTPException(400, detail))
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid(request: Request, exc: RequestValidationError):
+    """FastAPI's own answer, without the values it was sent: one can be a
+    password, or something JSON cannot carry back (NaN, half a character)."""
+    problems = [{k: v for k, v in error.items() if k != "input"} for error in exc.errors()]
+    return JSONResponse({"detail": jsonable_encoder(problems)}, status_code=422)
 
 
 @app.exception_handler(LoginRequired)

@@ -69,7 +69,7 @@ def list_audit_events(
     kind: str = Query(default="all", description="all, incidents, accounts, settings or verifications"),
     q: str = Query(default="", max_length=audit_log_service.MAX_QUERY_LENGTH),
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=10**9),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.VIEW_AUDIT_TRAIL)),
 ) -> list[dict]:

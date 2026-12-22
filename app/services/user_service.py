@@ -74,6 +74,15 @@ def _audit(db: Session, event_type: str, summary: str, payload: dict, actor: Use
     )
 
 
+def _checked_name(full_name: str) -> str:
+    full_name = full_name.strip()
+    if not full_name:
+        raise UserError("Enter the person's name.")
+    if len(full_name) > 200:
+        raise UserError("Enter a name of at most 200 characters.")
+    return full_name
+
+
 def create_user(
     db: Session, *, email: str, full_name: str, role: Role, password: str, actor: User | None
 ) -> User:
@@ -81,11 +90,11 @@ def create_user(
     if actor is not None:
         permissions.require(actor, Action.MANAGE_USERS)
     email = normalize_email(email)
-    full_name = full_name.strip()
-    if "@" not in email or len(email) > 320:
+    if "@" not in email:
         raise UserError("Enter a valid email address.")
-    if not full_name:
-        raise UserError("Enter the person's name.")
+    if len(email) > 320:
+        raise UserError("Enter an email address of at most 320 characters.")
+    full_name = _checked_name(full_name)
     if find_by_email(db, email) is not None:
         raise UserExists("An account with that email already exists.")
     if problem := password_problem(password, email):
@@ -120,9 +129,7 @@ def update_user(
     """Change name and role; returns the changes. A role change ends the
     user's sessions so the new permissions apply at once."""
     permissions.require(actor, Action.MANAGE_USERS)
-    full_name = full_name.strip()
-    if not full_name:
-        raise UserError("Enter the person's name.")
+    full_name = _checked_name(full_name)
     if user.role is Role.ADMIN and role is not Role.ADMIN and user.is_active and _active_admins(db) <= 1:
         raise UserError("This is the only active admin. Make someone else an admin first.")
 

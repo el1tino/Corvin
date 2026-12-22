@@ -35,7 +35,7 @@ def list_incidents(
     q: str = Query(default="", max_length=200, description="Search title, description, source and ID"),
     status_filter: Literal["open", "closed"] | None = Query(default=None, alias="status"),
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=10**9),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.VIEW)),
 ) -> list[dict]:
@@ -191,7 +191,7 @@ def confirm_incident_classification(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except approval_service.ApprovalReasonError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
-    except ValueError as exc:
+    except incident_service.RunNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return serialize_incident(incident)
 

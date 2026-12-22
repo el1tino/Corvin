@@ -68,7 +68,7 @@ from ..services.permissions import Action
 from ..services.user_service import end_sessions
 from . import form_times, incident_view
 from .deps import get_customer_config
-from .forms import posted_form, text
+from .forms import page_number, posted_form, text
 
 router = APIRouter(tags=["dashboard"])
 templates = Jinja2Templates(directory="app/templates")
@@ -281,8 +281,7 @@ def dashboard(
         db,
         view=view,
         query=q,
-        # A hand-edited ?page=abc shows the first page rather than an error.
-        page=int(page) if page.isdigit() else 1,
+        page=page_number(page),
         now=now,
     )
     return _render(
@@ -919,6 +918,7 @@ def incident_confirm_submit(
     try:
         incident_service.confirm_classification(db, incident, run_id, user, reason=reason)
     except (
+        incident_service.RunNotFoundError,
         incident_service.StaleClassificationError,
         incident_service.ProposalPendingError,
         approval_service.ApprovalReasonError,

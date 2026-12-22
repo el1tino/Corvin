@@ -867,6 +867,10 @@ def reject_fact_proposal(db: Session, incident: Incident, actor: User, *, reason
     return incident
 
 
+class RunNotFoundError(LookupError):
+    """The classification to confirm is not one of this incident's."""
+
+
 class StaleClassificationError(Exception):
     """Raised when confirming a run whose facts snapshot no longer matches
     the incident's current facts. The facts were edited after this run,
@@ -889,7 +893,7 @@ def confirm_classification(
         )
     ).scalar_one_or_none()
     if run is None:
-        raise ValueError("Classification run not found for this incident")
+        raise RunNotFoundError("Classification run not found for this incident")
     if incident.fact_proposal:
         raise ProposalPendingError(
             "Facts from a repeat alert are waiting: accept or reject them before confirming"
