@@ -134,7 +134,7 @@
             {% if row.next_action.tone == 'done' %}
               <span class="action action-done">{{ row.next_action.label }}</span>
             {% else %}
-              <a class="action action-{{ row.next_action.tone }}" href="{{ url }}">{{ row.next_action.label }}</a>
+              <a class="action action-{{ row.next_action.tone }}" href="{{ url }}{{ '#' ~ row.next_action.section if row.next_action.section }}">{{ row.next_action.label }}</a>
             {% endif %}
           </td>
           <td class="cell-status" data-label="Status"><span class="badge badge-{{ row.incident.status.value }}">{{ row.incident.status.value.replace('_', ' ') }}</span></td>

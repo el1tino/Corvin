@@ -144,9 +144,14 @@
   <a href="{{ audit_url(kind) }}">Clear search</a></p>
 {% endif %}
 
+{% if hidden %}
+<p class="muted hidden-events">{{ hidden }}{{ ' matching' if q }} record commitment{{ '' if hidden == 1 else 's' }} (the keyed hashes that
+  make a change outside Corvin show) {{ 'is' if hidden == 1 else 'are' }} not listed here. <a href="{{ audit_url('all', q) }}">Show everything</a></p>
+{% endif %}
+
 <div class="card card-flush">
   {% if not page.events %}
-    <div class="empty"><p>No events {% if q or kind != 'all' %}match this filter{% else %}yet{% endif %}.</p></div>
+    <div class="empty"><p>No events {% if q or kind != 'activity' %}match this filter{% else %}yet{% endif %}.</p></div>
   {% else %}
   <div class="table-wrap">
     <table class="audit-table">

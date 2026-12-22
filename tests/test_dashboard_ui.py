@@ -144,7 +144,7 @@ def test_full_walkthrough_through_the_html_forms(app_client):
         follow_redirects=False,
     )
     assert "Draft%20updated" in resp.headers["location"]
-    assert "0 open placeholder" in app_client.get(url).text
+    assert "no open placeholders" in app_client.get(url).text
 
     resp = app_client.post(f"{url}/drafts/{draft_id}/export", data={"fmt": "pdf"})
     assert resp.status_code == 200 and resp.content[:5] == b"%PDF-"
@@ -205,15 +205,19 @@ def test_missing_incident_and_draft_redirect_with_error(app_client):
     assert "err=" in resp.headers["location"]
 
 
-def test_deadline_tables_scroll_inside_the_card_on_small_screens(app_client):
-    # Four columns plus the weekend-rule notes are wider than a phone; the
-    # tables scroll inside their card instead of widening the whole page.
+def test_deadline_tables_fit_a_phone(app_client):
+    # Four columns plus the weekend-rule notes are wider than a phone: there
+    # the rows stack, each cell under its label, and a table that is still
+    # too wide scrolls inside its card instead of widening the page.
     from conftest import classify_and_confirm, post_webhook
 
     incident = post_webhook(app_client)
     classify_and_confirm(app_client, incident["id"], bearer(app_client, "compliance"))
     login(app_client)
     html = app_client.get(f"/incidents/{incident['id']}").text
-    clock_tables = re.findall(r"<table>\s*<thead><tr><th>Milestone</th>", html)
-    wrapped = re.findall(r'<div class="table-wrap">\s*<table>\s*<thead><tr><th>Milestone</th>', html)
-    assert clock_tables and len(wrapped) == len(clock_tables)
+    tables = re.findall(r'<table class="stack-table clock-table">.*?</table>', html, re.S)
+    wrapped = re.findall(r'<div class="table-wrap">\s*<table class="stack-table clock-table">', html)
+    assert tables and len(wrapped) == len(tables)
+    for table in tables:
+        cells = re.findall(r"<td[^>]*>", table)
+        assert cells and all("data-label=" in cell for cell in cells)

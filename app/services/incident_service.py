@@ -504,15 +504,14 @@ def _set_times(
         incident.awareness_confirmed_by_id = actor.id if confirmed else None
         incident.awareness_confirmed_at = datetime.now(UTC) if confirmed else None
     described = "; ".join(
-        f"{name.replace('_at', '').replace('detected', 'detection')} time "
-        f"{change['from'] or 'unset'} -> {change['to'] or 'unset'}"
+        f"the {_TIME_NAMES[name]} from {_shown(change['from'])} to {_shown(change['to'])}"
         for name, change in timestamp_changes.items()
     )
     append_event(
         db,
         event_type="incident.timestamps_changed",
         summary=(
-            f"{actor.display_label()} changed {described} (deadlines move with these)"
+            f"{actor.display_label()} changed {described} (the deadlines move with it)"
             + (f", {how}" if how else "")
         ),
         payload=timestamp_changes,

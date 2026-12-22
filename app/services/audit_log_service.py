@@ -43,7 +43,9 @@ MAX_QUERY_LENGTH = 200
 
 # What the filter tabs mean, by event-type prefix.
 KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "all": ("All", ()),
+    # What the Audit page opens on: everything but the record commitments,
+    # which are half the trail and say nothing to a reader.
+    "activity": ("Activity", ()),
     "incidents": ("Incidents", ("incident.", "classification.", "draft.", "reminder.")),
     "accounts": ("Accounts", ("user.",)),
     "settings": ("Settings", ("config.",)),
@@ -53,8 +55,10 @@ KINDS: dict[str, tuple[str, tuple[str, ...]]] = {
     # The keyed hashes committing incidents, classification runs, drafts
     # and checks to the chain (brief item H4).
     "records": ("Record commitments", ("records.",)),
+    "all": ("Everything", ()),
 }
 DEFAULT_KIND = "all"
+PAGE_KIND = "activity"
 
 # The daily check from another host (scripts/daily_verify.py). It has a token,
 # not an account.
@@ -78,13 +82,16 @@ class AuditPage:
         return min(self.number * self.size, self.total)
 
 
-def normalize_kind(kind: str | None) -> str:
-    return kind if kind in KINDS else DEFAULT_KIND
+def normalize_kind(kind: str | None, default: str = DEFAULT_KIND) -> str:
+    return kind if kind in KINDS else default
 
 
 def filter_clause(db: Session, kind: str, query: str) -> ColumnElement[bool]:
     clauses = []
-    prefixes = KINDS[normalize_kind(kind)][1]
+    kind = normalize_kind(kind)
+    prefixes = KINDS[kind][1]
+    if kind == "activity":
+        clauses.append(~AuditEvent.event_type.startswith("records.", autoescape=True))
     if prefixes:
         clauses.append(or_(*(AuditEvent.event_type.startswith(p, autoescape=True) for p in prefixes)))
     term = query.strip()[:MAX_QUERY_LENGTH]

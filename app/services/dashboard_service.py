@@ -45,6 +45,8 @@ class NextAction:
     # urgent: a deadline has passed; action: a person must act; info: nothing
     # required yet; done: nothing left to do.
     tone: str
+    # The section of the incident page where it is done ("" for the top).
+    section: str = ""
 
 
 @dataclass
@@ -102,7 +104,7 @@ def next_action(
         if incident.closure_exception and nearest is not None:
             milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
             tone = "urgent" if nearest.deadline.due_at < now else "action"
-            return NextAction(f"Closed with an exception; {milestone} still open", tone)
+            return NextAction(f"Closed with an exception; {milestone} still open", tone, "drafts")
         return NextAction("Closed", "done")
 
     # A confirmed decision under review after a material change (brief
@@ -110,46 +112,46 @@ def next_action(
     if incident.review_due_at is not None:
         tone = "urgent" if incident.review_due_at < now else "action"
         if incident.fact_proposal:
-            return NextAction("Review facts from a repeat alert", tone)
+            return NextAction("Review facts from a repeat alert", tone, "review")
         if approval_service.disagreed(incident):
-            return NextAction("A second person disagreed: re-confirm it", tone)
-        return NextAction("Facts changed the classification: re-confirm it", tone)
+            return NextAction("A second person disagreed: re-confirm it", tone, "review")
+        return NextAction("Facts changed the classification: re-confirm it", tone, "review")
 
     # Before sign-off, urgent once the earliest provisional deadline passed.
     signoff = "urgent" if provisional is not None and provisional.deadline.due_at < now else "action"
     latest = incident_service.latest_classification_run(incident)
     if latest is None:
-        return NextAction("Run classification", signoff)
+        return NextAction("Run classification", signoff, "classification")
     if latest.facts_snapshot != incident.facts:
-        return NextAction("Facts changed: re-run classification", signoff)
+        return NextAction("Facts changed: re-run classification", signoff, "classification")
     if profile_service.run_is_behind(incident, latest):
-        return NextAction("Profile corrected: re-run classification", "action")
+        return NextAction("Profile corrected: re-run classification", "action", "classification")
     if not latest.is_confirmed:
-        return NextAction("Confirm classification", signoff)
+        return NextAction("Confirm classification", signoff, "classification")
     # A "not reportable" decision waiting for a second person (brief item
     # C6), unless a statutory deadline falls before its provisional one.
     if approval_service.contested_regimes(incident) and (
         nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
     ):
-        return NextAction("Check a decision", signoff)
+        return NextAction("Check a decision", signoff, "checks")
     # The same for a regime the confirmed decision left undecided.
     if (undecided := approval_service.undecided_regimes(incident)) and (
         nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
     ):
         regimes = " and ".join(f.upper() for f in undecided)
-        return NextAction(f"Decide {regimes}: facts are missing", signoff)
+        return NextAction(f"Decide {regimes}: facts are missing", signoff, "facts")
 
     if not any(r["result"] == "reportable" for r in latest.results.values()):
-        return NextAction("Nothing to notify; close when resolved", "info")
+        return NextAction("Nothing to notify; close when resolved", "info", "closing")
     if nearest is None:
         if incident.awareness_at is None:
-            return NextAction("Set the awareness time to start the clocks", "action")
-        return NextAction("All notifications submitted", "done")
+            return NextAction("Set the awareness time to start the clocks", "action", "times")
+        return NextAction("All notifications submitted; close when resolved", "done", "closing")
 
     milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
     tone = "urgent" if nearest.deadline.due_at < now else "action"
     if (nearest.framework, nearest.deadline.label) in clock_service.unchecked_milestones(incident):
-        return NextAction("Check a recorded submission", tone)
+        return NextAction("Check a recorded submission", tone, "checks")
     # Where the stage's drafts are on the way to the authority (brief item H1).
     statuses = {d.status for d in incident.drafts if d.stage.value == nearest.stage}
     if DraftStatus.APPROVED in statuses:
@@ -160,7 +162,7 @@ def next_action(
         verb = "Correct"
     else:
         verb = "Draft"
-    return NextAction(f"{verb} {milestone}", tone)
+    return NextAction(f"{verb} {milestone}", tone, "drafts")
 
 
 def build_row(incident: Incident, now: datetime, settings_profile: dict | None = None) -> DashboardRow:

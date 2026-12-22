@@ -6,8 +6,8 @@
 {% set held = c.kind in held_kinds %}
 {% set erasure = c.kind in erasure_kinds %}
 <article class="check check-{{ item.state }}">
-  <h4>{{ check_kind_labels.get(c.kind, c.kind) }}{% if submission %}: {{ c.payload.get('milestone') }}{% elif regimes %}: {{ regimes }}{% endif %}
-    <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h4>
+  <h3>{{ check_kind_labels.get(c.kind, c.kind) }}{% if submission %}: {{ c.payload.get('milestone') }}{% elif regimes %}: {{ regimes }}{% endif %}
+    <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h3>
   <p>{{ c.summary }}.</p>
   <dl class="check-facts">
     <dt>{{ 'Recorded by' if submission else ('Asked by' if held or erasure else 'Decided by') }}</dt>
