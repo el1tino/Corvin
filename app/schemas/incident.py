@@ -59,8 +59,21 @@ class ApprovalEmergencyIn(RequestBody):
 
 
 class DraftGenerateIn(RequestBody):
+    """`rest_to_follow`, for the GDPR notification only: say of what is not
+    known yet that it will follow (GDPR Article 33(4))."""
+
     framework: str
     stage: str
+    rest_to_follow: bool = False
+
+
+class IndividualsExemptionIn(RequestBody):
+    """Why the people affected by a breach need not be told one by one: one
+    of individuals_service.CONDITIONS, and a reason. A second person must
+    agree."""
+
+    condition: str = Field(max_length=40)
+    reason: str = Field(default="", max_length=5000)
 
 
 class DraftUpdateIn(RequestBody):

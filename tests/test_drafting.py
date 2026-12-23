@@ -23,6 +23,7 @@ def _context(**facts_overrides):
             "nis2_csirt_or_authority_contact": "",
             "gdpr_supervisory_authority_name": "",
             "gdpr_supervisory_authority_contact": "",
+            "gdpr_dpo_contact": "",
         },
         "timestamps": {
             "detected_at": "2026-01-10 08:00:00",
@@ -39,7 +40,16 @@ def _context(**facts_overrides):
         "form": "## Content\n- **2.4 Description:** [PLACEHOLDER: 2.4 Description]",
         "deadline_due_at": "2026-01-10 13:00:00",
         "deadline_basis": "4 hours from classification as major",
-        "data_subject_notification_required": False,
+        "gdpr": {
+            "high_risk": False,
+            "people_told_at": None,
+            "not_told": None,
+            "to_follow": None,
+            "previous_at": None,
+            "previous_reference": None,
+            "late": False,
+            "late_heading": "Reasons for the Delay",
+        },
         "confirmed_by": "Alice Analyst (analyst)",
     }
 
@@ -67,11 +77,11 @@ def test_placeholder_extraction():
 
 def test_gdpr_template_renders_high_risk_branch():
     ctx = _context()
-    ctx["data_subject_notification_required"] = True
+    ctx["gdpr"]["high_risk"] = True
     ctx["facts"]["personal_data_involved"] = True
     ctx["facts"]["breach_likely_risk_to_individuals"] = True
     content = render_deterministic("gdpr_article_33", ctx)
-    assert "high risk to the rights and freedoms" in content
+    assert "high risk to the rights and freedoms" in content and "have not been informed yet" in content
 
 
 def test_docx_and_pdf_export_produce_nonempty_files():

@@ -73,7 +73,12 @@ def _to_write_on(form: str) -> str:
 
 
 def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
-    fields = ("entity_name", "member_state", *(f for _, *pair in AUTHORITIES.values() for f in pair))
+    fields = (
+        "entity_name",
+        "member_state",
+        "gdpr_dpo_contact",
+        *(f for _, *pair in AUTHORITIES.values() for f in pair),
+    )
     form = render_deterministic(
         stage,
         {
@@ -92,7 +97,14 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
             "classification": {"explanations": [GAP * 3] * 3},
             "deadline_due_at": None,
             "deadline_basis": basis,
-            "data_subject_notification_required": None,
+            # Nobody knows yet whether it will be late, so the paper asks.
+            "gdpr": {
+                "late": True,
+                "late_heading": "Reasons for the Delay, If It Is Late",
+                "high_risk": None,
+                "previous_at": None,
+                "to_follow": None,
+            },
             "confirmed_by": None,
         },
     )

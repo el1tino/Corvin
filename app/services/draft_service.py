@@ -44,12 +44,14 @@ from . import (
     dora_form_service,
     duty_service,
     incident_lock,
+    individuals_service,
     permissions,
 )
 from .clock_service import (
     CLIENT_NOTICE,
     DELAY_NOTICE,
     FRAMEWORK_STAGES,
+    INDIVIDUALS,
     NOTICES,
     STAGE_LABEL,
     WITHDRAWAL,
@@ -128,12 +130,50 @@ def _next_version(incident: Incident, stage: str) -> int:
     return max(existing, default=0) + 1
 
 
+# GDPR Article 33(1): a notification after the time limit says why.
+LATE_HEADING = "Reasons for the Delay"
+
+
+def _notified_late(incident: Incident, due_at: datetime | None, now: datetime) -> bool:
+    """The first notification would go out after its time limit."""
+    first = clock_service.earliest_submission(incident, duty_service.NOTIFICATION)
+    return first is None and due_at is not None and now > due_at
+
+
+def _about_the_people(incident: Incident, run: ClassificationRun, utc_text) -> dict:
+    """What the notification says about telling the people affected, from the
+    facts the confirmed decision was made on (brief item C2)."""
+    exemption = individuals_service.exemption(incident, run)
+    return {
+        "high_risk": individuals_service.at_high_risk(run),
+        "people_told_at": utc_text(duty_service.individuals_told(incident)),
+        "not_told": quoted(f"{exemption.summary}. {one_line(exemption.reason)}") if exemption else None,
+    }
+
+
+def not_known_yet(incident: Incident) -> list[str]:
+    """What Article 33(3) asks for that the incident does not say yet. The
+    notification may go without it, and it follows (Article 33(4))."""
+    asked = {
+        "what happened": incident.description,
+        "whose data it is": incident.facts.get("gdpr_data_subject_categories"),
+        "how many people": incident.facts.get("data_subjects_affected_count"),
+        "what data and how many records": incident.facts.get("gdpr_data_record_categories"),
+        "the likely effects": incident.facts.get("gdpr_likely_consequences"),
+        "what is done about it": incident.facts.get("gdpr_measures_taken"),
+    }
+    return [what for what, value in asked.items() if value in (None, "")]
+
+
 def _build_context(
     incident: Incident,
     confirmed_run: ClassificationRun,
     customer: CustomerConfig,
     framework: str,
     stage: str,
+    *,
+    rest_to_follow: bool,
+    now: datetime,
 ) -> dict:
     clock = clock_service.compute_incident_clocks(incident, confirmed_run).get(framework)
     deadline = None
@@ -148,6 +188,7 @@ def _build_context(
     confirmed_by = confirmed_run.confirmed_by.display_label() if confirmed_run.confirmed_by else None
     initial_at = clock_service.earliest_submission(incident, "dora_initial")
     delayed = duty_service.report_to_delay(incident, confirmed_run)
+    previous = duty_service.last_notification(incident)
     return {
         "incident": {
             "id": incident.id,
@@ -168,6 +209,7 @@ def _build_context(
             "nis2_csirt_or_authority_contact": customer.nis2_csirt_or_authority_contact,
             "gdpr_supervisory_authority_name": customer.gdpr_supervisory_authority_name,
             "gdpr_supervisory_authority_contact": customer.gdpr_supervisory_authority_contact,
+            "gdpr_dpo_contact": customer.gdpr_dpo_contact,
         },
         "timestamps": {
             "detected_at": utc_text(incident.detected_at),
@@ -192,10 +234,14 @@ def _build_context(
         "classification": confirmed_run.results.get(framework, {}),
         "deadline_due_at": utc_text(deadline.due_at) if deadline else None,
         "deadline_basis": deadline.basis if deadline else None,
-        # From the facts the confirmed decision was made on (brief item C2).
-        "data_subject_notification_required": bool(
-            confirmed_run.facts_snapshot.get("breach_likely_high_risk_to_individuals")
-        ),
+        "gdpr": {
+            **_about_the_people(incident, confirmed_run, utc_text),
+            "to_follow": duty_service.TO_FOLLOW if rest_to_follow else None,
+            "previous_at": utc_text(previous.submitted_at) if previous else None,
+            "previous_reference": quoted(one_line(previous.authority_reference or "")) if previous else None,
+            "late": _notified_late(incident, deadline.due_at if deadline else None, now),
+            "late_heading": LATE_HEADING,
+        },
         "confirmed_by": confirmed_by,
     }
 
@@ -207,6 +253,7 @@ NOTICE_NOT_NEEDED = {
     ),
     WITHDRAWAL: "Only an incident that was reported as major and is now confirmed as not major is withdrawn",
     DELAY_NOTICE: "No DORA report is waiting to be sent that the authority has not been told about",
+    INDIVIDUALS: "People are told of a breach that is confirmed as likely to put them at high risk",
 }
 
 
@@ -218,11 +265,16 @@ def generate_incident_draft(
     framework: str,
     stage: str,
     actor: User,
+    rest_to_follow: bool = False,
+    now: datetime | None = None,
 ) -> Draft:
+    """`rest_to_follow`, for the GDPR notification: say of what is not known
+    yet that it will follow (Article 33(4)) instead of leaving a gap that
+    has to be filled in first."""
     permissions.require(actor, Action.GENERATE_DRAFT)
     incident_lock.hold(db, incident.id)
     confirmed_run = _require_confirmed(_confirmed_run(incident))
-    notice = framework == "dora" and stage in NOTICES
+    notice = stage in NOTICES and stage.startswith(framework)
     if not notice and stage not in FRAMEWORK_STAGES.get(framework, ()):
         raise DraftNotAllowedError(f"Unknown framework/stage combination: {framework}/{stage}")
     if stage not in duty_service.available_stages(incident, confirmed_run).get(framework, ()):
@@ -232,9 +284,20 @@ def generate_incident_draft(
             f"Incident is not confirmed as reportable under {framework.upper()}; nothing to notify"
         )
 
-    result = generate_draft(
-        stage=stage, context=_build_context(incident, confirmed_run, customer, framework, stage)
+    if rest_to_follow and stage != duty_service.NOTIFICATION:
+        raise DraftNotAllowedError("Only the GDPR notification may be sent with the rest to follow")
+
+    now = now or datetime.now(UTC)
+    context = _build_context(
+        incident,
+        confirmed_run,
+        customer,
+        framework,
+        stage,
+        rest_to_follow=rest_to_follow,
+        now=now,
     )
+    result = generate_draft(stage=stage, context=context)
 
     draft = Draft(
         incident_id=incident.id,
@@ -260,6 +323,7 @@ def generate_incident_draft(
             "stage": stage,
             "version": draft.version,
             "model_used": draft.model_used,
+            **({"to_follow": not_known_yet(incident)} if rest_to_follow else {}),
             "placeholder_count": len(result.placeholders),
             "content_sha256": sha256_hex(draft.content),
         },
@@ -355,9 +419,19 @@ def approve_draft(
             f"Fill in the {len(draft.placeholders)} open placeholder(s) before approving the text"
         )
     _refuse_unaccepted_ai_text(draft)
+    now = now or datetime.now(UTC)
+    if draft.stage.value == duty_service.NOTIFICATION and f"## {LATE_HEADING}" not in draft.content:
+        run = _confirmed_run(draft.incident)
+        clock = clock_service.compute_incident_clocks(draft.incident, run).get("gdpr")
+        if clock and _notified_late(draft.incident, clock.deadlines[0].due_at, now):
+            raise DraftNotAllowedError(
+                f'The time limit has passed, so the notification needs the part "{LATE_HEADING}" '
+                "(GDPR Article 33(1)). Make the draft again: it asks for the reasons. If it was sent in time "
+                "outside Corvin, say so there"
+            )
     draft.status = DraftStatus.APPROVED
     draft.approved_by_id = actor.id
-    draft.approved_at = now or datetime.now(UTC)
+    draft.approved_at = now
     db.flush()
     append_event(
         db,
@@ -580,8 +654,8 @@ def mark_draft_submitted(
         {"hash of the file sent": sent_file_sha256, "hash of the receipt": receipt_sha256},
     )
     back_dated = shown < now - SUBMISSION_GRACE
-    # No authority answers a notice to clients.
-    optional = draft.to_clients or reference_optional(db, draft.framework)
+    # No authority answers a notice to people.
+    optional = not draft.to_authority or reference_optional(db, draft.framework)
     verified = bool(reference or receipt_sha256) or (optional and not back_dated)
 
     draft.submitted_at = shown
@@ -653,8 +727,8 @@ def record_authority_answer(
     if outcome not in ANSWERS:
         raise ValueError(f"outcome must be one of {', '.join(ANSWERS)}")
     incident_lock.hold(db, draft.incident_id)
-    if draft.to_clients and outcome != "receipt":
-        raise DraftNotAllowedError("This went to clients, not to the authority")
+    if not draft.to_authority and outcome != "receipt":
+        raise DraftNotAllowedError(f"This went to {draft.receiver}, not to the authority")
     if draft.status is not DraftStatus.SUBMITTED:
         state = (
             "not recorded as sent" if draft.status in DRAFTED + (DraftStatus.APPROVED,) else draft.lifecycle

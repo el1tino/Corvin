@@ -32,6 +32,7 @@ TEMPLATE_BY_STAGE = {
     "dora_clients": "dora_clients.md.j2",
     "dora_withdrawal": "dora_withdrawal.md.j2",
     "dora_delay": "dora_delay.md.j2",
+    "gdpr_individuals": "gdpr_individuals.md.j2",
 }
 
 
@@ -45,9 +46,11 @@ def quoted(text: str) -> str:
     return _STRUCTURE.sub("", text)
 
 
-def _placeholder(value: Any, description: str) -> str:
+def _placeholder(value: Any, description: str, instead: str | None = None) -> str:
+    """The value, or what stands in its place: a gap a person has to fill, or
+    `instead` where the text may be sent without it."""
     if value is None or value == "":
-        return f"[PLACEHOLDER: {description}]"
+        return instead or f"[PLACEHOLDER: {description}]"
     if isinstance(value, bool):
         return "Yes" if value else "No"
     return number_text(value) if isinstance(value, int | float) else str(value)

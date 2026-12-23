@@ -48,7 +48,7 @@ class Gap:
 class NextStep:
     action: NextAction
     missing: list[Gap]
-    # Why, when the action is something else DORA asks for (duty_service).
+    # Why, when the action is something else the law asks for (duty_service).
     why: str | None = None
     # None of these when no deadline is open.
     milestone: str | None = None

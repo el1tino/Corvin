@@ -295,7 +295,8 @@ def serialize_dora_form(incident: Incident, config: CustomerConfig) -> dict[str,
 
 
 def serialize_duties(duties: list[Duty]) -> list[dict[str, Any]]:
-    """What DORA asks for besides the reports; `stage` is the text to draft."""
+    """What the law asks for besides the reports with a time limit; `stage`
+    is the text to draft."""
     return [{"stage": duty.stage, "what": duty.what, "why": duty.why} for duty in duties]
 
 

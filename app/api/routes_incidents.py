@@ -18,6 +18,7 @@ from ..schemas.incident import (
     IncidentCreateManual,
     IncidentFactsUpdate,
     IncidentReopenIn,
+    IndividualsExemptionIn,
     ProfileCorrectionIn,
     ProposalRejectIn,
 )
@@ -26,6 +27,7 @@ from ..services import (
     dora_form_service,
     erasure_service,
     incident_service,
+    individuals_service,
     profile_service,
     reminder_service,
 )
@@ -267,6 +269,30 @@ def reject_fact_proposal(
     except incident_service.NoProposalError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except incident_service.ProposalReasonError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/individuals-exemption", status_code=status.HTTP_202_ACCEPTED)
+def ask_individuals_exemption(
+    body: IndividualsExemptionIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EXEMPT_NOTICE)),
+) -> dict:
+    """Ask a second person to agree that a condition of GDPR Article 34(3) is
+    met, so the people affected need not be told one by one. The check is in
+    `approvals`; until it is agreed the notice stays in `duties`."""
+    try:
+        individuals_service.claim(
+            db,
+            incident,
+            incident_service.latest_confirmed_run(incident),
+            condition=body.condition,
+            reason=body.reason,
+            actor=user,
+        )
+    except (individuals_service.ExemptionError, approval_service.ApprovalReasonError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)
 

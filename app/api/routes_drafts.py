@@ -41,6 +41,7 @@ def generate_draft_endpoint(
             framework=payload.framework,
             stage=payload.stage,
             actor=user,
+            rest_to_follow=payload.rest_to_follow,
         )
     except draft_service.DraftNotAllowedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc

@@ -40,7 +40,10 @@
         <td data-label="People">{{ b.people if b.people is not none else 'Unknown' }}</td>
         <td data-label="Decision">{{ b.decision }}{% if b.incident.review_opened_at %} <span class="muted">(under review)</span>{% endif %}
           {%- if b.reported_at %}<br><span class="muted">Reported {{ b.reported_at|localtime(tz) }}{% if b.late %}, after the deadline{% endif %}</span>
-          {%- elif b.must_report and b.due_at %}<br><span class="muted">Not reported yet, due {{ b.due_at|localtime(tz) }}</span>{% endif %}</td>
+          {%- elif b.must_report and b.due_at %}<br><span class="muted">Not reported yet, due {{ b.due_at|localtime(tz) }}</span>{% endif %}
+          {%- if b.people_told_at %}<br><span class="muted">People told {{ b.people_told_at|localtime(tz) }}</span>
+          {%- elif b.must_tell %}<br><a class="badge badge-needs_human_input" href="/incidents/{{ b.incident.id }}#drafts">People not told yet</a>
+          {%- elif b.not_told %}<br><span class="muted">People not told one by one: {{ b.not_told }}</span>{% endif %}</td>
         <td data-label="Effects">{{ written(b.incident, b.effects) }}</td>
         <td data-label="Remedial action">{{ written(b.incident, b.action) }}</td>
       </tr>

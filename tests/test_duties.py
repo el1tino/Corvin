@@ -454,5 +454,6 @@ def test_the_rules_page_lists_the_four_with_their_start(db_session):
     config = db_session.get(CustomerConfig, SINGLETON_ID)
     (dora,) = [law for law in rules_service.overview(db_session, config) if law.regime == "dora"]
     rows = [v for v in dora.versions if v.what == "Who else to tell"]
-    assert len(rows) == len(duty_service.RULES) == 4 and all(v.current for v in rows)
+    under_dora = [rule for rule in duty_service.RULES if rule.regime == "dora"]
+    assert len(rows) == len(under_dora) == 4 and all(v.current for v in rows)
     assert {v.applies_from.isoformat() for v in rows} == {"2025-01-17", "2025-03-12"}

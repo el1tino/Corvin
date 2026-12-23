@@ -66,6 +66,7 @@ class CustomerConfigIn(RequestBody):
     nis2_csirt_or_authority_contact: str = _TEXT
     gdpr_supervisory_authority_name: str = _TEXT
     gdpr_supervisory_authority_contact: str = _TEXT
+    gdpr_dpo_contact: str = _TEXT
     # Which regimes apply. Left empty, every framework is evaluated and the
     # incident page says so (see app/services/applicability_service.py).
     entity_type: str = Field(default="", max_length=40)
@@ -108,7 +109,7 @@ class CustomerConfigIn(RequestBody):
             raise ValueError(f"unknown type {value!r}; choose one of {'; '.join(FORM_ENTITY_TYPES)}")
         return value
 
-    @field_validator("dora_contact_name", "dora_second_contact_name", "dora_parent_name")
+    @field_validator("dora_contact_name", "dora_second_contact_name", "dora_parent_name", "gdpr_dpo_contact")
     @classmethod
     def _one_line(cls, value: str) -> str:
         return one_line(value)

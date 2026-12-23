@@ -53,6 +53,9 @@ does not contain or fix incidents: your incident-response tools keep doing that.
 - **A register of every breach.** GDPR wants each personal data breach
   documented, reported or not, with its effects and what was done. One page
   lists them and says what is still missing.
+- **Telling the people affected.** When a breach puts people at high risk,
+  Corvin drafts the notice to them and keeps the incident open until it is
+  sent, or a second person agrees that the law doesn't ask for it.
 - **Ready for a bad day.** Blank report forms and the authority contacts can
   be printed beforehand, and a dead alert channel or a stopped signer shows on
   the page.
@@ -103,7 +106,7 @@ For real use, see [Run it for real](#run-it-for-real) and
   an outside authority show when that was done, once you
   [set one up](docs/timestamps.md).
 - **Some reporting flows are not built yet.** For example: NIS2 progress
-  reports and phased GDPR reports. See [docs/roadmap.md](docs/roadmap.md).
+  reports. See [docs/roadmap.md](docs/roadmap.md).
 
 The full list: [docs/limitations.md](docs/limitations.md).
 

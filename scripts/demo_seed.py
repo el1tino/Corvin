@@ -84,6 +84,7 @@ def main() -> None:
                 nis2_csirt_or_authority_contact="cert@ncsc-fi.example",
                 gdpr_supervisory_authority_name="Tietosuojavaltuutetun toimisto (Data Protection Ombudsman)",
                 gdpr_supervisory_authority_contact="breaches@tietosuoja.example",
+                gdpr_dpo_contact="Korppi Bank data protection officer, dpo@korppi.example",
             )
             db.add(config)
             print("Created demo customer configuration for Korppi Bank Oyj (FI).")

@@ -131,6 +131,10 @@ The numbers are the ones the code refers to.
 
 ## Still open
 
+- **When people at high risk are not told one by one.** GDPR Article 34(3)
+  doesn't say who decides. Corvin takes the safest reading: a compliance user
+  or an admin names the condition and a second one agrees. The owner has not
+  confirmed this yet.
 - **Closing undecided.** An incident may be closed while nobody has confirmed
   its classification, which ends its provisional deadlines.
 - **A rejected report.** When an authority rejects a DORA initial

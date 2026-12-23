@@ -104,9 +104,10 @@ instead of 72, and change where incidents are reported. A search on
 
 ## What else must be sent
 
-DORA asks for these too, without giving a number of hours, so they have no
-clock. The first three keep an incident from being closed until they are done
-or a compliance user gives a reason; the last one is only offered.
+DORA and GDPR ask for these too, without giving a number of hours, so they
+have no clock. All but the notice of a delay keep an incident from being
+closed until they are done or a compliance user gives a reason; that one is
+only offered.
 
 | What | Source | Tests |
 |---|---|---|
@@ -114,6 +115,11 @@ or a compliance user gives a reason; the last one is only offered.
 | `dora_withdrawal`: the authority is told, with the reasons, when an incident reported as major at no time met the criteria | 2025/302 Article 5 | `test_duties.py::test_the_authority_is_told_when_a_reported_incident_never_was_major`, `test_duties.py::test_nothing_is_taken_back_that_was_never_reported` |
 | The intermediate report is updated, without undue delay, once regular activities are back | 2025/301 Article 5(1)(b) | `test_duties.py::test_the_intermediate_report_is_updated_once_activities_are_back`, `test_duties.py::test_no_update_is_owed_after_the_final_report` |
 | `dora_delay`: the authority is told of a late report, and why, before its time limit. The report stays due | 2025/301 Article 5(3) | `test_duties.py::test_a_delay_notice_names_the_report_and_its_time_limit`, `test_duties.py::test_the_report_stays_due_after_a_delay_notice` |
+| `gdpr_individuals`: the people affected are told, without undue delay, of a breach likely to put them at high risk: what happened, in clear and plain language, the likely consequences, what was done, and who to ask | GDPR Article 34(1) and (2) | `test_gdpr_people.py::test_people_at_high_risk_are_told`, `test_gdpr_people.py::test_the_notice_asks_for_plain_words_and_holds_nothing_internal`, `test_gdpr_people.py::test_telling_the_people_settles_it_until_someone_disputes_it` |
+| Not one by one when the data was unreadable to whoever got it, or later steps removed the high risk | GDPR Article 34(3)(a) and (b) | `test_gdpr_people.py::test_a_condition_counts_once_a_second_person_agrees`, `test_gdpr_people.py::test_a_condition_ends_with_the_decision_it_was_made_under` |
+| Not one by one when that would take disproportionate effort: a public notice then tells them | GDPR Article 34(3)(c) | `test_gdpr_people.py::test_disproportionate_effort_still_needs_a_public_notice` |
+| What the notification to the authority left out follows without undue further delay | GDPR Article 33(4) | `test_gdpr_people.py::test_what_is_not_known_yet_may_follow` |
+| A notification after the 72 hours gives the reasons for the delay | GDPR Article 33(1) | `test_gdpr_people.py::test_a_late_notification_says_why`, `test_gdpr_people.py::test_a_text_written_in_time_is_not_approved_late_without_a_reason` |
 
 ## What goes in a DORA report
 

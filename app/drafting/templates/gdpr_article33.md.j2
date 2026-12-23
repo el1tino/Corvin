@@ -3,8 +3,13 @@
 **Controller:** {{ customer.entity_name | ph('entity legal name') }}
 **Supervisory Authority:** {{ customer.gdpr_supervisory_authority_name | ph('national supervisory authority name') }}
 **Authority Contact:** {{ customer.gdpr_supervisory_authority_contact | ph('national supervisory authority contact details') }}
-**DPO Contact:** {{ facts.get('gdpr_dpo_contact') | ph('Data Protection Officer name and contact details') }}
+**DPO Contact:** {{ customer.gdpr_dpo_contact | ph('Data Protection Officer or other contact point, with contact details') }}
 
+{% if gdpr.previous_at %}
+## Follow-up
+This follows the notification sent on {{ gdpr.previous_at }} UTC{% if gdpr.previous_reference %}, your reference {{ gdpr.previous_reference }}{% endif %} (Article 33(4)). It repeats what was said then and adds what has become known since.
+
+{% endif %}
 ## Incident Reference
 - Internal incident ID: {{ incident.id }}
 - Incident title: {{ incident.title }}
@@ -16,30 +21,42 @@
 {% endfor %}
 
 ## Nature of the Breach
-{{ incident.description | ph('a description of the nature of the personal data breach') }}
+{{ incident.description | ph('a description of the nature of the personal data breach', gdpr.to_follow) }}
 
-## Categories and Approximate Number of Data Subjects
-{{ facts.get('gdpr_data_subject_categories') | ph('categories of data subjects concerned') }}, approximately {{ facts.get('data_subjects_affected_count') | ph('approximate number of data subjects concerned') }} individuals.
+## Data Subjects Concerned
+- Categories: {{ facts.get('gdpr_data_subject_categories') | ph('categories of data subjects concerned', gdpr.to_follow) }}
+- Approximate number: {{ facts.get('data_subjects_affected_count') | ph('approximate number of data subjects concerned', gdpr.to_follow) }}
 
-## Categories and Approximate Number of Personal Data Records
-{{ facts.get('gdpr_data_record_categories') | ph('categories and approximate number of personal data records concerned') }}
+## Personal Data Records Concerned
+{{ facts.get('gdpr_data_record_categories') | ph('categories and approximate number of personal data records concerned', gdpr.to_follow) }}
 
 ## Likely Consequences
-{{ facts.get('gdpr_likely_consequences') | ph('the likely consequences of the personal data breach') }}
+{{ facts.get('gdpr_likely_consequences') | ph('the likely consequences of the personal data breach', gdpr.to_follow) }}
 
 ## Measures Taken or Proposed
-{{ facts.get('gdpr_measures_taken') | ph('measures taken or proposed to address the breach and mitigate its possible adverse effects') }}
+{{ facts.get('gdpr_measures_taken') | ph('measures taken or proposed to address the breach and mitigate its possible adverse effects', gdpr.to_follow) }}
 
 ## Data Subject Notification (Article 34)
-{% if data_subject_notification_required is none %}
+{% if gdpr.high_risk is none %}
 High risk to the rights and freedoms of individuals: {{ none | ph('yes/no; if yes, they must be informed without undue delay') }}
-{% elif data_subject_notification_required %}
-This breach is assessed as likely to result in a high risk to the rights and freedoms of individuals. Data subjects must be informed without undue delay.
-Status: {{ facts.get('gdpr_data_subject_notification_status') | ph('status of the data-subject notification (e.g. sent on <date>, in progress, planned)') }}
+{% elif gdpr.high_risk %}
+This breach is assessed as likely to result in a high risk to the rights and freedoms of individuals.
+{% if gdpr.people_told_at %}
+They were informed on {{ gdpr.people_told_at }} UTC.
+{% elif gdpr.not_told %}
+They are not informed one by one: {{ gdpr.not_told }}
 {% else %}
-Not currently assessed as high-risk to individuals; direct notification to data subjects is not required on the basis of the facts recorded for this incident.
+They have not been informed yet. They will be, without undue delay.
+{% endif %}
+{% else %}
+Not assessed as likely to result in a high risk to individuals, so they do not have to be informed (Article 34(1)).
 {% endif %}
 
+{% if gdpr.late %}
+## {{ gdpr.late_heading }}
+{{ '' | ph('why the authority is notified after the time limit (Article 33(1))') }}
+
+{% endif %}
 ## Statutory Deadline
 - Supervisory authority notification due (UTC): {{ deadline_due_at | ph('supervisory authority notification due date (72h from awareness)') }}
 - Basis: {{ deadline_basis | ph('deadline basis') }}

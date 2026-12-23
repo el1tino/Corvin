@@ -460,8 +460,11 @@
     (Delegated Regulation 2025/301, Article 5(3)). <a href="#drafts">Draft the notice of a delay</a>.{% endif %}</p>
   {% endif %}
   {% if clock.data_subject_notification_required is defined and clock.data_subject_notification_required %}
-  <p class="flash flash-warn mt-8" role="note">Assessed as high risk to individuals: data subjects must be informed
-    without undue delay (Art. 34). No fixed statutory deadline; treat as an open action.</p>
+  <p class="{{ 'muted' if people.told_at or people.exemption and not people.public else 'flash flash-warn mt-8' }}" role="note">
+    {%- if people.told_at %}The people affected were told on {{ people.told_at|localtime(tz) }} (GDPR Article 34).
+    {%- elif people.exemption and not people.public %}The people affected need not be told one by one: {{ people.exemption.summary }}. {{ 'One person settled this alone; <a href="#checks">a second person still has to check it</a>.'|safe if people.exemption.is_open else 'A second person agreed.' }}
+    {%- elif people.public %}The people affected must be told by a public notice, without undue delay ({{ people.exemption.payload.law }}). <a href="#drafts">Draft the notice</a>.
+    {%- else %}The risk to people is likely high, so the people affected must be told without undue delay (GDPR Article 34(1)). There is no number of hours. <a href="#drafts">Draft the notice</a>.{% endif %}</p>
   {% endif %}
   {% endfor %}
 </section>
@@ -503,13 +506,47 @@
     </form>
     {% endfor %}
   </div>
+  {% if fw == 'gdpr' and not_known_yet %}
+  <form method="post" action="/incidents/{{ incident.id }}/drafts" class="mb-16">
+    <input type="hidden" name="framework" value="gdpr">
+    <input type="hidden" name="stage" value="gdpr_article_33">
+    <input type="hidden" name="rest_to_follow" value="yes">
+    <p class="muted">The <a href="#facts">facts</a> don't say yet: {{ not_known_yet|join('; ') }}. If you can't find out in time,
+      the notification may go without it, and you send the rest later (GDPR Article 33(4)).</p>
+    <button class="btn secondary btn-sm" type="submit">Draft it with the rest to follow</button>
+  </form>
+  {% endif %}
+  {% if fw == 'gdpr' and 'gdpr_individuals' in stages and not people.told_at %}
+  {% if people.waiting %}
+  <p class="muted mb-16">A second person is asked to agree that the people affected need not be told one by one. <a href="#checks">See the check</a>.</p>
+  {% elif not people.exemption and can('exempt_notice') and not locked %}
+  <details class="mb-16">
+    <summary>The people affected need not be told one by one</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/individuals-exemption" class="send-form">
+      <fieldset class="field">
+        <legend>Which condition of GDPR Article 34(3) is met?</legend>
+        {% for key, condition in exemption_conditions.items() %}
+        <label class="checkbox-row"><input type="radio" name="condition" value="{{ key }}" required>
+          <span>{{ condition.in_words }} <span class="muted">({{ condition.law }})</span></span></label>
+        {% endfor %}
+      </fieldset>
+      <div class="field">
+        <label for="exemption-reason">Why is it met?</label>
+        <textarea id="exemption-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}" aria-describedby="exemption-help"></textarea>
+        <p class="field-msg" id="exemption-help">At least {{ min_reason_length }} characters. A second person has to agree; until then the people are still owed the notice.</p>
+      </div>
+      <button class="btn secondary" type="submit">Ask a second person to agree</button>
+    </form>
+  </details>
+  {% endif %}
+  {% endif %}
   {% endfor %}
 
   {% for draft in incident.drafts|sort(attribute='created_at', reverse=True) %}
   <div class="card card-soft" id="draft-{{ draft.id }}">
     {% set life = draft.lifecycle %}
     <strong>{{ draft_name(draft) }}</strong>
-    <span class="badge badge-{{ {'drafted': 'pending_confirmation', 'approved': 'check', 'sent': 'confirmed', 'accepted': 'not_reportable', 'rejected': 'reportable'}[life] }}">{{ {'drafted': 'draft', 'sent': 'sent' if draft.to_clients else 'sent, no answer yet', 'accepted': 'accepted by the authority', 'rejected': 'rejected by the authority'}.get(life, life) }}</span>
+    <span class="badge badge-{{ {'drafted': 'pending_confirmation', 'approved': 'check', 'sent': 'confirmed', 'accepted': 'not_reportable', 'rejected': 'reportable'}[life] }}">{{ {'drafted': 'draft', 'sent': 'sent, no answer yet' if draft.to_authority else 'sent', 'accepted': 'accepted by the authority', 'rejected': 'rejected by the authority'}.get(life, life) }}</span>
     <p class="muted">
       Text: {{ 'filled from the template' if draft.model_used == template_model else draft.model_used }}{% if not draft.placeholders %} &middot; no open placeholders{% endif %}
       {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
@@ -525,15 +562,15 @@
     {% if draft.submitted_at %}
     <dl class="kv draft-evidence">
       <dt>Sent</dt>
-      <dd><strong>{{ draft.submitted_at|localtime(tz) }}</strong>{% if draft.submission_recorded_at %}{{ '' if draft.to_clients else ', the time the authority shows' }}; recorded {{ draft.submission_recorded_at|localtime(tz) }}{% endif %}</dd>
+      <dd><strong>{{ draft.submitted_at|localtime(tz) }}</strong>{% if draft.submission_recorded_at %}{{ ', the time the authority shows' if draft.to_authority }}; recorded {{ draft.submission_recorded_at|localtime(tz) }}{% endif %}</dd>
       {% if draft.submission_recorded_at %}
       <dt>File sent</dt>
       <dd>{{ draft.sent_file_name or 'file given by its hash' }} <span class="hash" title="{{ draft.sent_file_sha256 }}">sha256 {{ draft.sent_file_sha256[:12] }}</span></dd>
-      <dt>{{ 'Proof' if draft.to_clients else "Authority's reference" }}</dt>
+      <dt>{{ "Authority's reference" if draft.to_authority else 'Proof' }}</dt>
       <dd>{{ draft.authority_reference or 'none' }}{% if draft.receipt_sha256 %} &middot; receipt <span class="hash" title="{{ draft.receipt_sha256 }}">sha256 {{ draft.receipt_sha256[:12] }}</span>{% endif %}</dd>
       <dt>Evidence</dt>
       <dd>{% if draft.submission_verified %}<span class="badge badge-confirmed">verified</span>
-        {% else %}<span class="badge badge-pending_confirmation">Unverified</span> {{ 'Nothing shows this time. It still counts as sent.' if draft.to_clients else "No reference or receipt for this time. It still counts as sent; record the authority's answer when it comes." }}{% endif %}</dd>
+        {% else %}<span class="badge badge-pending_confirmation">Unverified</span> {{ "No reference or receipt for this time. It still counts as sent; record the authority's answer when it comes." if draft.to_authority else 'Nothing shows this time. It still counts as sent.' }}{% endif %}</dd>
       {% else %}
       <dt>Evidence</dt>
       <dd class="muted">Recorded before Corvin kept the file hash and the authority's reference.</dd>
@@ -589,7 +626,7 @@
       {% endif %}
       {% if life == 'drafted' and can('approve_draft') and not draft.placeholders and draft.polish_review != 'pending' %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/approve"
-            data-confirm="Approve this text as what will be sent to {{ 'the clients' if draft.to_clients else 'the authority' }}?">
+            data-confirm="Approve this text as what will be sent to {{ draft.receiver }}?">
         <input type="hidden" name="seen" value="{{ version_of(draft.content) }}">
         <button class="btn secondary" type="submit">Approve the final text as {{ user.full_name }}</button>
       </form>
@@ -604,8 +641,8 @@
       <summary>Record as sent</summary>
       <form method="post" enctype="multipart/form-data" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/submitted">
         <div class="grid">
-          {% if draft.to_clients %}
-          {{ time_box("submitted_at", "When it went to the clients", tz, id="sent-at-" ~ draft.id,
+          {% if not draft.to_authority %}
+          {{ time_box("submitted_at", "When it went to " ~ draft.receiver, tz, id="sent-at-" ~ draft.id,
                       help="Leave empty for now. A time more than 15 minutes ago needs proof, or the record is marked unverified.") }}
           {% else %}
           {{ time_box("submitted_at", "Time the authority shows for the submission", tz, id="sent-at-" ~ draft.id,
@@ -624,21 +661,21 @@
           <input type="file" id="sent-upload-{{ draft.id }}" name="sent_upload">
           <p class="field-msg">Corvin keeps only the file's SHA-256 hash, not the file.</p>
         </fieldset>
-        {% if not draft.to_clients %}
+        {% if draft.to_authority %}
         <div class="field">
           <label for="sent-ref-{{ draft.id }}">The authority's reference</label>
           <input type="text" id="sent-ref-{{ draft.id }}" name="authority_reference" maxlength="200">
         </div>
         {% endif %}
         <div class="field">
-          <label for="sent-receipt-{{ draft.id }}">{{ 'Proof that it went out, such as the mailing report' if draft.to_clients else "The authority's receipt, if you have one" }}</label>
+          <label for="sent-receipt-{{ draft.id }}">{{ "The authority's receipt, if you have one" if draft.to_authority else 'Proof that it went out, such as the mailing report' }}</label>
           <input type="file" id="sent-receipt-{{ draft.id }}" name="receipt_upload">
         </div>
         <button class="btn" type="submit">Record as sent</button>
       </form>
     </details>
     {% endif %}
-    {% if life == 'sent' and not draft.to_clients and can('record_submission') %}
+    {% if life == 'sent' and draft.to_authority and can('record_submission') %}
     <details class="send-form">
       <summary>The authority's answer</summary>
       <form method="post" enctype="multipart/form-data" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/authority-answer">

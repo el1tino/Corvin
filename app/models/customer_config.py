@@ -46,6 +46,9 @@ class CustomerConfig(Base):
 
     gdpr_supervisory_authority_name: Mapped[str] = mapped_column(String(200), default="")
     gdpr_supervisory_authority_contact: Mapped[str] = mapped_column(String(200), default="")
+    # Who can be asked about a breach: on the notification (Article 33(3)(b))
+    # and on the notice to the people affected (Article 34(2)).
+    gdpr_dpo_contact: Mapped[str] = mapped_column(String(200), default="", server_default="")
 
     # Which incident-reporting regimes apply (app/services/applicability_service.py).
     # Empty entity_type or regimes means "not set": every framework is

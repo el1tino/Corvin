@@ -42,6 +42,7 @@ def get_config(
         "nis2_csirt_or_authority_contact": config.nis2_csirt_or_authority_contact,
         "gdpr_supervisory_authority_name": config.gdpr_supervisory_authority_name,
         "gdpr_supervisory_authority_contact": config.gdpr_supervisory_authority_contact,
+        "gdpr_dpo_contact": config.gdpr_dpo_contact,
         "entity_type": config.entity_type,
         "regimes": list(config.regimes or []),
         "nis2_override_reason": config.nis2_override_reason,
