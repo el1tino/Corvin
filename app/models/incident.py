@@ -115,6 +115,9 @@ class Incident(Base, UUIDPk, Timestamped):
     # On a combined incident only: the ids of the incidents it counts together
     # (app/services/repeat_service.py), oldest first.
     combines: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # What a person answered on the official DORA form, by field number
+    # (app/services/dora_form_service.py): {"2.7": "staff", "2.9": true, ...}.
+    dora_form: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # Set when the incident was erased (brief item H5, app/services/erasure_service.py):
     # its personal text cleared and its audit keys destroyed. Nothing changes it after.
     erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

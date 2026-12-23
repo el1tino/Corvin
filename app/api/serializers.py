@@ -5,8 +5,17 @@ from typing import Any
 from sqlalchemy.orm import object_session
 
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
-from ..models import Approval, ClassificationRun, DeadlineReminder, Draft, Incident, WebhookDelivery
-from ..services import clock_service, incident_service, profile_service, rules_service
+from ..drafting import dora_form
+from ..models import (
+    Approval,
+    ClassificationRun,
+    CustomerConfig,
+    DeadlineReminder,
+    Draft,
+    Incident,
+    WebhookDelivery,
+)
+from ..services import clock_service, dora_form_service, incident_service, profile_service, rules_service
 from ..services.duty_service import Duty
 
 
@@ -246,6 +255,42 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "clocks": serialize_clocks(incident, clock_service.compute_incident_clocks(incident, confirmed_run)),
         "provisional": serialize_provisional(incident, profile_service.governing(db, incident)),
         "duties": serialize_duties(incident_service.open_duties(incident)),
+    }
+
+
+def serialize_dora_form(incident: Incident, config: CustomerConfig) -> dict[str, Any]:
+    """The official form for the report that is due. `value` is the text as
+    the form writes it and `answer` what PATCH takes; `needed` is null where
+    only a person can tell whether the field applies."""
+    run = incident_service.latest_confirmed_run(incident)
+    stage = dora_form_service.report_due(incident, run)
+    entries = dora_form_service.entries(incident, run, config, stage)
+    answers = dora_form_service.answers_for(incident)
+    return {
+        "incident_id": incident.id,
+        "report": stage,
+        "missing": [e.field.number for e in dora_form_service.missing(incident, run, config, stage)],
+        "fields": [
+            {
+                "number": e.field.number,
+                "name": e.field.name,
+                "kind": e.field.kind,
+                "value": e.text,
+                "needed": e.needed,
+                "only_if": e.field.only_if or None,
+                **(
+                    {"source": e.source}
+                    if e.field.kind == "given"
+                    else {
+                        "answer": answers.get(e.field.number),
+                        "choices": list(dora_form.COUNTRIES)
+                        if e.field.kind == "countries"
+                        else list(e.field.choices),
+                    }
+                ),
+            }
+            for e in entries.values()
+        ],
     }
 
 

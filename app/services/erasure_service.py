@@ -193,6 +193,7 @@ def erase_incident(db: Session, check: Approval, actor: User) -> None:
     incident.raw_payload = None
     incident.facts = _schema_facts(incident.facts)
     incident.fact_proposal = None
+    incident.dora_form = None
     incident.review_reasons = None
     incident.closure_justification = None
     for run in incident.classification_runs:

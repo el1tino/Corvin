@@ -23,10 +23,11 @@ from sqlalchemy.orm import Session, selectinload
 from ..audit.service import append_event
 from ..clocks.utils import ensure_utc, to_local
 from ..drafting.export import export_to_docx, export_to_pdf
+from ..drafting.generator import quoted
 from ..models import ClassificationRun, CustomerConfig, Incident, User
 from ..plain_text import one_line, readable
 from . import clock_service, incident_service, permissions, profile_service
-from .draft_service import quoted, sha256_hex
+from .draft_service import sha256_hex
 from .permissions import Action
 from .review_service import value_text
 

@@ -27,6 +27,20 @@ class CustomerConfig(Base):
     dora_authority_name: Mapped[str] = mapped_column(String(200), default="")
     dora_authority_contact: Mapped[str] = mapped_column(String(200), default="")
 
+    # The entity's own part of the official DORA form (fields 1.3 to 1.14 of
+    # Implementing Regulation 2025/302, Annex I; app/drafting/dora_form.py).
+    dora_lei: Mapped[str] = mapped_column(String(20), default="", server_default="")
+    # Empty where the entity type below says it already.
+    dora_form_entity_type: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    dora_contact_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    dora_contact_email: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    dora_contact_phone: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    dora_second_contact_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    dora_second_contact_email: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    dora_second_contact_phone: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    dora_parent_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    dora_parent_lei: Mapped[str] = mapped_column(String(20), default="", server_default="")
+
     nis2_csirt_or_authority_name: Mapped[str] = mapped_column(String(200), default="")
     nis2_csirt_or_authority_contact: Mapped[str] = mapped_column(String(200), default="")
 

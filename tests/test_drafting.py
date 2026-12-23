@@ -35,6 +35,8 @@ def _context(**facts_overrides):
                 "[MET] Impact spreads to two or more EU member states (dora.geographical_spread)"
             ]
         },
+        # The numbered fields come ready-made (tests/test_dora_form.py).
+        "form": "## Content\n- **2.4 Description:** [PLACEHOLDER: 2.4 Description]",
         "deadline_due_at": "2026-01-10 13:00:00",
         "deadline_basis": "4 hours from classification as major",
         "data_subject_notification_required": False,
@@ -43,12 +45,12 @@ def _context(**facts_overrides):
 
 
 def test_deterministic_render_fills_known_facts_and_placeholders_unknowns():
-    content = render_deterministic("dora_initial", _context())
+    content = render_deterministic("gdpr_article_33", _context(data_subjects_affected_count=4300.0))
     assert "Acme Fintech BV" in content
-    assert "affected: 15%" in content  # stored as 15.0; a whole number reads as one
-    assert "[PLACEHOLDER: a description of the incident" in content
+    assert "4300" in content and "4300.0" not in content  # a whole number reads as one
+    assert "[PLACEHOLDER: " in content
     # A field present in facts must never show up as a placeholder.
-    assert "[PLACEHOLDER: percentage of clients affected]" not in content
+    assert not any("number of data subjects" in gap for gap in extract_placeholders(content))
 
 
 def test_generate_draft_is_the_template_and_its_open_placeholders():
@@ -58,8 +60,9 @@ def test_generate_draft_is_the_template_and_its_open_placeholders():
 
 
 def test_placeholder_extraction():
-    text = "Foo [PLACEHOLDER: bar] baz [PLACEHOLDER: qux]"
-    assert extract_placeholders(text) == ["[PLACEHOLDER: bar]", "[PLACEHOLDER: qux]"]
+    """In the order they come, each once."""
+    text = "Foo [PLACEHOLDER: qux] baz [PLACEHOLDER: bar] and [PLACEHOLDER: qux]"
+    assert extract_placeholders(text) == ["[PLACEHOLDER: qux]", "[PLACEHOLDER: bar]"]
 
 
 def test_gdpr_template_renders_high_risk_branch():

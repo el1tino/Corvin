@@ -114,16 +114,29 @@
   </fieldset>
 
   {% for title, fields in sections %}
-  <fieldset class="card">
+  <fieldset class="card"{% if title == "DORA report form" %} id="dora-form"{% endif %}>
     <legend>{{ title }}</legend>
+    {% if title == "DORA report form" %}
+    <p class="muted">The part of the official form (Implementing Regulation 2025/302, Annex I) that is the same in
+      every report. The second contact can be a team.</p>
+    {% endif %}
     <div class="grid">
       {% for name, label, hint in fields %}
       <div class="field{{ ' field-error' if name in errors }}">
         <label for="{{ name }}">{{ label }}</label>
+        {% if name == 'dora_form_entity_type' %}
+        <select id="{{ name }}" name="{{ name }}"{% if name in errors or hint %} aria-describedby="{{ name }}-help"{% endif %}>
+          <option value="">As the entity type above</option>
+          {% for option in form_entity_types %}
+          <option value="{{ option }}"{{ ' selected' if values[name] == option }}>{{ option[:1]|upper }}{{ option[1:] }}</option>
+          {% endfor %}
+        </select>
+        {% else %}
         <input type="text" id="{{ name }}" name="{{ name }}" value="{{ values[name] }}"
                {% if name == 'member_state' %}maxlength="2" autocapitalize="characters"{% else %}maxlength="200"{% endif %}
                {% if name in errors or hint %}aria-describedby="{{ name }}-help"{% endif %}
                {% if name in errors %}aria-invalid="true"{% endif %}>
+        {% endif %}
         {% if name in errors %}
           <p class="field-msg error" id="{{ name }}-help">{{ errors[name] }}</p>
         {% elif hint %}

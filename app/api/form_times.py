@@ -34,8 +34,11 @@ def in_box(value: datetime | None, zone: str) -> str:
     return value.astimezone(ZoneInfo(zone)).strftime(BOX_FORMAT) if value else ""
 
 
-def read(form: Mapping[str, Any], name: str, *, current: datetime | None = None) -> datetime | None:
-    """The time in the box `name`, or None when it is empty.
+def read(
+    form: Mapping[str, Any], name: str, *, current: datetime | None = None, label: str = ""
+) -> datetime | None:
+    """The time in the box `name`, or None when it is empty. `label` is what
+    a message calls it.
 
     A form without `time_zone` is read as UTC, as every form was before the
     choice existed.
@@ -43,7 +46,7 @@ def read(form: Mapping[str, Any], name: str, *, current: datetime | None = None)
     typed = text(form, name).strip()
     if not typed:
         return None
-    label = LABELS.get(name, name)
+    label = label or LABELS.get(name, name)
     zone_name = text(form, "time_zone") or "UTC"
     try:
         zone = ZoneInfo(zone_name)

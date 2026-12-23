@@ -133,7 +133,7 @@ def test_a_hostile_alert_is_recorded_shown_and_drafted(app_client, kind):
     ).json()
     # Alert text cannot add a section to the notification, or a second "confirmed by".
     assert draft["content"].count("\n## Confirmation\n") == 1
-    assert "\n- Confirmed by: Mallory" not in draft["content"].split("## Incident Description")[0]
+    assert "\n- Confirmed by: Mallory" not in draft["content"].split("- **2.4 ")[0]
     for fmt in ("pdf", "docx"):
         file = app_client.post(f"{drafts}/{draft['id']}/export", params={"fmt": fmt}, headers=headers)
         assert file.status_code == 200, file.text

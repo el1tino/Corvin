@@ -109,6 +109,13 @@ with `what`, `why` and the `stage` to draft (`dora_clients`,
 in first). While any is open, closing answers `409` with them in
 `open_duties`, like `open_deadlines`.
 
+The official DORA form of a major incident is at
+`GET /api/incidents/{id}/dora-form`: every field with its number, its name
+and what it says so far, and in `missing` what the next report lacks. `PATCH` it with
+`{"answers": {"2.7": "staff"}}` to answer fields by number (`null` takes an
+answer back). One wrong answer answers `422` and saves nothing; an incident
+that is not major answers `409`.
+
 Only `schema_version` (`1`) and `title` are required. Every `facts` field is
 optional; what the sender doesn't know comes back as *needs human input*
 rather than a guess. The full field list is

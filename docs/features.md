@@ -39,7 +39,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    incident's own data; anything unknown is a visible `[PLACEHOLDER]`. Exported
    as DOCX/PDF. A named compliance user approves the final text once no
    placeholder is left; recording it as sent anchors the follow-up clocks and
-   locks that draft: a correction is a new version. No AI is involved.
+   locks that draft: a correction is a new version. No AI is involved. The
+   DORA reports are the official form (item 26).
 6. **Audit trail.** Every write, run, sign-off, draft, export and submission is
    an append-only, hash-chained event that keeps a tamper-evident record of
    decisions and actions, with a SHA-256 of every draft text and exported
@@ -264,6 +265,17 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     And when a report can't be sent in time, it drafts the notice of the
     delay; the report itself stays due. Each is approved, exported and
     recorded as sent like any report, and a second person checks it.
+
+26. **DORA reports are the official form.** The law sets 76 numbered fields
+    in four sections (Implementing Regulation 2025/302). A DORA draft lists
+    the ones its report needs, in that order, with their official names and
+    in the format the law asks for, ready to copy into the authority's portal
+    or spreadsheet. Corvin fills in what it knows from the incident, the
+    classification and Settings. The DORA form page asks for the rest once,
+    says which answers the next report still lacks, and shows a field only
+    when it applies. Answers can be given early and changed later: every
+    later report starts from them, and the audit trail keeps each change.
+    The form changes no decision and no deadline.
 
 ## More screenshots
 

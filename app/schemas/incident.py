@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -23,6 +23,13 @@ class IncidentFactsUpdate(RequestBody):
     # Needed when a new time would move a deadline later on a confirmed
     # incident: the change then waits for a second person (brief item C6).
     reason: str | None = Field(default=None, max_length=5000)
+
+
+class DoraFormIn(RequestBody):
+    """Answers on the official DORA form by field number, e.g. {"2.7":
+    "staff"}. null takes an answer away; a field left out keeps its own."""
+
+    answers: dict[str, Any]
 
 
 class AwarenessIn(RequestBody):

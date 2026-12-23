@@ -195,7 +195,7 @@ def test_nis2_final_report_clock_follows_the_submitted_notification(db_session):
 
 def test_draft_timestamps_are_readable_utc_not_raw_iso(db_session):
     """Field lines give times as `2026-02-01 08:00:00` under a `(UTC)` label,
-    not raw ISO with a `T`, an offset and microseconds."""
+    not raw ISO with a `T`, an offset and microseconds. Not so the official form."""
     user, config, incident, run = _setup(db_session)
     draft = draft_service.generate_incident_draft(
         db_session, incident, config, framework="dora", stage="dora_initial", actor=user
@@ -205,7 +205,11 @@ def test_draft_timestamps_are_readable_utc_not_raw_iso(db_session):
         for line in draft.content.splitlines()
         if line.startswith("- ") and "(UTC): " in line
     }
-    assert lines["- Awareness timestamp (UTC)"] == "2026-02-01 08:00:00"
+    # The official form writes its own times as ISO 8601 (2025/302, Annex II).
+    assert (
+        "- **2.2 Date and time of detection of the major ICT-related incident:** 2026-02-01T08:00:00\n"
+        in (draft.content)
+    )
     due = lines["- Initial notification due (UTC)"]
     expected = clock_service.compute_incident_clocks(incident, run)["dora"]
     initial = next(d for d in expected.deadlines if d.label == "Initial notification")

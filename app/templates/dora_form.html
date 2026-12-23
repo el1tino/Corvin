@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}DORA form{% endblock %}
+{% from "_time_fields.html" import zone_choice, time_box %}
+
+{# One field Corvin fills in itself, with where to change it. #}
+{% macro given(entry) %}
+{% set f = entry.field %}
+<div class="form-given{{ ' form-lacking' if entry.missing and f.number in due }}">
+  <dt>{{ f.number }} {{ f.name }}</dt>
+  <dd>{% if entry.text %}{{ entry.text }}{{ ' UTC' if f.number in ('2.2', '2.3', '3.3') }}
+      {% elif entry.needed is false %}Not needed
+      {% elif entry.needed is none %}Empty. Needed only if {{ f.only_if }}
+      {% else %}Not known yet{% endif %}
+    {% if entry.source == 'Settings' and can('change_settings') %}<a class="muted" href="/settings#dora-form">Settings</a>
+    {% elif entry.source == 'Settings' %}<span class="muted">Settings</span>
+    {% elif entry.source == 'Facts' %}<a class="muted" href="/incidents/{{ incident.id }}#facts">Facts</a>
+    {% elif entry.source == 'Field 4.2' %}<span class="muted">Follows from field 4.2</span>{% endif %}</dd>
+</div>
+{% endmacro %}
+
+{# One question, in the box its kind of answer needs. #}
+{% macro asked(entry) %}
+{% set f = entry.field %}
+{% set id = "f-" ~ f.number|replace('.', '-') %}
+{% set box = boxes.get(f.number) %}
+{% set error = errors.get(f.number) %}
+{% set lacking = entry.missing and f.number in due %}
+{% set several = f.kind in ('choices', 'countries') %}
+<{{ 'fieldset' if several or f.kind == 'figures' else 'div' }} class="form-asked{{ ' form-lacking' if lacking }}{{ ' field-error' if error }}" id="{{ id }}-field">
+  {% if several or f.kind == 'figures' %}<legend>{{ f.number }} {{ f.name }}</legend>
+  {% elif f.kind != 'time' %}<label for="{{ id }}">{{ f.number }} {{ f.name }}</label>{% endif %}
+  {% if f.kind != 'time' %}
+  <p class="field-msg" id="{{ id }}-help">{% if lacking %}<strong class="form-needed">Missing.</strong> {% endif %}{% if f.only_if %}Only if {{ f.only_if }}. {% endif %}{{ entry.ask[:1]|upper }}{{ entry.ask[1:] }}{% if entry.ask %}. {% endif %}{{ f.help }}{% if f.kind == 'choices' %} Tick all that apply.{% endif %}</p>
+  {% endif %}
+  {% if error %}<p class="field-msg error" id="{{ id }}-error">{{ error }}</p>{% endif %}
+  {% set described = id ~ "-help" ~ (" " ~ id ~ "-error" if error else "") %}
+  {% if not editable and f.kind != 'time' %}
+  <p class="form-answer">{{ entry.text or 'No answer' }}</p>
+  {% elif not editable %}
+  <p class="form-asked-title">{{ f.number }} {{ f.name }}</p>
+  <p class="form-answer">{{ entry.text ~ ' UTC' if entry.text else 'No answer' }}</p>
+  {% elif f.kind == 'text' %}
+  <textarea id="{{ id }}" name="{{ f.number }}" rows="4" maxlength="5000" aria-describedby="{{ described }}">{{ box or '' }}</textarea>
+  {% elif f.kind == 'line' %}
+  <input type="text" id="{{ id }}" name="{{ f.number }}" maxlength="500" value="{{ box or '' }}" aria-describedby="{{ described }}">
+  {% elif f.kind in ('count', 'amount') %}
+  <input type="number" class="form-number" id="{{ id }}" name="{{ f.number }}" min="0" step="{{ '1' if f.kind == 'count' else '0.01' }}"
+         value="{{ box if box is not none and box is defined else '' }}" aria-describedby="{{ described }}">
+  {% elif f.kind == 'time' %}
+  {{ time_box(f.number, f.number ~ " " ~ f.name, tz, value=box if box is not string else none, typed=box if box is string else "", id=id,
+              help=("Missing. " if lacking else "") ~ ("Only if " ~ f.only_if ~ ". " if f.only_if else "") ~ f.help) }}
+  {% elif f.kind == 'yesno' %}
+  <select id="{{ id }}" name="{{ f.number }}" aria-describedby="{{ described }}">
+    <option value="">No answer yet</option>
+    <option value="yes"{{ ' selected' if box == 'yes' }}>Yes</option>
+    <option value="no"{{ ' selected' if box == 'no' }}>No</option>
+  </select>
+  {% elif f.kind == 'choice' %}
+  <select id="{{ id }}" name="{{ f.number }}" aria-describedby="{{ described }}">
+    <option value="">No answer yet</option>
+    {% for choice in f.choices %}
+    <option value="{{ choice }}"{{ ' selected' if box == choice }}>{{ choice[:1]|upper }}{{ choice[1:] }}</option>
+    {% endfor %}
+  </select>
+  {% elif f.kind == 'figures' %}
+  <div class="grid">
+    {% for group, options in choice_groups(f) %}
+    <div class="field">
+      <label for="{{ id }}-{{ loop.index }}">{{ group[:1]|upper }}{{ group[1:] }}</label>
+      <select id="{{ id }}-{{ loop.index }}" name="{{ f.number }}" aria-describedby="{{ described }}">
+        <option value="">No answer yet</option>
+        {% for choice, label in options %}
+        <option value="{{ choice }}"{{ ' selected' if choice in (box or []) }}>{{ label[:1]|upper }}{{ label[1:] }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  {% for group, options in choice_groups(f) %}
+  {% if group %}<p class="form-group-title">{{ group[:1]|upper }}{{ group[1:] }}</p>{% endif %}
+  <div class="form-choices{{ ' form-choices-narrow' if f.kind == 'countries' }}">
+    {% for choice, label in options if not (f.kind == 'countries' and choice == home) %}
+    <label class="checkbox-row"><input type="checkbox" name="{{ f.number }}" value="{{ choice }}"{{ ' checked' if choice in (box or []) }}> {{ label[:1]|upper }}{{ label[1:] }}</label>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
+</{{ 'fieldset' if several or f.kind == 'figures' else 'div' }}>
+{% endmacro %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="breadcrumb"><a href="/incidents/{{ incident.id }}#drafts">{{ incident.title }}</a></p>
+    <h1>DORA form</h1>
+    <p class="muted">The numbered fields of the official form (Implementing Regulation 2025/302, Annex I). Corvin
+      fills in what it knows; answer the rest here once and every DORA report uses it.</p>
+  </div>
+</div>
+
+{% if errors %}
+<div class="flash flash-error" role="alert">Nothing was saved. Fix {{ 'the field' if errors|length == 1 else 'the ' ~ errors|length ~ ' fields' }} marked below:
+  <ul>{% for number, message in errors.items() %}<li><a href="#f-{{ number|replace('.', '-') }}-field">{{ message }}</a></li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% if not errors %}
+<section class="card form-next" aria-labelledby="missing-heading">
+  <h2 id="missing-heading">{% if missing %}{{ missing|length }} answer{{ '' if missing|length == 1 else 's' }} missing for the {{ report|lower }}{% else %}Nothing is missing for the {{ report|lower }}{% endif %}</h2>
+  {% if missing %}
+  <ul class="form-missing">
+    {% for entry in missing %}
+    <li>{% if entry.field.kind != 'given' %}<a href="#f-{{ entry.field.number|replace('.', '-') }}-field">{{ entry.field.number }} {{ entry.field.name }}</a>
+      {% elif entry.source == 'Settings' and can('change_settings') %}<a href="/settings#dora-form">{{ entry.field.number }} {{ entry.field.name }}</a> <span class="muted">in Settings</span>
+      {% elif entry.source == 'Settings' %}{{ entry.field.number }} {{ entry.field.name }} <span class="muted">in Settings: ask an admin</span>
+      {% elif entry.source == 'Facts' %}<a href="/incidents/{{ incident.id }}#facts">{{ entry.field.number }} {{ entry.field.name }}</a> <span class="muted">in the facts</span>
+      {% else %}{{ entry.field.number }} {{ entry.field.name }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  <p class="muted">You can save at any time and make the draft with gaps in it. It can be approved once they are filled in.</p>
+  {% else %}
+  <p><a class="btn secondary" href="/incidents/{{ incident.id }}#drafts">Go to the drafts</a></p>
+  {% endif %}
+  {% if not editable %}<p class="muted">You can read the form here. {{ 'The incident is closed, so the answers can no longer change.' if can('edit_facts') else 'Filling it in needs another role.' }}</p>{% endif %}
+</section>
+{% endif %}
+
+<form method="post" action="/incidents/{{ incident.id }}/dora-form" class="dora-form" novalidate data-unsaved>
+  <input type="hidden" name="seen" value="{{ seen }}">
+  {% if editable %}<div class="card form-zone">{{ zone_choice(tz, zone) }}</div>{% endif %}
+  {% for number, title, entries in sections %}
+  {% set now_due = entries|selectattr('field.number', 'in', due)|list|length > 0 %}
+  {% set questions = entries|rejectattr('field.kind', 'equalto', 'given')|list %}
+  {% set ready = entries|selectattr('field.kind', 'equalto', 'given')|list %}
+  <section class="card" aria-labelledby="section-{{ number }}">
+    <h2 id="section-{{ number }}">{{ number }}. {{ title }}</h2>
+    {% if not now_due %}<p class="muted">Not part of the {{ report|lower }}. Answers given early wait for their own report.</p>{% endif %}
+    {% if ready %}
+    <details{{ ' open' if ready|selectattr('missing')|list and now_due }}>
+      <summary>Filled in by Corvin ({{ ready|length }} fields)</summary>
+      {% if number == 1 %}<p class="muted">These come from Settings, which {{ 'you' if can('change_settings') else 'an admin' }} can change.</p>{% endif %}
+      <dl class="form-givens">{% for entry in ready %}{{ given(entry) }}{% endfor %}</dl>
+    </details>
+    {% endif %}
+    {% set folded = [] %}
+    {% if questions %}
+    {% if not now_due %}<details{{ ' open' if questions|selectattr('field.number', 'in', errors)|list }}><summary>Answer early ({{ questions|length }} fields)</summary>{% endif %}
+    {% for entry in questions %}
+      {% if is_shown(entry) or entry.field.number in errors %}{{ asked(entry) }}{% else %}{% set _ = folded.append(entry) %}{% endif %}
+    {% endfor %}
+    {% if folded %}
+    <details>
+      <summary>Not needed for this incident so far ({{ folded|length }})</summary>
+      {% for entry in folded %}{{ asked(entry) }}{% endfor %}
+    </details>
+    {% endif %}
+    {% if not now_due %}</details>{% endif %}
+    {% endif %}
+  </section>
+  {% endfor %}
+  {% if editable %}
+  <div class="form-save"><button class="btn" type="submit">Save the form</button>
+    <a href="/incidents/{{ incident.id }}#drafts">Back to the incident</a></div>
+  {% endif %}
+</form>
+{% endblock %}

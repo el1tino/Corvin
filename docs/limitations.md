@@ -12,6 +12,13 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
   the DORA Register of Information (xBRL-CSV), and any direct submission to an
   authority portal are out of scope.
+- The DORA reports have the fields, names and formats of the official form,
+  but Corvin does not write the authority's own file: each country takes the
+  form its own way, as a spreadsheet or in a portal, so a person copies the
+  answers over. They cover one entity reporting for itself, in euros. One
+  report for several entities (2025/302 Art. 7), a report sent by a third
+  party (Art. 6) and the voluntary notice of a cyber threat (Annex III) are
+  not covered.
 - Repeat incidents (2024/1772 Art. 8(2)) are found by the kind of root cause
   chosen at closure, so an incident still open, without one or "not
   established" is not compared. The law asks for the same specific cause, so a

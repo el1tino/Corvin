@@ -480,6 +480,18 @@
   {% for duty in open_duties if duty.stage %}
   <p class="flash flash-warn" role="note"><strong>{{ duty.what }}.</strong> {{ duty.why }}.</p>
   {% endfor %}
+  {% if dora_form %}
+  {% set lacking = dora_form.missing|length %}
+  <div class="form-status" id="dora-form">
+    <p><strong>Official DORA form.</strong>
+      {% if lacking %}{{ lacking }} answer{{ '' if lacking == 1 else 's' }} missing for the
+      {{ stage_labels[dora_form.stage]|lower }}. Fill them in before you make the draft; every later report uses them too.
+      {% else %}Nothing is missing for the {{ stage_labels[dora_form.stage]|lower }}.{% endif %}
+      {% if dora_form.outdated %}Version {{ dora_form.outdated.version }} of the draft says something else than the form.
+      Make it again, or put the change in the form so that later reports have it too.{% endif %}</p>
+    <a class="btn{{ ' secondary' if not lacking }}" href="/incidents/{{ incident.id }}/dora-form">{{ 'Fill in' if lacking and can('edit_facts') and not locked else 'Open' }} the DORA form</a>
+  </div>
+  {% endif %}
   {% for fw, stages in available_stages.items() if can('generate_draft') %}
   <h3>{{ fw.upper() }}</h3>
   <div class="btn-row mb-16">

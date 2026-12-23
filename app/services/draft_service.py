@@ -22,7 +22,7 @@ from ..audit.service import append_event
 from ..clocks.utils import ensure_utc
 from ..drafting import generate_draft
 from ..drafting.export import export_to_docx, export_to_pdf
-from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders
+from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders, quoted
 from ..models import (
     AuditEvent,
     ClassificationRun,
@@ -37,8 +37,15 @@ from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
 from ..plain_text import one_line, readable
 from ..schemas.base import CLOCK_SKEW
-from ..schemas.facts import RECOVERED_AT, stored_time
-from . import approval_service, clock_service, deadline_service, duty_service, incident_lock, permissions
+from . import (
+    approval_service,
+    clock_service,
+    deadline_service,
+    dora_form_service,
+    duty_service,
+    incident_lock,
+    permissions,
+)
 from .clock_service import (
     CLIENT_NOTICE,
     DELAY_NOTICE,
@@ -121,16 +128,6 @@ def _next_version(incident: Incident, stage: str) -> int:
     return max(existing, default=0) + 1
 
 
-# What gives a draft its structure (app/drafting/export.py, generator.py).
-_STRUCTURE = re.compile(r"(?m)^\s*(?:#+\s+|(?:---|===)[-=]*\s*$)|\*\*|\[(?=PLACEHOLDER:)")
-
-
-def quoted(text: str) -> str:
-    """Alert text as plain words: it cannot start a section of the
-    notification, set a field label or leave a gap to fill in."""
-    return _STRUCTURE.sub("", text)
-
-
 def _build_context(
     incident: Incident,
     confirmed_run: ClassificationRun,
@@ -178,28 +175,20 @@ def _build_context(
             "classification_confirmed_at": utc_text(incident.classification_confirmed_at),
             "classified_as_major_at": utc_text(clock_service.dora_classified_as_major_at(incident)),
             "reclassified_at": utc_text(confirmed_run.confirmed_at),
-            "recovered_at": utc_text(stored_time(incident.facts.get(RECOVERED_AT)))
-            or duty_service.NOT_RECOVERED,
         },
         # Earlier DORA reports, as recorded when they were sent.
         "sent": {
             "initial_at": utc_text(initial_at),
-            "initial_reference": next(
-                (
-                    d.authority_reference
-                    for d in incident.drafts
-                    if d.stage is DraftStage.DORA_INITIAL and d.submitted_at == initial_at
-                ),
-                None,
-            )
-            if initial_at
-            else None,
-            "intermediate_at": utc_text(clock_service.latest_submission(incident, "dora_intermediate")),
+            "initial_reference": dora_form_service.initial_reference(incident),
         },
         "delayed": {
             "label": delayed.label if delayed else None,
             "due_at": utc_text(delayed.due_at) if delayed else None,
         },
+        # The official form, for the reports that are one.
+        "form": dora_form_service.report_text(incident, confirmed_run, customer, stage)
+        if stage in dora_form_service.STAGES
+        else None,
         "classification": confirmed_run.results.get(framework, {}),
         "deadline_due_at": utc_text(deadline.due_at) if deadline else None,
         "deadline_basis": deadline.basis if deadline else None,

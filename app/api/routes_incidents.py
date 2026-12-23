@@ -8,10 +8,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..auth.deps import api_permission
 from ..database import get_db
-from ..models import Incident, IncidentSource, IncidentStatus, User
+from ..models import CustomerConfig, Incident, IncidentSource, IncidentStatus, User
 from ..schemas.incident import (
     AwarenessIn,
     ClassificationConfirmIn,
+    DoraFormIn,
     ErasureIn,
     IncidentCloseIn,
     IncidentCreateManual,
@@ -20,11 +21,18 @@ from ..schemas.incident import (
     ProfileCorrectionIn,
     ProposalRejectIn,
 )
-from ..services import approval_service, erasure_service, incident_service, profile_service, reminder_service
+from ..services import (
+    approval_service,
+    dora_form_service,
+    erasure_service,
+    incident_service,
+    profile_service,
+    reminder_service,
+)
 from ..services.dashboard_service import search_clause
 from ..services.permissions import Action
-from .deps import get_incident_or_404
-from .serializers import serialize_duties, serialize_incident, serialize_reminder
+from .deps import get_customer_config, get_incident_or_404
+from .serializers import serialize_dora_form, serialize_duties, serialize_incident, serialize_reminder
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -120,6 +128,38 @@ def update_incident_facts(
     if held is not None:
         response.status_code = status.HTTP_202_ACCEPTED
     return serialize_incident(incident)
+
+
+@router.get("/{incident_id}/dora-form")
+def get_dora_form(
+    incident: Incident = Depends(get_incident_or_404),
+    config: CustomerConfig = Depends(get_customer_config),
+    user: User = Depends(api_permission(Action.VIEW)),
+) -> dict:
+    """The official DORA form (Implementing Regulation 2025/302) for the
+    report that is due: every field with its value, and what is missing."""
+    try:
+        return serialize_dora_form(incident, config)
+    except dora_form_service.FormNotNeeded as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.patch("/{incident_id}/dora-form")
+def save_dora_form(
+    payload: DoraFormIn,
+    incident: Incident = Depends(get_incident_or_404),
+    config: CustomerConfig = Depends(get_customer_config),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
+) -> dict:
+    """Answer fields of the form. Fields left out keep their answers."""
+    try:
+        dora_form_service.save(db, incident, payload.answers, actor=user, home=config.member_state)
+        return serialize_dora_form(incident, config)
+    except dora_form_service.FormNotNeeded as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except dora_form_service.AnswersRefused as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
 
 @router.post("/{incident_id}/awareness")

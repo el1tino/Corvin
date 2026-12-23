@@ -16,10 +16,11 @@ from datetime import UTC, datetime, timedelta
 from ..clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
 from ..clocks import dora as dora_clocks
 from ..clocks.utils import to_local
+from ..drafting import dora_form
 from ..drafting.export import PAGE_BREAK, export_to_docx, export_to_pdf
 from ..drafting.generator import PLACEHOLDER_PATTERN, render_deterministic
 from ..models import CustomerConfig, User
-from . import applicability_service, permissions
+from . import applicability_service, dora_form_service, permissions
 from .clock_service import FRAMEWORK_STAGES
 from .permissions import Action
 
@@ -85,10 +86,9 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
                     "awareness_at",
                     "classification_confirmed_at",
                     "classified_as_major_at",
-                    "recovered_at",
                 )
             ),
-            "sent": dict.fromkeys(("initial_at", "intermediate_at")),
+            "form": dora_form_service.blank_text(config, stage) if stage in dora_form.REPORTS else None,
             "classification": {"explanations": [GAP * 3] * 3},
             "deadline_due_at": None,
             "deadline_basis": basis,

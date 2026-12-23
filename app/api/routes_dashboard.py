@@ -29,6 +29,7 @@ from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
 from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
+from ..drafting import dora_form
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL
 from ..models import (
     Approval,
@@ -57,6 +58,7 @@ from ..services import (
     clock_service,
     dashboard_service,
     deadline_service,
+    dora_form_service,
     draft_service,
     duty_service,
     erasure_service,
@@ -376,6 +378,25 @@ SETTINGS_SECTIONS = [
         ],
     ),
     (
+        "DORA report form",
+        [
+            ("dora_lei", "LEI code of this entity", "20 letters and digits."),
+            (
+                "dora_form_entity_type",
+                "Type of entity on the form",
+                "Needed only if the entity type above does not say it.",
+            ),
+            ("dora_contact_name", "First contact person", "Who the authority asks about a report."),
+            ("dora_contact_email", "Their email", ""),
+            ("dora_contact_phone", "Their telephone", "With the country code, e.g. +358 9 123 4567."),
+            ("dora_second_contact_name", "Second contact person or team", ""),
+            ("dora_second_contact_email", "Their email", ""),
+            ("dora_second_contact_phone", "Their telephone", ""),
+            ("dora_parent_name", "Ultimate parent company", "Only if this entity belongs to a group."),
+            ("dora_parent_lei", "LEI code of the parent", ""),
+        ],
+    ),
+    (
         "NIS2 CSIRT or competent authority",
         [
             ("nis2_csirt_or_authority_name", "Name", ""),
@@ -420,6 +441,7 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         # The reason field matters only once applicability is set up.
         applicability_configured=applicability_service.for_config(config).configured,
         sections=SETTINGS_SECTIONS,
+        form_entity_types=dora_form.ENTITY_TYPES,
         values=values,
         errors=errors,
         entity_types=ENTITY_TYPES,
@@ -617,7 +639,8 @@ def incident_detail(
         user,
         config,
         incident=incident,
-        next_step=next_step_service.for_incident(incident, now, profile),
+        next_step=next_step_service.for_incident(incident, now, profile, config),
+        dora_form=dora_form_service.status(incident, confirmed_run, config),
         rule_warnings=rules_service.warnings_for(db, incident),
         fact_groups=incident_view.fact_groups(incident.facts, config.default_timezone),
         folded_groups=folded,

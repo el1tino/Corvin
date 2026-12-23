@@ -35,6 +35,9 @@ does not contain or fix incidents: your incident-response tools keep doing that.
   keeps the rules in force when it started, is marked provisional until a
   person signs off, and applies the DORA weekend and bank holiday rule and the
   Finnish NIS2 law.
+- **DORA reports on the official form.** Each report is the law's own numbered
+  fields (Implementing Regulation 2025/302), in its order and wording. Corvin
+  fills in what it knows, asks for the rest once and says what is missing.
 - **A second person for the risky calls.** A borderline "not reportable", a
   recorded submission, a clock override and an erasure each need someone else
   to agree.
@@ -83,8 +86,8 @@ docker compose exec web python -m scripts.phishing_scanner_webhook_client
 
 An incident opens with the known facts filled in. Confirm the awareness time,
 run the classification and confirm it, and the deadline clocks appear.
-Generate a draft, fill in what is missing, approve and export it, record it as
-sent, and download the audit trail.
+Answer what the DORA form still lacks, make the draft, approve and export it,
+record it as sent, and download the audit trail.
 
 For real use, see [Run it for real](#run-it-for-real) and
 [Connect a SIEM](docs/connect-a-siem.md).
