@@ -970,8 +970,8 @@ def confirm_classification(
         raise StaleClassificationError(
             "Incident facts have changed since this classification run; re-run classification first"
         )
-    member_state = profile_service.governing(db, incident).get("member_state")
-    if rules_service.other_rules_govern(incident, run, member_state):
+    profile = profile_service.governing(db, incident)
+    if rules_service.other_rules_govern(incident, run, profile.get("member_state")):
         raise StaleClassificationError(
             "The incident's time was changed since this classification run and other rules apply; "
             "confirm the newer run"
@@ -986,6 +986,15 @@ def confirm_classification(
         # Already the incident's decision: a double click or a retry
         # records nothing more (brief item M8).
         return run
+    # The newest confirmed run governs, so an older one confirmed now would
+    # be on record as the decision without being it.
+    if (newest := latest_classification_run(incident)) is not None and newest.id != run.id:
+        raise StaleClassificationError("There is a newer classification run; confirm that one instead")
+    if profile_service.run_is_outdated(incident, run, profile):
+        what = "The profile was corrected" if incident.regulatory_profile else "Settings changed"
+        raise StaleClassificationError(
+            f"{what} since this classification run; run classification again before confirming"
+        )
 
     now = datetime.now(UTC)
     contested = approval_service.confirm_needs_check(incident, run)

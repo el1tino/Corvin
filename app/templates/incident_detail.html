@@ -323,6 +323,9 @@
   {% if latest_run %}
     {% if facts_changed_since_run and not locked %}
       <p class="flash flash-error">Facts have changed since this run. Re-run classification before confirming.</p>
+    {% elif settings_changed_since_run and not locked %}
+      <p class="flash flash-error">{{ 'The profile was corrected' if incident.regulatory_profile else 'Settings changed' }}
+        since this run. Re-run classification before confirming.</p>
     {% endif %}
     {% if run_on_proposal %}
       <p class="flash flash-warn" role="note">This run uses the facts the repeat alert sent. Accept or reject them
@@ -371,7 +374,7 @@
           person sees it, and it goes in the audit trail.</p>
       </div>
       {% endif %}
-      <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run or incident.fact_proposal }}>
+      <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run or settings_changed_since_run or incident.fact_proposal }}>
         I confirm this classification (named sign-off)
       </button>
       <p class="muted">

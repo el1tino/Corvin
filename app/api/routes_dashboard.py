@@ -662,6 +662,11 @@ def incident_detail(
             and deciding_facts(latest_run.facts_snapshot) != deciding_facts(incident.facts)
             and not run_on_proposal
         ),
+        settings_changed_since_run=bool(
+            latest_run
+            and not latest_run.is_confirmed
+            and profile_service.run_is_outdated(incident, latest_run, profile)
+        ),
         run_on_proposal=run_on_proposal,
         review_comparison=_review_comparison(confirmed_run, latest_run) if incident.review_opened_at else [],
         proposal_rows=_proposal_rows(incident),
