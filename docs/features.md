@@ -79,7 +79,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    confirmed no deadline reminder goes out; instead Corvin escalates
    "classification not confirmed" 12 hours and 4 hours (by default) before the
    earliest provisional deadline, and when it passes, and flags an open
-   incident with no awareness time. Messages leave out the incident title by
+   incident with no awareness time. A law that a confirmed classification
+   leaves undecided, or whose "not reportable" a second person has not agreed
+   with, gets the same reminders. Messages leave out the incident title by
    default, since a chat or mail provider may sit outside the EU. Item 19
    covers what happens when a channel fails or nobody reacts.
 10. **Accounts managed in the app.** Admins add people, change roles, reset

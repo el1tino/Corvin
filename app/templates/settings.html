@@ -198,9 +198,8 @@
       <dt>Acknowledgement</dt><dd>Anyone signed in acknowledges a reminder on the incident page. Without that it
         goes to the deputy contact, then management (REMINDER_DEPUTY_*, REMINDER_MANAGEMENT_*).</dd>
       <dt>Before sign-off</dt><dd>While a classification is not confirmed: 12 hours before the earliest provisional
-        deadline (DORA's initial notification or NIS2's early warning, normally 24 hours after awareness),
-        {{ r.signoff_lead_minutes }} minutes before it, and again when it passes. Worded "classification not
-        confirmed" and "provisional", not as a legal deadline. An open incident with no awareness time is reminded
+        deadline, {{ r.signoff_lead_minutes }} minutes before it, and again when it passes. The same for each law a
+        confirmed classification leaves undecided or unchecked. Worded "provisional", not as a legal deadline. An open incident with no awareness time is reminded
         about once.</dd>
       <dt>Incident title</dt><dd>{{ 'included' if r.include_title else 'left out (only the framework, deadline and a link)' }}</dd>
       <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}; a worker can run as well (<code>python -m scripts.send_reminders --loop</code>)</dd>

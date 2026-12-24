@@ -10,13 +10,15 @@ not yet met by a submitted notification) and the stage it has reached
 a late run does not send them all.
 
 Before sign-off no clock runs, so three more kinds escalate towards the
-earliest provisional 24-hour deadline (brief item C8: DORA's initial
+earliest provisional deadline (brief item C8: usually DORA's initial
 notification or NIS2's early warning, from clock_service.provisional_deadlines)
-without claiming a legal deadline: 12 hours before it (12 hours after
-awareness for DORA), REMINDER_SIGNOFF_LEAD_MINUTES (default 4 hours) before
-it and when it passes, all worded "classification not confirmed" and
-"provisional". They are skipped when the settings say neither DORA nor NIS2
-applies. An open incident with no awareness time is reminded about once.
+without claiming a legal deadline: 12 hours before it,
+REMINDER_SIGNOFF_LEAD_MINUTES (default 4 hours) before it and when it
+passes, all worded "classification not confirmed" and "provisional". A
+confirmed classification can leave a regime unsettled: undecided because a
+fact is missing, or found not reportable by a decision a second person has
+not agreed with. Each of those keeps these reminders, saying which of the
+two it is. An open incident with no awareness time is reminded about once.
 While a confirmed decision is under review after a material change to the
 facts (brief item C3), one alert goes out at once, naming the person who
 confirmed the decision, and another when the review's own clock passes.
@@ -220,22 +222,28 @@ def _deadline_reminders(
     return due
 
 
-def _signoff_reminder(
+def _signoff_reminders(
     incident: Incident, now: datetime, lead: timedelta, profile: dict
-) -> DueReminder | None:
-    first = clock_service.first_report_due(clock_service.provisional_deadlines(incident, profile))
-    if first is None:
-        return None
-    mark = first.deadline.due_at
-    if now >= mark:
-        kind = SIGNOFF_PASSED
-    elif mark - now <= lead:
-        kind = SIGNOFF_DUE_SOON
-    elif mark - now <= SIGNOFF_HALFWAY_LEAD:
-        kind = SIGNOFF_HALFWAY
-    else:
-        return None
-    return DueReminder(incident, kind, SIGNOFF, SIGNOFF_MILESTONE, mark, provisional=first)
+) -> list[DueReminder]:
+    """The stage reached by the earliest provisional deadline: of the
+    incident while nobody has confirmed it, which settles every regime at
+    once, and after that of each regime the decision left unsettled."""
+    firsts = clock_service.first_reports_due(clock_service.provisional_deadlines(incident, profile))
+    if incident.classification_confirmed_at is None:
+        firsts = firsts[:1]
+    due = []
+    for first in firsts:
+        mark = first.deadline.due_at
+        if now >= mark:
+            kind = SIGNOFF_PASSED
+        elif mark - now <= lead:
+            kind = SIGNOFF_DUE_SOON
+        elif mark - now <= SIGNOFF_HALFWAY_LEAD:
+            kind = SIGNOFF_HALFWAY
+        else:
+            continue
+        due.append(DueReminder(incident, kind, SIGNOFF, SIGNOFF_MILESTONE, mark, provisional=first))
+    return due
 
 
 def _review_reminders(incident: Incident, now: datetime) -> list[DueReminder]:
@@ -336,11 +344,12 @@ def _due_for(
         candidates = _deadline_reminders(incident, now, stages) if incident.closure_exception else []
     elif incident.awareness_at is None:
         candidates = [DueReminder(incident, NO_AWARENESS, INCIDENT, AWARENESS_MILESTONE, incident.created_at)]
-    elif incident.classification_confirmed_at is None:
-        reminder = _signoff_reminder(incident, now, signoff_lead, settings_profile)
-        candidates = [reminder] if reminder else []
     else:
-        candidates = _deadline_reminders(incident, now, stages)
+        # Statutory ones once a classification is confirmed, and the
+        # provisional ones of every regime that still leaves open.
+        candidates = _signoff_reminders(incident, now, signoff_lead, settings_profile)
+        if incident.classification_confirmed_at is not None:
+            candidates = _deadline_reminders(incident, now, stages) + candidates
     if incident.review_opened_at is not None and incident.status is not IncidentStatus.CLOSED:
         candidates = candidates + _review_reminders(incident, now)
     return candidates + _check_reminders(incident)
@@ -388,6 +397,13 @@ def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: 
         subject = f"Corvin: {regime} undecided, provisional deadline {when}"
         opening = f"The confirmed classification of incident {name} left {regime} undecided."
         until = f"Add the missing facts, then run and confirm the classification again to settle {regime}."
+    elif reminder.incident.classification_confirmed_at is not None:
+        subject = f"Corvin: {regime} decision not checked, provisional deadline {when}"
+        opening = (
+            f"The decision that {regime} is not reportable for incident {name} is not settled: a second "
+            "person has not checked it yet, or disagreed."
+        )
+        until = f"Settle that check, or run and confirm the classification again, to settle {regime}."
     else:
         subject = f"Corvin: classification not confirmed, provisional deadline {when}"
         opening = f"Classification not confirmed for incident {name}."

@@ -178,8 +178,8 @@ class Settings(BaseSettings):
     # Replaced by REMINDER_STAGES; set, it stops startup instead of being
     # ignored without a word.
     reminder_lead_minutes: int | None = None
-    # Before sign-off: how long before the 24-hour mark after awareness to
-    # say "classification not confirmed" (and again when the mark passes).
+    # Before sign-off: how long before the earliest provisional deadline to
+    # say "classification not confirmed" (and again when it passes).
     reminder_signoff_lead_minutes: int = 240
     # After a material change to the facts of a confirmed incident (brief
     # item C3): how long the team has to re-confirm or replace the decision
