@@ -47,13 +47,18 @@ def test_every_secret_published_in_env_example_is_rejected():
         ({"siem": {"secrets": [WEBHOOK_SOURCES["siem"]["secrets"][0]] * 3}}, "at most 2"),
         ({"Bad Name": WEBHOOK_SOURCES["siem"]}, "lower-case"),
         ({"siem": {**WEBHOOK_SOURCES["siem"], "token": "x"}}, "Extra inputs"),
+        ({"siem": WEBHOOK_SOURCES["siem"], "edr": WEBHOOK_SOURCES["siem"]}, "'siem' and 'edr' have the same"),
     ],
 )
 def test_a_misconfigured_webhook_source_fails_at_startup(sources, message):
     from pydantic import ValidationError
 
-    with pytest.raises(ValidationError, match=message):
+    with pytest.raises(ValidationError, match=message) as refused:
         Settings(webhook_sources=sources)
+    # It ends up in the startup log, where a secret has no place.
+    assert not any(
+        secret in str(refused.value) for source in sources.values() for secret in source["secrets"]
+    )
 
 
 def test_settings_that_did_nothing_or_misled_are_gone(app_client, monkeypatch):

@@ -8,7 +8,7 @@ from collections.abc import Callable
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from ..auth.deps import api_permission
+from ..auth.deps import api_permission, get_current_user
 from ..database import get_db
 from ..models import Approval, User
 from ..schemas.incident import ApprovalEmergencyIn, ApprovalNoteIn
@@ -19,7 +19,9 @@ from .serializers import serialize_approval
 router = APIRouter(prefix="/api/approvals", tags=["approvals"])
 
 
-def _check_or_404(approval_id: str, db: Session = Depends(get_db)) -> Approval:
+def _check_or_404(
+    approval_id: str, db: Session = Depends(get_db), _signed_in: User = Depends(get_current_user)
+) -> Approval:
     check = db.get(Approval, approval_id)
     if check is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Check not found")

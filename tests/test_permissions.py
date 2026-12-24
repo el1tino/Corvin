@@ -137,6 +137,21 @@ def test_every_route_answers_each_role_as_the_policy_says(app_client, world):
     assert not wrong, "\n".join(wrong)
 
 
+def test_a_stranger_gets_the_same_answer_whether_or_not_an_id_exists(app_client, world):
+    app_client.cookies.clear()
+    names = ("incident_id", "draft_id", "user_id", "approval_id")
+    nothing = "11111111-1111-1111-1111-111111111111"
+    for method, path, _ in _all_routes():
+        if (method, path) in PUBLIC or "{" not in path:
+            continue
+        answers = []
+        for ids in ({k: world[k] for k in names}, dict.fromkeys(names, nothing)):
+            resp = app_client.request(method, path.format(**ids), follow_redirects=False)
+            where = resp.headers.get("location", "").split("?")[0]
+            answers.append((resp.status_code, where))
+        assert answers in ([(401, "")] * 2, [(303, "/login")] * 2), f"{method} {path}: {answers}"
+
+
 def test_services_refuse_on_their_own(app_client, world):
     """The service checks too, so a script or job cannot skip the policy."""
     from app.database import get_session_factory

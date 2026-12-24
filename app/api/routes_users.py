@@ -8,7 +8,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth.deps import api_permission
+from ..auth.deps import api_permission, get_current_user
 from ..database import get_db
 from ..models import Role, User
 from ..schemas.base import RequestBody
@@ -52,7 +52,9 @@ def _refused(exc: UserError) -> HTTPException:
     return HTTPException(status_code=code, detail=str(exc))
 
 
-def _get_user_or_404(user_id: str, db: Session = Depends(get_db)) -> User:
+def _get_user_or_404(
+    user_id: str, db: Session = Depends(get_db), _signed_in: User = Depends(get_current_user)
+) -> User:
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")

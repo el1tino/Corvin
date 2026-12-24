@@ -124,7 +124,9 @@ class WebhookSource(BaseModel):
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # A setting that is wrong stops startup with a message in the log; the
+    # value may be a secret, so the message leaves it out.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://corvin:corvin@localhost:5432/corvin"
@@ -152,6 +154,16 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"webhook source name {name!r}: use 1 to 100 lower-case letters, digits, '.', '_' or '-'"
                 )
+        # The source of an alert is whoever's secret signed it, so one secret
+        # under two names would credit every alert to the first of them.
+        owner: dict[bytes, str] = {}
+        for name, source in sources.items():
+            for secret in source.secrets:
+                if owner.setdefault(webhook_key(secret), name) != name:
+                    raise ValueError(
+                        f"webhook sources {owner[webhook_key(secret)]!r} and {name!r} have the same secret: "
+                        "give each its own"
+                    )
         return sources
 
     # Sign-in brute-force protection: failed attempts per account and per
