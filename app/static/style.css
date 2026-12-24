@@ -254,7 +254,7 @@ details + .btn-row { margin-top: 16px; }
   --focus: var(--violet);
 }
 .band .tab-count { font-size: 1.75rem; font-stretch: 125%; font-weight: 600; line-height: 1.2; color: var(--arctic); font-variant-numeric: tabular-nums; }
-.band .tab-zero .tab-count { color: var(--ahead); font-weight: 500; }
+.band .tab-zero .tab-count { color: var(--soft-lit); font-weight: 400; }
 .band .tab-overdue:not(.tab-zero) .tab-count { color: var(--red-lit); }
 .band .tab-due_soon:not(.tab-zero) .tab-count { color: var(--amber-lit); }
 .band .tabs a[aria-current="page"]:not(.tab-zero) .tab-count { color: var(--ink); }
