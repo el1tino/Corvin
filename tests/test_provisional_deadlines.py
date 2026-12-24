@@ -197,8 +197,8 @@ def test_dashboard_row_shows_the_provisional_deadline(app_client):
     incident_id = post_webhook(app_client)["id"]
     _login(app_client, "analyst")
     page = app_client.get("/").text
-    row = page[page.index(f"/incidents/{incident_id}") :]
-    row = row[: row.index("</tr>")]
+    link = page.index(f"/incidents/{incident_id}")
+    row = page[page.rindex("<tr", 0, link) : page.index("</tr>", link)]
 
     assert "(provisional)" in row
     assert "NIS2 early warning" in row

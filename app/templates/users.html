@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Users{% endblock %}
-{% block content %}
+{% block head %}
 <div class="page-head">
   <div>
     <h1>Users</h1>
     <p class="muted">Who can sign in, and what they may do. Every change is recorded in the audit trail.</p>
   </div>
 </div>
-
+{% endblock %}
+{% block content %}
 <div class="card card-flush">
   <div class="table-wrap">
     <table class="user-table">

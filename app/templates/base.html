@@ -7,12 +7,13 @@
   <link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">
   <link rel="icon" type="image/svg+xml" href="/static/brand/favicon.svg">
   <link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+  <link rel="preload" href="/static/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="topbar">
+  {% block topbar %}<header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/dashboard"><picture>
         <source media="(max-width: 640px)" srcset="/static/brand/corvin-raven-midnight.svg">
@@ -37,7 +38,7 @@
           {% endif %}
         </nav>
         <div class="usermenu">
-          <a class="btn btn-sm" href="/incidents/new"{% if path == '/incidents/new' %} aria-current="page"{% endif %}>+ New incident</a>
+          <a class="btn btn-sm" href="/incidents/new"{% if path == '/incidents/new' %} aria-current="page"{% endif %}>New incident</a>
           <a class="user-chip" href="/account" title="Your account ({{ user.email }})"{% if path == '/account' %} aria-current="page"{% endif %}>
             <span class="avatar" aria-hidden="true">{{ user.full_name.split()[:2]|map('first')|join|upper }}</span>
             <span class="user-text">
@@ -51,8 +52,10 @@
         </div>
       {% endif %}
     </div>
-  </header>
-  <main class="container" id="main" tabindex="-1">
+  </header>{% endblock %}
+  <main id="main" tabindex="-1">
+    {% if self.head()|trim %}<div class="band"><div class="band-inner">{% block head %}{% endblock %}</div></div>{% endif %}
+    <div class="container">
     {% if request.query_params.get('msg') %}
       <div class="flash flash-page" role="status" data-flash>{{ request.query_params.get('msg') }}</div>
     {% endif %}
@@ -60,12 +63,13 @@
       <div class="flash flash-error flash-page" role="alert" data-flash>{{ request.query_params.get('err') }}</div>
     {% endif %}
     {% block content %}{% endblock %}
+    </div>
   </main>
   <footer class="footer">
-    {% if tz %}Times shown in {{ tz }} &middot; {% endif %}Every screen is decision support:
-    a named human must confirm classification before any clock or draft is authoritative.
-    {% if user %}<br>In case Corvin or a portal is ever down, print the fallback forms and authority contacts:
-    <a href="/fallback-forms?fmt=pdf">PDF</a> or <a href="/fallback-forms?fmt=docx">Word</a>.{% endif %}
+    <p>{% if tz %}Times are shown in {{ tz }}. {% endif %}Every screen is decision support:
+      a named human must confirm the classification before any clock or draft is authoritative.</p>
+    {% if user %}<p>In case Corvin or a portal is ever down, print the fallback forms and authority contacts:
+      <a href="/fallback-forms?fmt=pdf">PDF</a> or <a href="/fallback-forms?fmt=docx">Word</a>.</p>{% endif %}
   </footer>
 </body>
 </html>

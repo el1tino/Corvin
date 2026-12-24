@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
-{% block content %}
+{% block head %}
 <div class="page-head">
   <div>
     <h1>Settings</h1>
     <p class="muted">Who notifications go to, and how times are shown. Every saved change is recorded in the audit trail.</p>
   </div>
 </div>
-
+{% endblock %}
+{% block content %}
 {% if errors %}
   <div class="flash flash-error" role="alert">Nothing was saved. Fix the {{ errors|length }} highlighted field(s) below.</div>
 {% endif %}

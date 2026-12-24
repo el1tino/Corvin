@@ -74,6 +74,7 @@ from ..services import (
     repeat_service,
     review_service,
     rules_service,
+    timeline_service,
 )
 from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
 from ..services.permissions import Action
@@ -639,6 +640,8 @@ def incident_detail(
     )
     now = datetime.now(UTC)
     folded = incident_view.folded_groups(profile)
+    clocks = clock_service.compute_incident_clocks(incident, confirmed_run)
+    provisional = clock_service.provisional_deadlines(incident, profile)
     return _render(
         request,
         "incident_detail.html",
@@ -675,8 +678,9 @@ def incident_detail(
             for d in incident.drafts
             if d.status is DraftStatus.APPROVED
         },
-        clocks=clock_service.compute_incident_clocks(incident, confirmed_run),
-        provisional=clock_service.provisional_deadlines(incident, profile),
+        clocks=clocks,
+        provisional=provisional,
+        timeline=timeline_service.for_incident(incident, clocks, provisional, now),
         provisional_note=clock_service.provisional_note(incident),
         no_awareness_note=clock_service.NO_AWARENESS_NOTE,
         missing_facts=_labelled_missing_facts(latest_run),

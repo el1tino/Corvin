@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Audit trail{% endblock %}
-{% block content %}
+{% block head %}
 <div class="page-head">
   <div>
     <h1>Audit trail</h1>
@@ -10,10 +10,11 @@
     {% if kind != 'all' %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
     <label class="visually-hidden" for="q">Search the audit trail</label>
     <input type="search" id="q" name="q" value="{{ q }}" maxlength="200" placeholder="Search who, what, or an ID">
-    <button class="btn btn-sm" type="submit">Search</button>
+    <button class="btn secondary btn-sm" type="submit">Search</button>
   </form>
 </div>
-
+{% endblock %}
+{% block content %}
 <section class="card verify-card" aria-labelledby="verify-heading">
   <div>
     <h2 id="verify-heading">Integrity</h2>

@@ -1,5 +1,61 @@
 {% extends "base.html" %}
 {% block title %}{{ incident.title }}{% endblock %}
+{% block head %}
+<div class="page-head incident-head">
+  <div>
+    <h1>{{ incident.title }}
+      <span class="badge badge-{{ incident.status.value }}">{{ incident.status.value.replace('_',' ') }}</span></h1>
+    <p class="muted">From {{ incident.source_system or incident.source.value.replace('_', ' ') }}
+      {%- if incident.source_reference %} (reference {{ incident.source_reference }}){% endif %}, created {{ incident.created_at|localtime(tz) }}</p>
+  </div>
+</div>
+
+{% if not incident.erased_at %}
+{% set next = next_step %}
+<section class="next-step next-{{ next.state or next.action.tone }}" aria-labelledby="next-heading">
+  <div class="next-main">
+    {% if next.milestone %}
+    <p class="next-due"><strong class="next-remaining">{{ (provisional_due if next.state == 'provisional' else relative_due)(next.due_at, now) }}</strong>
+      <span class="next-what">{{ next.milestone }} <span class="badge badge-due-{{ next.state }}">{{ next.state|capitalize }}</span></span>
+      <span class="next-at">{{ next.due_at|localtime(tz) }}{% if tz != 'UTC' %} <span class="muted">({{ next.due_at|localtime('UTC') }})</span>{% endif %}</span></p>
+    {% endif %}
+    <h2 id="next-heading"{% if not next.action.section %} class="{{ 'visually-hidden' if incident.status.value == 'closed' else 'next-plain' }}"{% endif %}><span class="visually-hidden">Next step:</span>
+      {% if next.action.section %}<a class="btn" href="#{{ next.action.section }}">{{ next.action.label }}</a>{% else %}{{ next.action.label }}{% endif %}</h2>
+    {% if next.why %}<p class="muted">{{ next.why }}.</p>{% endif %}
+    {% if next.milestone %}
+    <p class="muted next-basis">Runs from {{ anchor_labels.get(next.anchor_event, next.anchor_event) }} at
+      {{ next.anchor_at|localtime(tz) }}. {{ next.basis[:1]|upper }}{{ next.basis[1:].rstrip('.') }}.
+      <a href="#deadlines">All deadlines</a></p>
+    {% else %}
+    <p class="muted next-basis">{{ "Its deadlines can't be worked out yet." if deadlines_unknown else "No deadline is open." }}</p>
+    {% endif %}
+  </div>
+  {% if next.missing %}
+  <div class="next-gaps">
+    <h3>Still missing</h3>
+    <ul class="next-missing">
+      {% for gap in next.missing %}<li><a href="#{{ gap.section }}">{{ gap.text }}</a></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+
+{% if timeline %}
+<ol class="line" aria-label="Deadlines in order of time">
+  {% for point in timeline %}
+  <li class="line-{{ point.state }}"{% if point.state == 'now' %} aria-current="time"{% endif %}>
+    <strong>{{ point.label }}</strong>
+    <span class="line-at">{{ point.at|localtime(tz) }}</span>
+    {% if point.state == 'sent' %}<span class="line-state">sent</span>
+    {% elif point.state == 'provisional' %}<span class="line-state">{{ provisional_due(point.at, now) }}, provisional</span>
+    {% elif point.state in ('due', 'overdue') %}<span class="line-state">{{ 'recorded, not checked' if point.unchecked else relative_due(point.at, now) }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% endif %}
+{% endblock %}
 {% block content %}
 {% from "_fact_fields.html" import fact_inputs %}
 {% from "_time_fields.html" import zone_choice, time_box %}
@@ -26,45 +82,7 @@
 <p class="flash flash-warn" role="note"><strong>Warning about the {{ w.regime|upper }} rules:</strong> {{ w.text }}
   <span class="warned-by">Posted by {{ w.posted_by }}, {{ w.posted_at|from_iso|localtime(tz) }}.</span></p>
 {% endfor %}
-<div class="page-head incident-head">
-  <div>
-    <h1>{{ incident.title }}
-      <span class="badge badge-{{ incident.status.value }}">{{ incident.status.value.replace('_',' ') }}</span></h1>
-    <p class="muted">
-      Source: {{ incident.source.value.replace('_', ' ') }}{% if incident.source_system %} &middot; {{ incident.source_system }}{% endif %}
-      {% if incident.source_reference %} &middot; ref {{ incident.source_reference }}{% endif %}
-      &middot; created {{ incident.created_at|localtime(tz) }}
-    </p>
-  </div>
-</div>
-
-{% if not incident.erased_at %}
-{% set next = next_step %}
-<section class="card next-card next-{{ next.action.tone }}" aria-labelledby="next-heading">
-  <h2 id="next-heading"><span class="next-word">Next</span>
-    {% if next.action.section %}<a href="#{{ next.action.section }}">{{ next.action.label }}</a>{% else %}{{ next.action.label }}{% endif %}</h2>
-  {% if next.milestone %}
-  <p class="next-due"><strong>{{ next.milestone }}</strong>
-    <span class="badge badge-due-{{ next.state }}">{{ next.state|capitalize }}</span>
-    <strong class="next-remaining">{{ (provisional_due if next.state == 'provisional' else relative_due)(next.due_at, now) }}</strong>
-    <span class="next-at">{{ next.due_at|localtime(tz) }}{% if tz != 'UTC' %} &middot; {{ next.due_at|localtime('UTC') }}{% endif %}</span></p>
-  <p class="muted next-basis">Runs from {{ anchor_labels.get(next.anchor_event, next.anchor_event) }} at
-    {{ next.anchor_at|localtime(tz) }}. {{ next.basis[:1]|upper }}{{ next.basis[1:].rstrip('.') }}.
-    <a href="#deadlines">All deadlines</a></p>
-  {% else %}
-  <p class="muted">{{ "Its deadlines can't be worked out yet." if deadlines_unknown else "No deadline is open." }}</p>
-  {% endif %}
-  {% if next.why %}<p class="muted">{{ next.why }}.</p>{% endif %}
-  {% if next.missing %}
-  <h3>Still missing</h3>
-  <ul class="next-missing">
-    {% for gap in next.missing %}<li><a href="#{{ gap.section }}">{{ gap.text }}</a></li>
-    {% endfor %}
-  </ul>
-  {% endif %}
-</section>
-{% endif %}
-
+<div class="case">
 <nav class="section-links" aria-label="On this page">
   <a href="#times">Times</a>
   {% if incident.review_opened_at %}<a href="#review">Review</a>{% endif %}
@@ -79,6 +97,7 @@
   <a href="#audit">Audit trail</a>
 </nav>
 
+<div class="case-file">
 <section class="card" id="times" aria-labelledby="times-heading">
   <h2 id="times-heading">What happened and when</h2>
   <p>{{ incident.description or "(no description)" }}</p>
@@ -426,9 +445,9 @@
     {% if clock.classified_after_24h is defined and clock.classified_after_24h %}
     <span class="badge badge-needs_human_input">Classified after 24h: initial due 4h from classification</span>{% endif %}</h3>
   <p class="muted text-smaller clock-source">Runs from {{ anchor_labels.get(clock.anchor_event, clock.anchor_event) }}
-    at {{ clock.anchor_at|localtime(tz) }} &middot; {{ clock.method }}
-    {% if clock.rule_version %}&middot; rules {{ clock.rule_version }}{% endif %}
-    {% if clock.profile_version %}&middot; profile v{{ clock.profile_version }}{% if profile.source == 'backfilled' %}, filled in when Corvin was upgraded, not recorded at confirmation{% endif %}{% endif %}</p>
+    at {{ clock.anchor_at|localtime(tz) }}. {{ clock.method[:1]|upper }}{{ clock.method[1:] }}
+    {%- if clock.rule_version %}, rules {{ clock.rule_version }}{% endif %}
+    {%- if clock.profile_version %}, profile v{{ clock.profile_version }}{% if profile.source == 'backfilled' %}, filled in when Corvin was upgraded, not recorded at confirmation{% endif %}{% endif %}.</p>
   {% if clock.notice is defined and clock.notice %}
   <p class="flash flash-warn" role="note">{{ clock.notice }}</p>
   {% endif %}
@@ -548,10 +567,10 @@
     <strong>{{ draft_name(draft) }}</strong>
     <span class="badge badge-{{ {'drafted': 'pending_confirmation', 'approved': 'check', 'sent': 'confirmed', 'accepted': 'not_reportable', 'rejected': 'reportable'}[life] }}">{{ {'drafted': 'draft', 'sent': 'sent, no answer yet' if draft.to_authority else 'sent', 'accepted': 'accepted by the authority', 'rejected': 'rejected by the authority'}.get(life, life) }}</span>
     <p class="muted">
-      Text: {{ 'filled from the template' if draft.model_used == template_model else draft.model_used }}{% if not draft.placeholders %} &middot; no open placeholders{% endif %}
-      {% if draft.exported_at %} &middot; exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
-      {% if draft.approved_by %} &middot; approved by {{ draft.approved_by.display_label() }} {{ draft.approved_at|localtime(tz) }}{% endif %}
-      {% if draft.polish_review == 'accepted' and draft.polish_accepted_by %} &middot; AI-reworded text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
+      Text: {{ 'filled from the template' if draft.model_used == template_model else draft.model_used }}{% if not draft.placeholders %}, no open placeholders{% endif %}
+      {%- if draft.exported_at %}, exported {{ draft.exported_format|upper }} {{ draft.exported_at|localtime(tz) }}{% endif %}
+      {%- if draft.approved_by %}, approved by {{ draft.approved_by.display_label() }} {{ draft.approved_at|localtime(tz) }}{% endif %}
+      {%- if draft.polish_review == 'accepted' and draft.polish_accepted_by %}, AI-reworded text accepted by {{ draft.polish_accepted_by.display_label() }} {{ draft.polish_accepted_at|localtime(tz) }}{% endif %}
     </p>
     {% if draft.placeholders %}
     <div class="placeholders">
@@ -567,7 +586,7 @@
       <dt>File sent</dt>
       <dd>{{ draft.sent_file_name or 'file given by its hash' }} <span class="hash" title="{{ draft.sent_file_sha256 }}">sha256 {{ draft.sent_file_sha256[:12] }}</span></dd>
       <dt>{{ "Authority's reference" if draft.to_authority else 'Proof' }}</dt>
-      <dd>{{ draft.authority_reference or 'none' }}{% if draft.receipt_sha256 %} &middot; receipt <span class="hash" title="{{ draft.receipt_sha256 }}">sha256 {{ draft.receipt_sha256[:12] }}</span>{% endif %}</dd>
+      <dd>{{ draft.authority_reference or 'none' }}{% if draft.receipt_sha256 %}, receipt <span class="hash" title="{{ draft.receipt_sha256 }}">sha256 {{ draft.receipt_sha256[:12] }}</span>{% endif %}</dd>
       <dt>Evidence</dt>
       <dd>{% if draft.submission_verified %}<span class="badge badge-confirmed">verified</span>
         {% else %}<span class="badge badge-pending_confirmation">Unverified</span> {{ "No reference or receipt for this time. It still counts as sent; record the authority's answer when it comes." if draft.to_authority else 'Nothing shows this time. It still counts as sent.' }}{% endif %}</dd>
@@ -617,11 +636,11 @@
       {% if draft.polish_review != 'pending' and can('export_draft') %}
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/export">
         <input type="hidden" name="fmt" value="pdf">
-        <button class="btn" type="submit">Export PDF</button>
+        <button class="btn secondary" type="submit">Export PDF</button>
       </form>
       <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/export">
         <input type="hidden" name="fmt" value="docx">
-        <button class="btn" type="submit">Export DOCX</button>
+        <button class="btn secondary" type="submit">Export DOCX</button>
       </form>
       {% endif %}
       {% if life == 'drafted' and can('approve_draft') and not draft.placeholders and draft.polish_review != 'pending' %}
@@ -812,7 +831,7 @@
 </section>
 
 {% if deadline_versions %}
-<div class="card">
+<section class="card" aria-label="Deadline history">
   <details class="history">
   <summary><h2>Deadline history</h2> <span class="muted">{{ deadline_versions|length }} version{{ '' if deadline_versions|length == 1 else 's' }}</span></summary>
   <p class="muted">Deadlines change only when something they run from is recorded: a confirmed classification, a
@@ -821,7 +840,7 @@
     {% for v in deadline_versions %}
     <li>
       <strong>Version {{ v.version }}</strong>{% if loop.first %} <span class="badge badge-confirmed">current</span>{% endif %}
-      <span class="muted">&middot; {{ v.at|localtime(tz) }} &middot; after {{ v.trigger }}{% if v.actor %} ({{ v.actor }}){% endif %}</span>
+      <span class="muted">{{ v.at|localtime(tz) }}, after {{ v.trigger }}{% if v.actor %} ({{ v.actor }}){% endif %}</span>
       {% if v["items"] %}
       <ul>
         {% for fw, label, due, provisional in v["items"] %}
@@ -835,7 +854,7 @@
     {% endfor %}
   </ol>
   </details>
-</div>
+</section>
 {% endif %}
 
 <section class="card" id="closing" aria-labelledby="closing-heading">
@@ -964,5 +983,6 @@
     {% endfor %}
   </ul>
 </section>
-
+</div>
+</div>
 {% endblock %}

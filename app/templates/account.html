@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Account{% endblock %}
-{% block content %}
+{% block head %}
 <div class="page-head">
   <div>
     <h1>Your account</h1>
-    <p class="muted">{{ user.full_name }} &middot; {{ user.email }} &middot; {{ user.role.value }}</p>
+    <p class="muted">{{ user.full_name }}, {{ user.email }}, signed in as {{ user.role.value }}</p>
   </div>
 </div>
-
+{% endblock %}
+{% block content %}
 {% if user.must_change_password %}
 <div class="flash flash-warn" role="alert">An admin set your current password. Choose your own to continue; until then, nothing else in Corvin will open.</div>
 {% endif %}

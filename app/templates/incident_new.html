@@ -1,11 +1,17 @@
 {% extends "base.html" %}
 {% block title %}New incident{% endblock %}
+{% block head %}
+<div class="page-head">
+  <div>
+    <h1>New incident</h1>
+    <p class="muted">Only the title is needed. Everything else can be added on the incident's page later.</p>
+  </div>
+</div>
+{% endblock %}
 {% block content %}
 {% from "_fact_fields.html" import fact_inputs %}
 {% from "_time_fields.html" import zone_choice, time_box %}
 <div class="card">
-  <h1 class="page-title">New incident</h1>
-  <p class="muted">Only the title is needed. Everything else can be added on the incident's page later.</p>
   {% if error %}<p class="flash flash-error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/incidents/new">
     <label for="title">Title</label>

@@ -118,7 +118,7 @@ def test_search_matches_title_description_source_and_id(admin_page):
     assert sorted(titles(html)) == ["Odd login", "Ransomware on file server"]
     assert tab_counts(html)["All open"] == 2 and tab_counts(html)["Closed"] == 1
     assert "only include incidents matching <strong>ransomware</strong>" in html
-    # Tabs and tiles keep the search; "Clear search" drops it.
+    # The tabs keep the search; "Clear search" drops it.
     assert 'href="/dashboard?view=closed&amp;q=ransomware"' in html
     assert '<a href="/dashboard">Clear search</a>' in html
 

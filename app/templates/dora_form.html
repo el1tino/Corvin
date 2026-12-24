@@ -89,7 +89,7 @@
 </{{ 'fieldset' if several or f.kind == 'figures' else 'div' }}>
 {% endmacro %}
 
-{% block content %}
+{% block head %}
 <div class="page-head">
   <div>
     <p class="breadcrumb"><a href="/incidents/{{ incident.id }}#drafts">{{ incident.title }}</a></p>
@@ -98,7 +98,8 @@
       fills in what it knows; answer the rest here once and every DORA report uses it.</p>
   </div>
 </div>
-
+{% endblock %}
+{% block content %}
 {% if errors %}
 <div class="flash flash-error" role="alert">Nothing was saved. Fix {{ 'the field' if errors|length == 1 else 'the ' ~ errors|length ~ ' fields' }} marked below:
   <ul>{% for number, message in errors.items() %}<li><a href="#f-{{ number|replace('.', '-') }}-field">{{ message }}</a></li>{% endfor %}</ul>

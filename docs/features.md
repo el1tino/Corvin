@@ -55,13 +55,15 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    A signed manifest in the file shows whether events were taken out of it
    after the download. Each download is recorded, and a daily check from
    another host verifies the trail and writes a report for non-engineers.
-7. **A dashboard that answers "what needs me?"** Summary tiles count what's
+7. **A dashboard that answers "what needs me?"** One row of tabs counts what's
    overdue, due within 24 hours, awaiting sign-off and not yet classified, and
-   each one filters the list. Incidents are ordered by urgency, each shows the
-   next deadline as "overdue by 3h" or "in 3h 59m", and each names the one
-   next action ("Confirm classification", "Submit DORA initial notification").
-   A deadline met by a recorded submission stops counting. On a phone, rows
-   become cards with the deadline and the action first. A search box finds
+   each one filters the list. Incidents are ordered by urgency, each starts
+   with its next deadline as "Overdue by 3h" or "In 3h 59m", and each names the
+   one next action ("Confirm classification", "Submit DORA initial
+   notification"). A deadline met by a recorded submission stops counting. An
+   incident's page opens with the time left, the next action and one line that
+   puts every report under every law in order of time, with now marked on it.
+   On a phone, rows become blocks with the deadline first. A search box finds
    incidents by title, description, source or ID, and long lists are paged:
    closed incidents are counted and paged in the database, so the page stays
    fast as history builds up.

@@ -138,7 +138,7 @@ def _seed_demo_incident(base: str) -> str:
 
     confirm_claim(incident)
 
-    # One incident per dashboard state, so every tile and tab has something in it.
+    # One incident per dashboard state, so every tab has something in it.
     def hook(title: str, system: str, ref: str, aware_hours_ago: float | None = None, facts=None) -> str:
         body = {"title": title, "source_system": system, "source_reference": ref, "facts": facts or {}}
         if aware_hours_ago is not None:
@@ -241,7 +241,9 @@ def main() -> None:
                 page.goto(f"{base}/incidents/{incident_id}")
                 # Screen-sized, like the other README shots, so they line up in a grid.
                 page.screenshot(path=str(OUT_DIR / "incident.png"))
-                # Each card by its heading: a section is named after it.
+                # The reasons are folded away once a decision is confirmed.
+                page.locator("#classification details").evaluate_all("all => all.forEach(d => d.open = true)")
+                # Each section by its heading: it is named after it.
                 for heading, name in (
                     ("Classification", "classification"),
                     ("Deadline clocks", "clocks"),
