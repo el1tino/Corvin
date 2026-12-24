@@ -935,7 +935,8 @@ def check(
             "this export has no manifest, so an event taken out of this file may not show; Corvin writes "
             "one in every export from format 6 on"
         )
-    records, unrecorded = None, []
+    records: int | None = None
+    unrecorded: list[str] = []
     if version >= 4:
         records, unrecorded = check_records(export, events)
         if unrecorded:

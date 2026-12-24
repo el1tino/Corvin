@@ -30,9 +30,16 @@ It answers HTTP 409 and signs nothing when:
 - an event it already signed now has a different hash, meaning history was
   rewritten.
 
-Someone who controls the app and its database, but not the signer, therefore
-cannot get a checkpoint for a changed past. The signer sees sequence
-numbers, hashes and incident IDs, never incident content.
+The signer sees only the end of the chain. Someone who controls the app and
+its database can therefore rewrite history, let the trail grow by one event
+and have that new end signed. What they cannot do is hide it: the signer's log
+still holds the earlier checkpoints, and a rewritten chain no longer fits
+them. That shows only when someone compares the two, so give the
+[daily check](routine-verification.md) the signer's log
+(`VERIFIER_CHECKPOINTS`).
+
+The signer sees sequence numbers, hashes and incident IDs, never incident
+content.
 
 It also signs the manifest in each audit export: the scope, how many events the
 file holds, the highest sequence number among them and where the chain ended.
@@ -72,7 +79,8 @@ requirements, because the signer uses the same checkpoint code as the app.
    otherwise, and it refuses a token shorter than 32 bytes.
 
 3. Let only the Corvin app host reach the signer's port (firewall or
-   security group).
+   security group). A connection that stays silent is closed after 10 seconds
+   and holds up nobody else.
 
 4. On the Corvin host, set the following and remove `AUDIT_SIGNING_KEY`:
 
