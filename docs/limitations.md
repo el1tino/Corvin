@@ -12,6 +12,13 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - Single tenant by design. Multi-tenant/MSSP mode, native SIEM connectors,
   the DORA Register of Information (xBRL-CSV), and any direct submission to an
   authority portal are out of scope.
+- The DORA reports have the fields, names and formats of the official form,
+  but Corvin does not write the authority's own file: each country takes the
+  form its own way, as a spreadsheet or in a portal, so a person copies the
+  answers over. They cover one entity reporting for itself, in euros. One
+  report for several entities (2025/302 Art. 7), a report sent by a third
+  party (Art. 6) and the voluntary notice of a cyber threat (Annex III) are
+  not covered.
 - Repeat incidents (2024/1772 Art. 8(2)) are found by the kind of root cause
   chosen at closure, so an incident still open, without one or "not
   established" is not compared. The law asks for the same specific cause, so a
@@ -34,8 +41,13 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   a missing text without blocking closure; a closed incident has to be
   reopened to add one. An erased incident keeps its place with the counts,
   the dates and the decision, but not its texts, so erase one only when its
-  documentation is no longer needed. It is a controller's register; a
-  processor's own records are not covered.
+  documentation is no longer needed.
+- Corvin's GDPR part is for a controller, the organisation that decides why
+  and how the data is used. A processor's duty to tell its controller
+  (Art. 33(2)) and its own records are not covered.
+- Corvin drafts the notice to the people affected and records that it went
+  out. It does not send it, and holds no list of who they are. It also does
+  not check for national laws that limit telling them (Art. 23).
 - DORA leaves out some small entities, such as small insurance intermediaries
   (Art. 2(3)). Corvin does not ask about that: they choose "Other organisation".
 - National rules may differ from the EU texts. Only Finland's NIS2 rule is

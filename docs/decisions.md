@@ -126,6 +126,7 @@ The numbers are the ones the code refers to.
 | | Which rules govern an incident when a law changes? | Those in force when the organisation became aware of it, or detected it where the law counts from detection; the law's own transition rule comes first. The owner asked for the safest option; this was picked for them |
 | | Who says Corvin's rules match the law, and who warns when they don't? | A compliance user, on the Rules page. Admins can too, as for everything else compliance does. The audit trail keeps every check and every warning |
 | | Should Corvin keep a GDPR breach register? | Yes, because Article 33(5) requires one. It is read from the incidents, with two short texts added; everyone signed in sees it, and compliance and admins can export it, as with the other exports (this last part was chosen for the owner) |
+| | Who decides that people at high risk need not be told of a breach one by one? | A compliance user or an admin names the condition of GDPR Article 34(3) and writes why, and a second one agrees; the emergency path applies as for the other checks |
 | | Which timestamp authority? | Sectigo as the documented example; off until a deployment sets one |
 | | May production run on SQLite? | No: only Postgres refuses changes to the audit trail |
 

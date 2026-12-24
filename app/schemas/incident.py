@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -23,6 +23,13 @@ class IncidentFactsUpdate(RequestBody):
     # Needed when a new time would move a deadline later on a confirmed
     # incident: the change then waits for a second person (brief item C6).
     reason: str | None = Field(default=None, max_length=5000)
+
+
+class DoraFormIn(RequestBody):
+    """Answers on the official DORA form by field number, e.g. {"2.7":
+    "staff"}. null takes an answer away; a field left out keeps its own."""
+
+    answers: dict[str, Any]
 
 
 class AwarenessIn(RequestBody):
@@ -52,8 +59,21 @@ class ApprovalEmergencyIn(RequestBody):
 
 
 class DraftGenerateIn(RequestBody):
+    """`rest_to_follow`, for the GDPR notification only: say of what is not
+    known yet that it will follow (GDPR Article 33(4))."""
+
     framework: str
     stage: str
+    rest_to_follow: bool = False
+
+
+class IndividualsExemptionIn(RequestBody):
+    """Why the people affected by a breach need not be told one by one: one
+    of individuals_service.CONDITIONS, and a reason. A second person must
+    agree."""
+
+    condition: str = Field(max_length=40)
+    reason: str = Field(default="", max_length=5000)
 
 
 class DraftUpdateIn(RequestBody):

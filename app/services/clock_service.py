@@ -59,9 +59,10 @@ FRAMEWORK_STAGES = {
     "gdpr": ["gdpr_article_33"],
 }
 
-# DORA messages with no number of hours, so no clock (duty_service.py).
+# Messages with no number of hours, so no clock (duty_service.py).
 CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE = "dora_clients", "dora_withdrawal", "dora_delay"
-NOTICES = (CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE)
+INDIVIDUALS = "gdpr_individuals"
+NOTICES = (CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE, INDIVIDUALS)
 
 # What each draft is called, which for a report is also the clock milestone
 # it answers. Labels repeat across frameworks ("Final report"), so a
@@ -78,6 +79,7 @@ STAGE_LABEL = {
     CLIENT_NOTICE: "Notice to clients",
     WITHDRAWAL: "Notice that it is not major",
     DELAY_NOTICE: "Notice of a delay",
+    INDIVIDUALS: "Notice to the people affected",
 }
 
 _STAGE_BY_MILESTONE = {

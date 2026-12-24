@@ -22,9 +22,9 @@ PLACEHOLDER_PATTERN = re.compile(r"\[PLACEHOLDER: [^\]]+\]")
 DETERMINISTIC_MODEL_LABEL = "deterministic-template"
 
 TEMPLATE_BY_STAGE = {
-    "dora_initial": "dora_initial.md.j2",
-    "dora_intermediate": "dora_intermediate.md.j2",
-    "dora_final": "dora_final.md.j2",
+    "dora_initial": "dora_report.md.j2",
+    "dora_intermediate": "dora_report.md.j2",
+    "dora_final": "dora_report.md.j2",
     "nis2_early_warning": "nis2_early_warning.md.j2",
     "nis2_notification": "nis2_notification.md.j2",
     "nis2_final": "nis2_final.md.j2",
@@ -32,12 +32,25 @@ TEMPLATE_BY_STAGE = {
     "dora_clients": "dora_clients.md.j2",
     "dora_withdrawal": "dora_withdrawal.md.j2",
     "dora_delay": "dora_delay.md.j2",
+    "gdpr_individuals": "gdpr_individuals.md.j2",
 }
 
 
-def _placeholder(value: Any, description: str) -> str:
+# What gives a draft its structure (export.py and this file).
+_STRUCTURE = re.compile(r"(?m)^\s*(?:#+\s+|(?:---|===)[-=]*\s*$)|\*\*|\[(?=PLACEHOLDER:)")
+
+
+def quoted(text: str) -> str:
+    """Alert text as plain words: it cannot start a section of the
+    notification, set a field label or leave a gap to fill in."""
+    return _STRUCTURE.sub("", text)
+
+
+def _placeholder(value: Any, description: str, instead: str | None = None) -> str:
+    """The value, or what stands in its place: a gap a person has to fill, or
+    `instead` where the text may be sent without it."""
     if value is None or value == "":
-        return f"[PLACEHOLDER: {description}]"
+        return instead or f"[PLACEHOLDER: {description}]"
     if isinstance(value, bool):
         return "Yes" if value else "No"
     return number_text(value) if isinstance(value, int | float) else str(value)
@@ -68,11 +81,12 @@ def render_deterministic(stage: str, context: dict[str, Any]) -> str:
     template_name = TEMPLATE_BY_STAGE.get(stage)
     if template_name is None:
         raise ValueError(f"Unknown draft stage: {stage!r}")
-    return _ENV.get_template(template_name).render(**context)
+    return _ENV.get_template(template_name).render(stage=stage, **context)
 
 
 def extract_placeholders(content: str) -> list[str]:
-    return sorted(set(PLACEHOLDER_PATTERN.findall(content)))
+    """The gaps in the order they come, each once."""
+    return list(dict.fromkeys(PLACEHOLDER_PATTERN.findall(content)))
 
 
 def generate_draft(*, stage: str, context: dict[str, Any]) -> DraftResult:

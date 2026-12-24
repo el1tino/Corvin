@@ -47,6 +47,12 @@ different person with the same right agrees. There is no emergency path
 (owner answer 16), and a disagreement changes nothing, so it reopens
 nothing. erasure_service registers what each erasure does in ERASERS.
 
+A claim that people at high risk need not be told of a breach one by one
+(KIND_NOT_TOLD, GDPR Article 34(3), individuals_service) counts for nothing
+until a second person agrees: they stay owed the message, which keeps the
+incident open. A newer confirmation lapses it, since it was made on the
+older decision's facts.
+
 This module never imports incident_service, clock_service, profile_service,
 config_service or erasure_service: they register how to read and set their
 values in HOLDERS, and erasures in ERASERS.
@@ -73,6 +79,7 @@ KIND_TIMESTAMPS = "timestamps"
 KIND_SETTINGS = "settings_exclusion"
 KIND_ERASURE = "incident_erasure"
 KIND_PAYLOAD_ERASURE = "webhook_payload_erasure"
+KIND_NOT_TOLD = "individuals_not_told"
 # Changes that wait for the check before they apply.
 HELD_KINDS = (KIND_PROFILE, KIND_TIMESTAMPS, KIND_SETTINGS)
 # Erasures: carried out once a second person agrees; no emergency path.
@@ -86,6 +93,7 @@ KIND_ACTIONS: dict[str, Action] = {
     KIND_SETTINGS: Action.CHANGE_SETTINGS,
     KIND_ERASURE: Action.ERASE_PERSONAL_DATA,
     KIND_PAYLOAD_ERASURE: Action.ERASE_PERSONAL_DATA,
+    KIND_NOT_TOLD: Action.EXEMPT_NOTICE,
 }
 KIND_LABELS = {
     KIND_NOT_REPORTABLE: '"Not reportable" decision',
@@ -95,6 +103,7 @@ KIND_LABELS = {
     KIND_SETTINGS: "Regime exclusion in Settings",
     KIND_ERASURE: "Erasure of this incident",
     KIND_PAYLOAD_ERASURE: "Erasure of quarantined webhook payloads",
+    KIND_NOT_TOLD: "Not telling the people affected one by one",
 }
 MIN_REASON_LENGTH = 20
 
@@ -172,6 +181,8 @@ def what(check: Approval) -> str:
         return f"the change to Settings that stops {_names(check.payload.get('frameworks', []))} applying"
     if check.kind == KIND_ERASURE:
         return "the erasure of this incident"
+    if check.kind == KIND_NOT_TOLD:
+        return "the decision not to tell the people affected one by one"
     if check.kind == KIND_PAYLOAD_ERASURE:
         return (
             f"the erasure of quarantined webhook payloads received before {check.payload.get('before_date')}"
@@ -448,6 +459,42 @@ def request_check(
     )
 
 
+def request_not_told(
+    db: Session,
+    incident: Incident,
+    run: ClassificationRun,
+    *,
+    condition: str,
+    in_words: str,
+    law: str,
+    actor: User,
+    reason: str,
+    now: datetime,
+) -> Approval:
+    """A second person must agree that a condition of GDPR Article 34(3) is
+    met (individuals_service.claim)."""
+    return _create(
+        db,
+        incident,
+        kind=KIND_NOT_TOLD,
+        subject_id=run.id,
+        summary=f"{in_words} ({law})",
+        payload={
+            "frameworks": ["gdpr"],
+            "classification_run_id": run.id,
+            "condition": condition,
+            "law": law,
+        },
+        actor=actor,
+        reason=reason,
+        now=now,
+        event_summary=(
+            f"{actor.display_label()} asked a second person to agree that the people affected need not be "
+            f"told one by one ({law}): {reason}"
+        ),
+    )
+
+
 def request_submission_check(
     db: Session, incident: Incident, draft, *, milestone: str, actor: User, now: datetime
 ) -> Approval:
@@ -500,7 +547,11 @@ def lapse_replaced(
     """A confirmation of `run` replaces the decision of every check still
     open on another run."""
     for check in incident.approvals:
-        if check.kind != KIND_NOT_REPORTABLE or not check.is_open or check.subject_id == run.id:
+        if (
+            check.kind not in (KIND_NOT_REPORTABLE, KIND_NOT_TOLD)
+            or not check.is_open
+            or check.subject_id == run.id
+        ):
             continue
         _lapse(
             db,
@@ -647,7 +698,8 @@ def approve(db: Session, check: Approval, *, actor: User, note: str = "") -> App
 def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
     """The second person disagrees. A "not reportable" decision is reopened
     as a review, and the regime keeps its provisional deadlines until someone
-    confirms a decision again; a recorded submission stops counting; a held
+    confirms a decision again; a recorded submission stops counting; people
+    who would not have been told are owed the message again; a held
     change is not applied, or undone if it was applied alone. A closed
     incident is reopened, unless nothing changed."""
     _hold(db, check)

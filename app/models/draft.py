@@ -28,6 +28,14 @@ class DraftStage(enum.StrEnum):
     DORA_CLIENTS = "dora_clients"
     DORA_WITHDRAWAL = "dora_withdrawal"
     DORA_DELAY = "dora_delay"
+    GDPR_INDIVIDUALS = "gdpr_individuals"
+
+
+# The texts that do not go to an authority.
+_RECEIVERS = {
+    DraftStage.DORA_CLIENTS: "the clients",
+    DraftStage.GDPR_INDIVIDUALS: "the people affected",
+}
 
 
 class DraftStatus(enum.StrEnum):
@@ -113,9 +121,15 @@ class Draft(Base, UUIDPk, Timestamped):
     approved_by: Mapped[User | None] = relationship(foreign_keys=[approved_by_id])
 
     @property
-    def to_clients(self) -> bool:
-        """Sent to the entity's clients; every other text goes to an authority."""
-        return self.stage is DraftStage.DORA_CLIENTS
+    def to_authority(self) -> bool:
+        """An authority gets it and may answer; the two notices below go to
+        people who don't."""
+        return self.stage not in _RECEIVERS
+
+    @property
+    def receiver(self) -> str:
+        """Who it goes to, for sentences."""
+        return _RECEIVERS.get(self.stage, "the authority")
 
     @property
     def lifecycle(self) -> str:

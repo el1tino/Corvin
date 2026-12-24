@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator
 
+from ..drafting.dora_form import ENTITY_TYPES as FORM_ENTITY_TYPES
+from ..drafting.dora_form import is_lei
+from ..plain_text import one_line
 from .base import RequestBody
 
 _TEXT = Field(default="", max_length=200)
@@ -45,10 +49,24 @@ class CustomerConfigIn(RequestBody):
     default_timezone: str = Field(default="Europe/Brussels", max_length=64)
     dora_authority_name: str = _TEXT
     dora_authority_contact: str = _TEXT
+    # The entity's own part of the official DORA form (app/drafting/dora_form.py).
+    dora_lei: str = Field(default="", max_length=40)
+    # Needed only where the entity type does not say which of the form's
+    # types it is.
+    dora_form_entity_type: str = Field(default="", max_length=100)
+    dora_contact_name: str = _TEXT
+    dora_contact_email: str = _TEXT
+    dora_contact_phone: str = Field(default="", max_length=40)
+    dora_second_contact_name: str = _TEXT
+    dora_second_contact_email: str = _TEXT
+    dora_second_contact_phone: str = Field(default="", max_length=40)
+    dora_parent_name: str = _TEXT
+    dora_parent_lei: str = Field(default="", max_length=40)
     nis2_csirt_or_authority_name: str = _TEXT
     nis2_csirt_or_authority_contact: str = _TEXT
     gdpr_supervisory_authority_name: str = _TEXT
     gdpr_supervisory_authority_contact: str = _TEXT
+    gdpr_dpo_contact: str = _TEXT
     # Which regimes apply. Left empty, every framework is evaluated and the
     # incident page says so (see app/services/applicability_service.py).
     entity_type: str = Field(default="", max_length=40)
@@ -73,6 +91,44 @@ class CustomerConfigIn(RequestBody):
     # Not stored: why a change that stops a regime applying is made. Needed
     # then, since a second person checks it before it applies (brief item C6).
     reason: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("dora_lei", "dora_parent_lei")
+    @classmethod
+    def _real_lei(cls, value: str) -> str:
+        code = "".join(value.split()).upper()
+        if code and not is_lei(code):
+            raise ValueError(
+                "this is not an LEI code: it has 20 letters and digits, and the last two check the rest"
+            )
+        return code
+
+    @field_validator("dora_form_entity_type")
+    @classmethod
+    def _on_the_form(cls, value: str) -> str:
+        if value and value not in FORM_ENTITY_TYPES:
+            raise ValueError(f"unknown type {value!r}; choose one of {'; '.join(FORM_ENTITY_TYPES)}")
+        return value
+
+    @field_validator("dora_contact_name", "dora_second_contact_name", "dora_parent_name", "gdpr_dpo_contact")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        return one_line(value)
+
+    @field_validator("dora_contact_email", "dora_second_contact_email")
+    @classmethod
+    def _email(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+            raise ValueError("this is not an email address")
+        return value
+
+    @field_validator("dora_contact_phone", "dora_second_contact_phone")
+    @classmethod
+    def _international(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"\+[0-9][0-9 ()/.-]{5,}", value):
+            raise ValueError("start with + and the country code, e.g. +358 9 123 4567")
+        return value
 
     @field_validator("entity_type")
     @classmethod

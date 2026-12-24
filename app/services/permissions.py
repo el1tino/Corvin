@@ -38,6 +38,7 @@ class Action(enum.StrEnum):
     GENERATE_DRAFT = "generate_draft"
     EDIT_DRAFT = "edit_draft"
     START_CORRECTION = "start_correction"
+    EXEMPT_NOTICE = "exempt_notice"
     APPROVE_DRAFT = "approve_draft"
     RECORD_SUBMISSION = "record_submission"
     EXPORT_DRAFT = "export_draft"
@@ -86,6 +87,9 @@ POLICY: dict[Action, Rule] = {
     Action.GENERATE_DRAFT: Rule(COMPLIANCE, "generate notification drafts"),
     Action.EDIT_DRAFT: Rule(COMPLIANCE, "edit notification drafts"),
     Action.START_CORRECTION: Rule(COMPLIANCE, "start a correction of a submitted notification"),
+    # GDPR Article 34(3). The people who may send the notice are the ones who
+    # may say it isn't needed; a second one of them has to agree.
+    Action.EXEMPT_NOTICE: Rule(COMPLIANCE, "decide that people need not be told of a breach one by one"),
     # The owner's choice for brief item H1: one person allowed to record
     # submissions approves the final text; the second-person check comes
     # after the submission is recorded (C6).

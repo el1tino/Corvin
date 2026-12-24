@@ -176,18 +176,18 @@ def _versions(regime: str, member_state: str, today: date) -> list[LawVersion]:
         LawVersion("Time limits", v.law, v.in_words, v.version, v.applies_from, *_state(v, limits, today))
         for v in limits
     ]
-    if regime == "dora":
-        rows += [
-            LawVersion(
-                "Who else to tell",
-                rule.law,
-                rule.in_words,
-                rule.version,
-                rule.applies_from,
-                *_state(rule, duty_service.versions_of(rule.stage), today),
-            )
-            for rule in duty_service.RULES
-        ]
+    rows += [
+        LawVersion(
+            "Who else to tell",
+            rule.law,
+            rule.in_words,
+            rule.version,
+            rule.applies_from,
+            *_state(rule, duty_service.versions_of(rule.stage), today),
+        )
+        for rule in duty_service.RULES
+        if rule.regime == regime
+    ]
     return rows
 
 

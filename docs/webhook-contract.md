@@ -96,18 +96,35 @@ default the latest export of the approved text), `authority_reference` and
 `note`, or `receipt`), and optionally `authority_reference` and
 `receipt_sha256`.
 
-Two facts are text, at most 5,000 characters each: `gdpr_likely_consequences`
-(the effects of a personal data breach) and `gdpr_measures_taken` (what was
-done about it). They fill the breach register and the GDPR report draft.
+Four facts are text, at most 5,000 characters each: `gdpr_likely_consequences`
+(the effects of a personal data breach), `gdpr_measures_taken` (what was done
+about it), `gdpr_data_subject_categories` (whose data it is) and
+`gdpr_data_record_categories` (what data, and roughly how many records). They
+fill the GDPR report draft, and the first two the breach register.
 `clients_financial_interests_affected` (true or false) and
 `regular_activities_recovered_at` (a time) fill the DORA reports and tell
-Corvin what else must be sent. None of the four changes a result.
+Corvin what else must be sent. None of the six changes a result.
 
-An incident lists what DORA asks for besides the reports in `duties`, each
-with `what`, `why` and the `stage` to draft (`dora_clients`,
-`dora_withdrawal` or `dora_intermediate`; `null` when a fact has to be filled
-in first). While any is open, closing answers `409` with them in
+An incident lists what DORA and GDPR ask for besides the reports with a time
+limit in `duties`, each with `what`, `why` and the `stage` to draft
+(`dora_clients`, `dora_withdrawal`, `dora_intermediate`, `gdpr_individuals` or
+`gdpr_article_33`; `null` when a fact has to be filled in first). While any is open, closing answers `409` with them in
 `open_duties`, like `open_deadlines`.
+
+A GDPR notification may leave out what is not known yet: make the draft with
+`"rest_to_follow": true`, and the rest stays in `duties` until a later one is
+sent. People at high risk need not be told one by one in three cases: send
+`POST /api/incidents/{id}/individuals-exemption` with `condition`
+(`protected`, `risk_removed` or `disproportionate`) and a `reason`. It answers
+`202`, and `gdpr_individuals` stays in `duties` until a second person approves
+the check in `approvals`.
+
+The official DORA form of a major incident is at
+`GET /api/incidents/{id}/dora-form`: every field with its number, its name
+and what it says so far, and in `missing` what the next report lacks. `PATCH` it with
+`{"answers": {"2.7": "staff"}}` to answer fields by number (`null` takes an
+answer back). One wrong answer answers `422` and saves nothing; an incident
+that is not major answers `409`.
 
 Only `schema_version` (`1`) and `title` are required. Every `facts` field is
 optional; what the sender doesn't know comes back as *needs human input*

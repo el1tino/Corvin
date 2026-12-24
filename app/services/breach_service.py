@@ -23,10 +23,18 @@ from sqlalchemy.orm import Session, selectinload
 from ..audit.service import append_event
 from ..clocks.utils import ensure_utc, to_local
 from ..drafting.export import export_to_docx, export_to_pdf
+from ..drafting.generator import quoted
 from ..models import ClassificationRun, CustomerConfig, Incident, User
 from ..plain_text import one_line, readable
-from . import clock_service, incident_service, permissions, profile_service
-from .draft_service import quoted, sha256_hex
+from . import (
+    clock_service,
+    duty_service,
+    incident_service,
+    individuals_service,
+    permissions,
+    profile_service,
+)
+from .draft_service import sha256_hex
 from .permissions import Action
 from .review_service import value_text
 
@@ -53,6 +61,10 @@ class Breach:
     must_report: bool
     due_at: datetime | None
     reported_at: datetime | None
+    # Article 34: told, need not be told one by one, or still owed it.
+    people_told_at: datetime | None
+    not_told: str | None
+    must_tell: bool
 
     @property
     def people(self) -> int | None:
@@ -90,6 +102,21 @@ def _is_breach(incident: Incident, confirmed: ClassificationRun | None) -> bool:
     return bool(incident.review_opened_at and confirmed and confirmed.facts_snapshot.get(BREACH_FACT))
 
 
+def _not_told(incident: Incident, confirmed: ClassificationRun | None) -> str | None:
+    """The condition, who agreed or settled it alone, and why it is met."""
+    exemption = individuals_service.exemption(incident, confirmed)
+    if exemption is None:
+        return None
+    who = ""
+    if exemption.decided_by:
+        who = f", agreed by {exemption.decided_by.display_label()}"
+    elif exemption.emergency_by:
+        who = (
+            f", settled alone by {exemption.emergency_by.display_label()} and not checked by anyone else yet"
+        )
+    return f"{exemption.summary}{who}. {exemption.reason}".strip()
+
+
 def _entry(incident: Incident, confirmed: ClassificationRun | None) -> Breach:
     result = (confirmed.results.get("gdpr") or {}).get("result") if confirmed else None
     clock = clock_service.compute_incident_clocks(incident, confirmed).get("gdpr")
@@ -106,7 +133,10 @@ def _entry(incident: Incident, confirmed: ClassificationRun | None) -> Breach:
         decided_at=decided.confirmed_at if decided else None,
         must_report=result == "reportable",
         due_at=clock.deadlines[0].due_at if clock and clock.deadlines else None,
-        reported_at=clock_service.earliest_submission(incident, "gdpr_article_33"),
+        reported_at=clock_service.earliest_submission(incident, duty_service.NOTIFICATION),
+        people_told_at=duty_service.individuals_told(incident),
+        not_told=_not_told(incident, confirmed),
+        must_tell=any(d.stage == clock_service.INDIVIDUALS for d in duty_service.owed(incident, confirmed)),
     )
 
 
@@ -189,6 +219,12 @@ def _entry_text(number: int, breach: Breach, tz: str) -> list[str]:
         lines.append(f"- **Reported to the authority:** {when(breach.reported_at)}{late}")
     elif breach.must_report:
         lines.append(f"- **Reported to the authority:** not yet, due {when(breach.due_at)}")
+    if breach.people_told_at:
+        lines.append(f"- **People affected told:** {when(breach.people_told_at)}")
+    elif breach.must_tell:
+        lines.append("- **People affected told:** not yet, and they must be, without undue delay")
+    if breach.not_told:
+        lines.append(f"- **People affected not told one by one:** {quoted(one_line(breach.not_told))}")
     if incident.root_cause:
         lines.append(f"- **Root cause:** {incident_service.ROOT_CAUSES[incident.root_cause]}")
     lines += _paragraphs(incident, "What happened", incident.description)

@@ -4,6 +4,7 @@ the PDF and Word rendering they share with the drafts."""
 from __future__ import annotations
 
 import io
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -12,6 +13,7 @@ from docx import Document
 from reportlab.pdfbase import pdfmetrics
 
 from app.clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
+from app.drafting import dora_form
 from app.drafting.export import BOLD_FONT, FONT, export_to_docx, export_to_pdf
 from app.models import CustomerConfig
 from app.services import fallback_service
@@ -53,9 +55,28 @@ def test_the_pack_holds_contacts_and_a_blank_form_for_each_report_the_entity_may
         "# GDPR Article 33 Notification",
     ]
     assert "NIS2" not in text  # DORA applies instead
-    assert "PLACEHOLDER" not in text and "None" not in text and "DRAFT" not in text
+    # "None" is one of the answers to field 3.31.
+    assert "PLACEHOLDER" not in text and "None" not in text.replace("; None; Other.", "")
+    assert "DRAFT" not in text
     for form in forms:
         assert "Demo Bank Oyj" in form and "- Date and time sent, with time zone: ___" in form
+
+
+def test_the_dora_forms_are_the_official_one():
+    """Implementing Regulation (EU) 2025/302, Annex I: every field once, on
+    the form of the report that first needs it."""
+    _, initial, intermediate, final, _ = pack(dora_lei="0000DEMO00KORPPI0032").split("\n===\n")
+    for form, sections in ((initial, (1, 2)), (intermediate, (3,)), (final, (4,))):
+        numbers = re.findall(r"^- \*\*(\d\.\d+) ", form, re.MULTILINE)
+        same = [n for n in dora_form.SAME_IN_EVERY_REPORT if form is not initial]
+        assert numbers == same + [f.number for f in dora_form.FIELDS if f.section in sections]
+        # What Settings know is printed, and which report it is.
+        assert (
+            "- **1.3 Identification code of the entity submitting the report:** 0000DEMO00KORPPI0032" in form
+        )
+    assert "- **1.1 Type of submission:** final report" in final
+    assert "Choose from: IT Security; staff;" in initial
+    assert "(only if 3.23 includes 'Other'):** ___" in intermediate
 
 
 def test_without_applicability_every_regime_is_in_the_pack():

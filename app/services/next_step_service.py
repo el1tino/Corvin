@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from ..models import DraftStatus, Incident, IncidentStatus
+from ..models import CustomerConfig, DraftStatus, Incident, IncidentStatus
 from ..models.draft import DRAFTED
 from ..schemas.facts import FACT_FIELDS
 from . import (
@@ -20,6 +20,7 @@ from . import (
     breach_service,
     clock_service,
     dashboard_service,
+    dora_form_service,
     duty_service,
     incident_service,
 )
@@ -47,7 +48,7 @@ class Gap:
 class NextStep:
     action: NextAction
     missing: list[Gap]
-    # Why, when the action is something else DORA asks for (duty_service).
+    # Why, when the action is something else the law asks for (duty_service).
     why: str | None = None
     # None of these when no deadline is open.
     milestone: str | None = None
@@ -77,7 +78,18 @@ def placeholder_name(marker: str) -> str:
     return marker.removeprefix("[PLACEHOLDER: ").removesuffix("]")
 
 
-def _gaps(incident: Incident, row: DashboardRow, profile: dict) -> list[Gap]:
+def _form_gap(incident: Incident, stage: str, config: CustomerConfig | None) -> Gap | None:
+    """What the official DORA form still lacks for the report `stage`."""
+    if config is None or stage not in dora_form_service.STAGES:
+        return None
+    run = incident_service.latest_confirmed_run(incident)
+    lacking = len(dora_form_service.missing(incident, run, config, stage))
+    if not lacking:
+        return None
+    return Gap(f"On the DORA form: {lacking} answer{'' if lacking == 1 else 's'}", "dora-form")
+
+
+def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: CustomerConfig | None) -> list[Gap]:
     gaps: list[Gap] = []
     if incident.status is not IncidentStatus.CLOSED:
         if incident.awareness_at is None:
@@ -106,6 +118,8 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict) -> list[Gap]:
         # waiting only for approval or sending, is the next action itself.
         drafts = [d for d in incident.drafts if d.stage.value == row.nearest.stage]
         if not any(d.status is DraftStatus.APPROVED for d in drafts):
+            if on_form := _form_gap(incident, row.nearest.stage, config):
+                return [*gaps, on_form]
             waiting = [d for d in drafts if d.status in DRAFTED and d.placeholders]
             if waiting:
                 newest = max(waiting, key=lambda d: (d.created_at, d.version))
@@ -114,9 +128,11 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict) -> list[Gap]:
     return gaps
 
 
-def for_incident(incident: Incident, now: datetime, profile: dict) -> NextStep:
+def for_incident(
+    incident: Incident, now: datetime, profile: dict, config: CustomerConfig | None = None
+) -> NextStep:
     row = dashboard_service.build_row(incident, now, profile)
-    gaps = _gaps(incident, row, profile)
+    gaps = _gaps(incident, row, profile, config)
     duties = incident_service.open_duties(incident)
     why = next((duty.why for duty in duties if duty.what == row.next_action.label), None)
     live = incident.status is not IncidentStatus.CLOSED or incident.closure_exception is not None

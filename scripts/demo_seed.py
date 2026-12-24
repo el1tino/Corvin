@@ -72,10 +72,19 @@ def main() -> None:
                 regimes=["dora", "gdpr"],
                 dora_authority_name="Finanssivalvonta (FIN-FSA)",
                 dora_authority_contact="ict-incidents@fin-fsa.example",
+                # Made up: the code passes the LEI check but belongs to nobody.
+                dora_lei="0000DEMO00KORPPI0032",
+                dora_contact_name="Cara Compliance",
+                dora_contact_email="compliance@corvin.demo",
+                dora_contact_phone="+358 9 000 0000",
+                dora_second_contact_name="Korppi Bank incident desk",
+                dora_second_contact_email="incidents@korppi.example",
+                dora_second_contact_phone="+358 9 000 0001",
                 nis2_csirt_or_authority_name="Kyberturvallisuuskeskus (NCSC-FI, Traficom)",
                 nis2_csirt_or_authority_contact="cert@ncsc-fi.example",
                 gdpr_supervisory_authority_name="Tietosuojavaltuutetun toimisto (Data Protection Ombudsman)",
                 gdpr_supervisory_authority_contact="breaches@tietosuoja.example",
+                gdpr_dpo_contact="Korppi Bank data protection officer, dpo@korppi.example",
             )
             db.add(config)
             print("Created demo customer configuration for Korppi Bank Oyj (FI).")

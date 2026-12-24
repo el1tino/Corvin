@@ -8,6 +8,7 @@ import pytest
 from conftest import PASSWORD, USERS, bearer, classify_and_confirm
 
 from app.api.incident_view import fact_value
+from app.services import dora_form_service
 
 MAJOR = {
     "critical_services_affected": True,
@@ -87,7 +88,7 @@ def test_unknown_facts_are_named_for_the_regime_they_decide(client):
     assert re.search(r"Facts that decide DORA: .+ and \d+ more", text)
 
 
-def test_a_confirmed_incident_shows_the_statutory_deadline_its_basis_and_the_draft_gaps(client):
+def test_a_confirmed_incident_shows_the_statutory_deadline_its_basis_and_the_draft_gaps(client, monkeypatch):
     incident_id = _create(client, facts=MAJOR)
     classify_and_confirm(client, incident_id, bearer(client, "compliance"))
     html, text = _panel(client, incident_id)
@@ -103,6 +104,11 @@ def test_a_confirmed_incident_shows_the_statutory_deadline_its_basis_and_the_dra
     ).json()
     html, text = _panel(client, incident_id)
     assert "Approve DORA initial notification" in text
+    # The gaps are on the official form, where every later report finds them too.
+    assert re.search(r"On the DORA form: \d+ answers", text) and 'href="#dora-form"' in html
+    # Once that is complete, what is still open in the draft itself.
+    monkeypatch.setattr(dora_form_service, "missing", lambda *_: [])
+    html, text = _panel(client, incident_id)
     name = draft["placeholders"][0].removeprefix("[PLACEHOLDER: ").removesuffix("]")
     assert f"In the draft: {name}" in text and f'href="#draft-{draft["id"]}"' in html
 

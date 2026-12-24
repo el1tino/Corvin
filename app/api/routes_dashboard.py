@@ -29,6 +29,7 @@ from ..auth.throttle import SignInThrottled, sign_in
 from ..clocks.utils import to_local
 from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
+from ..drafting import dora_form
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL
 from ..models import (
     Approval,
@@ -57,12 +58,14 @@ from ..services import (
     clock_service,
     dashboard_service,
     deadline_service,
+    dora_form_service,
     draft_service,
     duty_service,
     erasure_service,
     fallback_service,
     incident_lock,
     incident_service,
+    individuals_service,
     lease_service,
     next_step_service,
     permissions,
@@ -376,6 +379,25 @@ SETTINGS_SECTIONS = [
         ],
     ),
     (
+        "DORA report form",
+        [
+            ("dora_lei", "LEI code of this entity", "20 letters and digits."),
+            (
+                "dora_form_entity_type",
+                "Type of entity on the form",
+                "Needed only if the entity type above does not say it.",
+            ),
+            ("dora_contact_name", "First contact person", "Who the authority asks about a report."),
+            ("dora_contact_email", "Their email", ""),
+            ("dora_contact_phone", "Their telephone", "With the country code, e.g. +358 9 123 4567."),
+            ("dora_second_contact_name", "Second contact person or team", ""),
+            ("dora_second_contact_email", "Their email", ""),
+            ("dora_second_contact_phone", "Their telephone", ""),
+            ("dora_parent_name", "Ultimate parent company", "Only if this entity belongs to a group."),
+            ("dora_parent_lei", "LEI code of the parent", ""),
+        ],
+    ),
+    (
         "NIS2 CSIRT or competent authority",
         [
             ("nis2_csirt_or_authority_name", "Name", ""),
@@ -387,6 +409,11 @@ SETTINGS_SECTIONS = [
         [
             ("gdpr_supervisory_authority_name", "Name", ""),
             ("gdpr_supervisory_authority_contact", "Contact", _CONTACT_HINT),
+            (
+                "gdpr_dpo_contact",
+                "Your data protection officer",
+                "Name and contact details, or another contact point. Goes on every breach notice.",
+            ),
         ],
     ),
 ]
@@ -420,6 +447,7 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         # The reason field matters only once applicability is set up.
         applicability_configured=applicability_service.for_config(config).configured,
         sections=SETTINGS_SECTIONS,
+        form_entity_types=dora_form.ENTITY_TYPES,
         values=values,
         errors=errors,
         entity_types=ENTITY_TYPES,
@@ -617,7 +645,8 @@ def incident_detail(
         user,
         config,
         incident=incident,
-        next_step=next_step_service.for_incident(incident, now, profile),
+        next_step=next_step_service.for_incident(incident, now, profile, config),
+        dora_form=dora_form_service.status(incident, confirmed_run, config),
         rule_warnings=rules_service.warnings_for(db, incident),
         fact_groups=incident_view.fact_groups(incident.facts, config.default_timezone),
         folded_groups=folded,
@@ -682,6 +711,9 @@ def incident_detail(
         unchecked=clock_service.unchecked_milestones(incident),
         available_stages=duty_service.available_stages(incident, confirmed_run),
         open_duties=incident_service.open_duties(incident),
+        people=_people(incident, confirmed_run),
+        not_known_yet=draft_service.not_known_yet(incident),
+        exemption_conditions=individuals_service.CONDITIONS,
         delays_told=duty_service.delays_told(incident),
         report_to_delay=duty_service.report_to_delay(incident, confirmed_run),
         events=events,
@@ -690,6 +722,17 @@ def incident_detail(
         escalation_steps=reminder_service.escalation_steps(get_settings()),
         now=now,
     )
+
+
+def _people(incident: Incident, run) -> dict[str, Any]:
+    """Where telling the people a breach affects stands (GDPR Article 34)."""
+    exemption = individuals_service.exemption(incident, run)
+    return {
+        "told_at": duty_service.individuals_told(incident),
+        "exemption": exemption,
+        "public": individuals_service.is_public(exemption),
+        "waiting": individuals_service.waiting(incident, run),
+    }
 
 
 def _labelled_missing_facts(run) -> dict[str, list[str]]:
@@ -1249,6 +1292,7 @@ def incident_generate_draft_submit(
     incident_id: str,
     framework: str = Form(...),
     stage: str = Form(...),
+    rest_to_follow: bool = Form(False),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.GENERATE_DRAFT)),
     config: CustomerConfig = Depends(get_customer_config),
@@ -1264,6 +1308,7 @@ def incident_generate_draft_submit(
             framework=framework,
             stage=stage,
             actor=user,
+            rest_to_follow=rest_to_follow,
         )
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident.id}", err=str(exc), at="drafts")
@@ -1271,6 +1316,31 @@ def incident_generate_draft_submit(
         f"/incidents/{incident.id}",
         msg=f"Draft generated: {_draft_name(draft)}",
         at=f"draft-{draft.id}",
+    )
+
+
+@router.post("/incidents/{incident_id}/individuals-exemption")
+def incident_individuals_exemption(
+    incident_id: str,
+    condition: str = Form(""),
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.EXEMPT_NOTICE)),
+):
+    """Ask a second person to agree that the people affected need not be told
+    one by one (GDPR Article 34(3))."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    run = incident_service.latest_confirmed_run(incident)
+    try:
+        individuals_service.claim(db, incident, run, condition=condition, reason=reason, actor=user)
+    except (individuals_service.ExemptionError, approval_service.ApprovalReasonError) as exc:
+        return _redirect(f"/incidents/{incident_id}", err=str(exc), at="drafts")
+    return _redirect(
+        f"/incidents/{incident_id}",
+        msg="A second person is asked to agree. Until then the people affected are still owed the notice",
+        at="checks",
     )
 
 
@@ -1329,10 +1399,9 @@ def incident_approve_draft(
         draft_service.approve_draft(db, draft, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
         return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
-    receiver = "the clients" if draft.to_clients else "the authority"
     return _redirect(
         f"/incidents/{incident_id}",
-        msg=f"Text approved. Export it, send that file to {receiver}, then record it as sent",
+        msg=f"Text approved. Export it, send that file to {draft.receiver}, then record it as sent",
         at=f"draft-{draft_id}",
     )
 
@@ -1403,10 +1472,11 @@ async def incident_mark_draft_submitted(
         return _redirect(
             f"/incidents/{incident_id}",
             msg=(
-                "Recorded as sent, but unverified: nothing shows this time. A second person must check it"
-                if draft.to_clients
-                else "Recorded as sent, but unverified: there is no reference or receipt for this time. "
+                "Recorded as sent, but unverified: there is no reference or receipt for this time. "
                 "Add the authority's answer when it comes. A second person must check it"
+                if draft.to_authority
+                else "Recorded as sent, but unverified: nothing shows this time. "
+                "A second person must check it"
             ),
             at=f"draft-{draft_id}",
         )

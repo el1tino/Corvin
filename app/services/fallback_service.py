@@ -16,10 +16,11 @@ from datetime import UTC, datetime, timedelta
 from ..clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
 from ..clocks import dora as dora_clocks
 from ..clocks.utils import to_local
+from ..drafting import dora_form
 from ..drafting.export import PAGE_BREAK, export_to_docx, export_to_pdf
 from ..drafting.generator import PLACEHOLDER_PATTERN, render_deterministic
 from ..models import CustomerConfig, User
-from . import applicability_service, permissions
+from . import applicability_service, dora_form_service, permissions
 from .clock_service import FRAMEWORK_STAGES
 from .permissions import Action
 
@@ -72,7 +73,12 @@ def _to_write_on(form: str) -> str:
 
 
 def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
-    fields = ("entity_name", "member_state", *(f for _, *pair in AUTHORITIES.values() for f in pair))
+    fields = (
+        "entity_name",
+        "member_state",
+        "gdpr_dpo_contact",
+        *(f for _, *pair in AUTHORITIES.values() for f in pair),
+    )
     form = render_deterministic(
         stage,
         {
@@ -85,14 +91,20 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
                     "awareness_at",
                     "classification_confirmed_at",
                     "classified_as_major_at",
-                    "recovered_at",
                 )
             ),
-            "sent": dict.fromkeys(("initial_at", "intermediate_at")),
+            "form": dora_form_service.blank_text(config, stage) if stage in dora_form.REPORTS else None,
             "classification": {"explanations": [GAP * 3] * 3},
             "deadline_due_at": None,
             "deadline_basis": basis,
-            "data_subject_notification_required": None,
+            # Nobody knows yet whether it will be late, so the paper asks.
+            "gdpr": {
+                "late": True,
+                "late_heading": "Reasons for the Delay, If It Is Late",
+                "high_risk": None,
+                "previous_at": None,
+                "to_follow": None,
+            },
             "confirmed_by": None,
         },
     )

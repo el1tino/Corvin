@@ -1071,7 +1071,7 @@ def open_obligations(incident: Incident) -> list[OpenDeadline]:
 
 
 def open_duties(incident: Incident) -> list[Duty]:
-    """What else DORA still asks for under the confirmed classification."""
+    """What else the law still asks for under the confirmed classification."""
     return duty_service.owed(incident, latest_confirmed_run(incident))
 
 

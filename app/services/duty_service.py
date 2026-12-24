@@ -1,7 +1,7 @@
-"""What DORA asks for besides the three reports.
+"""What DORA and GDPR ask for besides the reports with a time limit.
 
-Four messages have no number of hours of their own, so the deadline clocks
-do not know them:
+These messages have no number of hours of their own, so the deadline clocks
+do not know them. Under DORA:
 
 - clients are told of a major incident that affects their financial
   interests (Regulation 2022/2554 Article 19(3));
@@ -11,8 +11,15 @@ do not know them:
   (Delegated Regulation 2025/301 Article 5(1)(b));
 - the authority is told when a report will be late (2025/301 Article 5(3)).
 
-The first three are owed as soon as the incident's own records say so, and
-keep it from being closed like an open deadline does. The last is only
+Under GDPR:
+
+- the people affected are told of a breach likely to put them at high risk
+  (Article 34(1)), unless a condition of Article 34(3) is met
+  (individuals_service);
+- what the notification to the authority left out follows (Article 33(4)).
+
+All but the delay are owed as soon as the incident's own records say so, and
+keep it from being closed like an open deadline does. The delay is only
 offered: nobody but the entity knows that it can't send a report in time.
 """
 
@@ -26,25 +33,37 @@ from ..clocks.models import Deadline
 from ..clocks.start_dates import in_force, legal_day
 from ..models import ClassificationRun, Draft, Incident
 from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, stored_time
-from . import approval_service, clock_service
-from .clock_service import CLIENT_NOTICE, DELAY_NOTICE, FRAMEWORK_STAGES, STAGE_LABEL, WITHDRAWAL
+from . import approval_service, clock_service, individuals_service
+from .clock_service import (
+    CLIENT_NOTICE,
+    DELAY_NOTICE,
+    FRAMEWORK_STAGES,
+    INDIVIDUALS,
+    STAGE_LABEL,
+    WITHDRAWAL,
+)
 
 INTERMEDIATE = "dora_intermediate"
 # What an intermediate report says until regular activities are back. A sent
 # report that still says it did not tell the authority about the recovery.
 NOT_RECOVERED = "not yet when this report was written"
+NOTIFICATION = "gdpr_article_33"
+# What the GDPR notification says where something is not known yet. While the
+# last one sent still says it, the rest is owed.
+TO_FOLLOW = "Not known yet. It will follow without undue further delay (Article 33(4))."
 
 
 @dataclass(frozen=True)
 class NoticeRule:
-    """One of the four, with the law it comes from. A change in the law is a
-    new entry with its own start date, as for the time limits."""
+    """One of them, with the law it comes from. A change in the law is a new
+    entry with its own start date, as for the time limits."""
 
     version: int
     applies_from: date
     stage: str
     law: str
     in_words: str
+    regime: str = "dora"
 
 
 RULES = (
@@ -75,6 +94,22 @@ RULES = (
         WITHDRAWAL,
         "Implementing Regulation 2025/302, Article 5",
         "The authority is told when an incident reported as major never met the criteria",
+    ),
+    NoticeRule(
+        1,
+        date(2018, 5, 25),
+        INDIVIDUALS,
+        "GDPR Article 34(1)",
+        "The people affected are told, without undue delay, of a breach likely to put them at high risk",
+        "gdpr",
+    ),
+    NoticeRule(
+        1,
+        date(2018, 5, 25),
+        NOTIFICATION,
+        "GDPR Article 33(4)",
+        "What the notification left out follows without undue further delay",
+        "gdpr",
     ),
 )
 
@@ -117,8 +152,8 @@ def _sent_at(draft: Draft) -> datetime:
     return draft.submitted_at
 
 
-def _dora_result(run: ClassificationRun | None) -> str | None:
-    return (run.results.get("dora") or {}).get("result") if run else None
+def _result(run: ClassificationRun | None, regime: str) -> str | None:
+    return (run.results.get(regime) or {}).get("result") if run else None
 
 
 def _clients_untold(incident: Incident) -> bool:
@@ -146,7 +181,11 @@ def _recovery_untold(incident: Incident) -> bool:
 
 def owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
     """What is owed now under the confirmed decision `run`."""
-    result = _dora_result(run)
+    return [*_owed_under_dora(incident, run), *_owed_under_gdpr(incident, run)]
+
+
+def _owed_under_dora(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
+    result = _result(run, "dora")
     if result == "not_reportable":
         waiting = "dora" in approval_service.contested_regimes(incident)
         if waiting or not _still_reported_as_major(incident):
@@ -184,6 +223,68 @@ def owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
             Duty(
                 "Say whether clients' financial interests are affected",
                 f"If they are, the clients must be told ({rule_for(CLIENT_NOTICE, incident).law})",
+                section="facts",
+            )
+        )
+    return found
+
+
+def individuals_told(incident: Incident) -> datetime | None:
+    """When the people affected were first told of the breach."""
+    told = _delivered(incident, INDIVIDUALS)
+    return _sent_at(told[0]) if told else None
+
+
+def last_notification(incident: Incident) -> Draft | None:
+    """The last notification of the breach the authority has."""
+    sent = _delivered(incident, NOTIFICATION)
+    return sent[-1] if sent else None
+
+
+def _owed_under_gdpr(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
+    if _result(run, "gdpr") != "reportable":
+        return []
+    found = []
+    last = last_notification(incident)
+    if last is not None and (left_out := last.content.count(TO_FOLLOW)):
+        found.append(
+            Duty(
+                "Send the supervisory authority what the breach notification left out",
+                f"It said that {left_out} thing{'' if left_out == 1 else 's'} would follow. That is due "
+                f"without undue further delay ({rule_for(NOTIFICATION, incident).law})",
+                NOTIFICATION,
+            )
+        )
+    high_risk = individuals_service.at_high_risk(run)
+    law = rule_for(INDIVIDUALS, incident).law
+    exemption = individuals_service.exemption(incident, run)
+    if high_risk and individuals_told(incident) is None:
+        if individuals_service.is_public(exemption):
+            found.append(
+                Duty(
+                    "Publish a notice for the people affected by the breach",
+                    "Telling each of them would take disproportionate effort, so a public notice has to tell "
+                    f"them as well ({individuals_service.CONDITIONS[individuals_service.PUBLIC_NOTICE].law})",
+                    INDIVIDUALS,
+                )
+            )
+        elif exemption is None:
+            found.append(
+                Duty(
+                    "Tell the people affected by the breach",
+                    f"The risk to them is likely high, so they are told without undue delay ({law})",
+                    INDIVIDUALS,
+                )
+            )
+    if (
+        high_risk is None
+        and incident.facts.get(individuals_service.HIGH_RISK) is None
+        and incident.erased_at is None
+    ):
+        found.append(
+            Duty(
+                "Say whether the breach is likely to put people at high risk",
+                f"If it is, they must be told ({law})",
                 section="facts",
             )
         )
@@ -233,4 +334,6 @@ def available_stages(incident: Incident, run: ClassificationRun | None) -> dict[
             found["dora"].append(DELAY_NOTICE)
     elif any(duty.stage == WITHDRAWAL for duty in owed(incident, run)):
         found = {"dora": [WITHDRAWAL], **found}
+    if individuals_service.at_high_risk(run):
+        found["gdpr"].append(INDIVIDUALS)
     return found

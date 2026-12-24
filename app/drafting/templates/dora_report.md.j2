@@ -1,0 +1,18 @@
+{% set report = {'dora_initial': 'Initial Notification', 'dora_intermediate': 'Intermediate Report', 'dora_final': 'Final Report'}[stage] %}
+# DORA {{ report }}: Major ICT-Related Incident
+
+**Competent Authority:** {{ customer.dora_authority_name | ph('DORA competent authority name') }}
+**Authority Contact:** {{ customer.dora_authority_contact | ph('DORA competent authority contact details') }}
+**Form:** the numbered fields of Implementing Regulation (EU) 2025/302, Annex I. Times are in UTC.
+
+{{ form }}
+
+## Statutory Deadline
+- {{ report | capitalize }} due (UTC): {{ deadline_due_at | ph('when this report is due') }}
+- Basis: {{ deadline_basis | ph('deadline basis') }}
+
+## Confirmation
+The classification was reviewed and confirmed by: {{ confirmed_by | ph('name and role of the confirming officer') }}
+
+---
+*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an authorized representative of {{ customer.entity_name or 'the reporting entity' }}. Corvin does not submit notifications to any authority on the entity's behalf.*

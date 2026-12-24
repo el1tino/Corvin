@@ -28,6 +28,7 @@ from .api.routes_breaches import router as breaches_router
 from .api.routes_config import router as config_router
 from .api.routes_dashboard import router as dashboard_router
 from .api.routes_dashboard import templates
+from .api.routes_dora_form import router as dora_form_page_router
 from .api.routes_drafts import router as drafts_router
 from .api.routes_incidents import router as incidents_router
 from .api.routes_rules_page import router as rules_page_router
@@ -303,6 +304,7 @@ app.include_router(users_router)
 app.include_router(user_pages_router)
 app.include_router(audit_pages_router)
 app.include_router(rules_page_router)
+app.include_router(dora_form_page_router)
 app.include_router(breaches_router)
 app.include_router(dashboard_router)
 

@@ -15,7 +15,7 @@ the rules against the official texts and your national law before real use.
 | DORA, Regulation (EU) 2022/2554 | 17 January 2025 | The articles named here, 22 December 2026 |
 | DORA classification, Delegated Regulation (EU) 2024/1772 | With DORA | Yes, 22 December 2026 |
 | DORA time limits, Delegated Regulation (EU) 2025/301 | 12 March 2025 | Yes, 22 December 2026 |
-| DORA report forms, Implementing Regulation (EU) 2025/302 | 12 March 2025 | Only the parts on repeat incidents and on taking back "major" (Article 5), 22 December 2026 |
+| DORA report forms, Implementing Regulation (EU) 2025/302 | 12 March 2025 | Articles 1 to 7 and Annexes I and II, 23 December 2026 |
 | NIS2, Directive (EU) 2022/2555 | 18 October 2024, through national law | The articles named here, 22 December 2026 |
 | Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026 |
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | The articles named here, 22 December 2026 |
@@ -104,9 +104,10 @@ instead of 72, and change where incidents are reported. A search on
 
 ## What else must be sent
 
-DORA asks for these too, without giving a number of hours, so they have no
-clock. The first three keep an incident from being closed until they are done
-or a compliance user gives a reason; the last one is only offered.
+DORA and GDPR ask for these too, without giving a number of hours, so they
+have no clock. All but the notice of a delay keep an incident from being
+closed until they are done or a compliance user gives a reason; that one is
+only offered.
 
 | What | Source | Tests |
 |---|---|---|
@@ -114,6 +115,27 @@ or a compliance user gives a reason; the last one is only offered.
 | `dora_withdrawal`: the authority is told, with the reasons, when an incident reported as major at no time met the criteria | 2025/302 Article 5 | `test_duties.py::test_the_authority_is_told_when_a_reported_incident_never_was_major`, `test_duties.py::test_nothing_is_taken_back_that_was_never_reported` |
 | The intermediate report is updated, without undue delay, once regular activities are back | 2025/301 Article 5(1)(b) | `test_duties.py::test_the_intermediate_report_is_updated_once_activities_are_back`, `test_duties.py::test_no_update_is_owed_after_the_final_report` |
 | `dora_delay`: the authority is told of a late report, and why, before its time limit. The report stays due | 2025/301 Article 5(3) | `test_duties.py::test_a_delay_notice_names_the_report_and_its_time_limit`, `test_duties.py::test_the_report_stays_due_after_a_delay_notice` |
+| `gdpr_individuals`: the people affected are told, without undue delay, of a breach likely to put them at high risk: what happened, in clear and plain language, the likely consequences, what was done, and who to ask | GDPR Article 34(1) and (2) | `test_gdpr_people.py::test_people_at_high_risk_are_told`, `test_gdpr_people.py::test_the_notice_asks_for_plain_words_and_holds_nothing_internal`, `test_gdpr_people.py::test_telling_the_people_settles_it_until_someone_disputes_it` |
+| Not one by one when the data was unreadable to whoever got it, or later steps removed the high risk | GDPR Article 34(3)(a) and (b) | `test_gdpr_people.py::test_a_condition_counts_once_a_second_person_agrees`, `test_gdpr_people.py::test_a_condition_ends_with_the_decision_it_was_made_under` |
+| Not one by one when that would take disproportionate effort: a public notice then tells them | GDPR Article 34(3)(c) | `test_gdpr_people.py::test_disproportionate_effort_still_needs_a_public_notice` |
+| What the notification to the authority left out follows without undue further delay | GDPR Article 33(4) | `test_gdpr_people.py::test_what_is_not_known_yet_may_follow` |
+| A notification after the 72 hours gives the reasons for the delay | GDPR Article 33(1) | `test_gdpr_people.py::test_a_late_notification_says_why`, `test_gdpr_people.py::test_a_text_written_in_time_is_not_approved_late_without_a_reason` |
+
+## What goes in a DORA report
+
+The three DORA reports are the numbered fields of the official form, in its
+order and with its names. Where the European supervisors' instructions of
+16 September 2026 ("DORA Incident Reporting: Operational Instructions") read
+Annex II differently, Corvin follows them, in two places: field 3.17 is
+always filled in, and field 3.25 says "excluding identity theft".
+
+| Rule | Source | Tests |
+|---|---|---|
+| The form has 76 fields, with these names, in this order | 2025/302 Article 1(1) and Annex I | `test_dora_form.py::test_the_form_has_every_field_of_annex_i_in_order`, `test_dora_form.py::test_the_lists_to_choose_from_are_as_long_as_in_annex_ii` |
+| The initial notification holds sections 1 and 2, the intermediate report section 3 too, the final report all four | 2025/302 Article 1(1) and Annex I | `test_dora_form.py::test_each_report_has_its_own_sections` |
+| Which fields are always needed, and which only in some cases | 2025/302 Annex I, last three columns, and Annex II, section 1 to section 4 | `test_dora_form.py::test_the_reports_ask_only_for_what_applies`, `test_dora_form.py::test_an_answer_can_ask_for_more`, `test_dora_form.py::test_the_facts_decide_which_fields_apply` |
+| How times, durations, percentages and amounts are written | 2025/302 Annex II, section 1 to section 4 | `test_dora_form.py::test_values_are_written_as_annex_ii_asks` |
+| Taking back "major" uses the same form: field 1.1 gives the type, field 2.10 the reasons | 2025/302 Article 5 and Annex II, field 2.10 | `test_dora_form.py::test_a_withdrawal_gives_the_type_the_incident_and_the_reasons` |
 
 ## Records to keep
 

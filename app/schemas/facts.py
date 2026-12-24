@@ -88,13 +88,22 @@ class IncidentFacts(BaseModel):
     # the notification. Text that decides nothing (TEXT_FACTS below).
     gdpr_likely_consequences: str | None = Field(default=None, max_length=5000)
     gdpr_measures_taken: str | None = Field(default=None, max_length=5000)
+    # Article 33(3)(a), for the notification.
+    gdpr_data_subject_categories: str | None = Field(default=None, max_length=5000)
+    gdpr_data_record_categories: str | None = Field(default=None, max_length=5000)
 
     # Rule authors may add fields without a schema change. Infinity and NaN
     # are refused, like anything else the audit trail's canonical JSON
     # (RFC 8785, brief item M1) cannot record exactly.
     model_config = {"extra": "allow", "allow_inf_nan": False}
 
-    @field_validator("gdpr_likely_consequences", "gdpr_measures_taken", mode="before")
+    @field_validator(
+        "gdpr_likely_consequences",
+        "gdpr_measures_taken",
+        "gdpr_data_subject_categories",
+        "gdpr_data_record_categories",
+        mode="before",
+    )
     @classmethod
     def _plain_text(cls, value: Any) -> Any:
         return (readable(value).strip() or None) if isinstance(value, str) else value
@@ -225,6 +234,20 @@ FACT_FIELDS: tuple[FactField, ...] = (
     FactField("breach_likely_risk_to_individuals", "Likely risk to individuals (Art. 33)", "yesno", "GDPR"),
     FactField(
         "breach_likely_high_risk_to_individuals", "Likely high risk to individuals (Art. 34)", "yesno", "GDPR"
+    ),
+    FactField(
+        "gdpr_data_subject_categories",
+        "Whose data it is, such as clients or staff (Art. 33)",
+        "text",
+        "GDPR",
+        decides=False,
+    ),
+    FactField(
+        "gdpr_data_record_categories",
+        "What data it is, and roughly how many records (Art. 33)",
+        "text",
+        "GDPR",
+        decides=False,
     ),
     FactField(
         "gdpr_likely_consequences",

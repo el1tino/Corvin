@@ -189,9 +189,11 @@ def test_drafts_use_the_frozen_profile_and_the_confirmed_facts(db_session, monke
     incident_service.update_facts(
         db_session, incident, facts={**MAJOR, "breach_likely_high_risk_to_individuals": False}, actor=user
     )
-    context = draft_service._build_context(incident, run, config, "dora", "dora_initial")
+    context = draft_service._build_context(
+        incident, run, config, "dora", "dora_initial", rest_to_follow=False, now=hour(3)
+    )
     assert context["customer"]["member_state"] == "FI"
-    assert context["data_subject_notification_required"] is True
+    assert context["gdpr"]["high_risk"] is True
     assert context["timestamps"]["classified_as_major_at"] == "2026-02-03 10:00:00"
 
 

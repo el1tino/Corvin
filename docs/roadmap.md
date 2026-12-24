@@ -79,9 +79,9 @@ date, a test and often an owner decision.
 - **Section 6 flows:**
   - NIS2 intermediate, progress and final reports, and notices to service
     recipients;
-  - the rest of GDPR: phased follow-ups, an Article 34 task with its
-    exemptions, and a processor mode;
-  - structured DORA template fields;
+  - the rest of GDPR: phased follow-ups and an Article 34 task with its
+    exemptions are done; a processor mode is not built;
+  - structured DORA template fields: done, as the DORA form page;
   - combined submissions.
 - **Remaining Medium items:**
   - M7: fact provenance;
@@ -92,7 +92,8 @@ date, a test and often an owner decision.
 **Phase 5, what sets it apart**
 
 1. **Exercise mode:** synthetic incidents on a fast clock.
-2. **DORA template checker.**
+2. **DORA template checker.** Done with the DORA form page, which names what
+   the next report still lacks.
 3. **Regulator inquiry pack.**
 4. **Impact simulator.**
 5. **Rule freshness check.** Done as the Rules page: a person does the

@@ -5,12 +5,13 @@
 {% set submission = c.kind == 'submission' %}
 {% set held = c.kind in held_kinds %}
 {% set erasure = c.kind in erasure_kinds %}
+{% set not_told = c.kind == 'individuals_not_told' %}
 <article class="check check-{{ item.state }}">
-  <h3>{{ check_kind_labels.get(c.kind, c.kind) }}{% if submission %}: {{ c.payload.get('milestone') }}{% elif regimes %}: {{ regimes }}{% endif %}
+  <h3>{{ check_kind_labels.get(c.kind, c.kind) }}{% if submission %}: {{ c.payload.get('milestone') }}{% elif regimes and not not_told %}: {{ regimes }}{% endif %}
     <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h3>
   <p>{{ c.summary }}.</p>
   <dl class="check-facts">
-    <dt>{{ 'Recorded by' if submission else ('Asked by' if held or erasure else 'Decided by') }}</dt>
+    <dt>{{ 'Recorded by' if submission else ('Asked by' if held or erasure or not_told else 'Decided by') }}</dt>
     <dd>{{ c.requested_by.display_label() }}, <span class="when">{{ c.requested_at|localtime(tz) }}</span></dd>
     {% if c.reason %}
     <dt>Reason</dt>
@@ -49,6 +50,9 @@
   <p class="flash flash-warn" role="note">Another person must check this: did it reach the authority? The
     clocks that run from it have started; until it is checked, the milestone stays open and the incident
     can't be closed.</p>
+  {% elif item.state == 'waiting' and not_told %}
+  <p class="flash flash-warn" role="note">Another person must agree. Until then the people affected are still owed
+    the notice, and the incident can't be closed.</p>
   {% elif item.state == 'waiting' %}
   <p class="flash flash-warn" role="note">Another person must check this. The decision already applies; until
     it is checked, {{ regimes }} keeps its provisional deadlines and the incident can't be closed.</p>
@@ -63,6 +67,8 @@
   {% elif item.state == 'rejected' and submission %}
   <p class="muted">This submission no longer counts: the milestone is open again. If it needs sending again,
     start a correction of the draft and record that.</p>
+  {% elif item.state == 'rejected' and not_told %}
+  <p class="muted">The people affected are owed the notice: a second person disagreed.</p>
   {% elif item.state == 'rejected' %}
   <p class="muted">The classification is back under review. Run the classification engine again and confirm a
     decision; if it is still not reportable, give a new reason for a new check.</p>
@@ -85,9 +91,9 @@
           <textarea id="check-reject-{{ c.id }}" name="note" rows="3" required minlength="{{ min_reason_length }}"
                     aria-describedby="check-reject-help-{{ c.id }}"></textarea>
           <p class="field-msg" id="check-reject-help-{{ c.id }}">At least {{ min_reason_length }} characters.
-            {% if erasure %}Nothing is erased.{% elif held %}{{ 'The change is undone.' if c.emergency_at else 'The change is not applied.' }}{% else %}{{ 'The milestone opens again.' if submission else 'The classification goes back under review.' }}{% endif %}</p>
+            {% if erasure %}Nothing is erased.{% elif held %}{{ 'The change is undone.' if c.emergency_at else 'The change is not applied.' }}{% else %}{{ 'The milestone opens again.' if submission else ('The people affected are owed the notice.' if not_told else 'The classification goes back under review.') }}{% endif %}</p>
         </div>
-        <button class="btn secondary" type="submit">{% if erasure %}Disagree: do not erase it{% elif held %}{{ 'Disagree and undo it' if c.emergency_at else 'Disagree: do not apply it' }}{% else %}{{ 'Disagree: it does not count' if submission else 'Disagree and reopen the decision' }}{% endif %}</button>
+        <button class="btn secondary" type="submit">{% if erasure %}Disagree: do not erase it{% elif held %}{{ 'Disagree and undo it' if c.emergency_at else 'Disagree: do not apply it' }}{% else %}{{ 'Disagree: it does not count' if submission else ('Disagree: they must be told' if not_told else 'Disagree and reopen the decision') }}{% endif %}</button>
       </form>
     </details>
     {% elif not item.may_settle_alone %}
