@@ -581,6 +581,30 @@ def test_the_same_alert_opens_a_new_incident_after_an_erasure(app_client):
     ]
 
 
+def test_the_alert_of_an_incident_erased_by_an_older_corvin_opens_a_new_one(app_client):
+    """Until this was fixed, an erasure left the alert's reference on the
+    incident. Nothing can be recorded about it any more."""
+    alert = {"title": PERSONAL, "source_reference": "jane:rule-8"}
+    first = post_webhook(app_client, alert)["id"]
+    [(key,)] = _rows("SELECT source_key FROM incidents")
+    app_client.post(
+        f"/api/incidents/{first}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(app_client, "compliance"),
+    )
+    _erase(app_client, first)
+    with owner_engine().begin() as conn:
+        conn.execute(
+            text("UPDATE incidents SET source_reference = 'jane:rule-8', source_key = :key"), {"key": key}
+        )
+    again = send_webhook(app_client, {**alert, "title": "It happened again"})
+    assert again.status_code == 201 and again.json()["id"] != first
+    repeat = send_webhook(app_client, {**alert, "title": "And again"}, msg_id="msg_third")
+    assert repeat.status_code == 200 and repeat.json()["id"] == again.json()["id"]
+    verified = app_client.post("/api/audit/verify", headers=bearer(app_client, "compliance"))
+    assert verified.status_code == 200 and verified.json()["ok"], verified.text
+
+
 # --- retention periods -------------------------------------------------------------------
 
 
