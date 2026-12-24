@@ -112,6 +112,55 @@ def test_reminders_due_while_the_database_was_down_go_out_when_it_is_back(
     assert channels.sent and len(heartbeat) == 1
 
 
+@pytest.mark.parametrize("breaks", ["planning", "sending"])
+def test_one_incident_corvin_cannot_handle_does_not_stop_the_reminders_of_the_others(
+    app_client,
+    incident_id,  # noqa: F811
+    channels,  # noqa: F811
+    heartbeat,
+    monkeypatch,
+    caplog,
+    breaks,
+):
+    """It used to stop every reminder, on this pass and on all later ones."""
+    other = post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, "source_reference": "another-alert"})["id"]
+    classify_and_confirm(app_client, other, bearer(app_client, "compliance"))
+    later = datetime.now(UTC) + timedelta(days=2)
+    reminder_service.run_once(now=later)
+    before = app_client.get(f"/api/incidents/{incident_id}/reminders", headers=bearer(app_client, "analyst"))
+    assert any(r["resolved_at"] is None for r in before.json()["reminders"])
+    channels.sent.clear()
+    heartbeat.clear()
+
+    if breaks == "planning":
+        broken, target = clock_service.compute_incident_clocks, (clock_service, "compute_incident_clocks")
+
+        def fails(incident, run):
+            if incident.id == incident_id:
+                raise ValueError("a fact nobody expected")
+            return broken(incident, run)
+    else:
+        broken, target = reminder_service.append_event, (reminder_service, "append_event")
+
+        def fails(db, **event):
+            if event["incident_id"] == incident_id:
+                raise ValueError("nothing can be written about it")
+            return broken(db, **event)
+
+    monkeypatch.setattr(*target, fails)
+    later += timedelta(days=4)  # the next report of both is due too
+    with pytest.raises(ValueError):
+        reminder_service.run_once(now=later)
+    assert any(other in text for _, text in channels.sent)
+    assert f"The reminders of incident {incident_id} failed" in caplog.text
+    assert heartbeat == []  # the outside monitor still raises the alarm
+
+    monkeypatch.setattr(*target, broken)
+    channels.sent.clear()
+    reminder_service.run_once(now=later + timedelta(minutes=30))
+    assert any(incident_id in text for _, text in channels.sent) and len(heartbeat) == 1
+
+
 def test_pages_and_senders_are_told_when_the_database_is_down(app_client, no_database, caplog):
     from app.database import get_db
     from app.main import app

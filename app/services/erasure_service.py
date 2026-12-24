@@ -3,22 +3,25 @@ period (brief item H5; owner answers 15 to 18 in docs/decisions.md).
 
 A compliance user asks, naming one of three legal bases and writing a note.
 Nothing is erased until a different person with the same right agrees
-(approval_service, ERASURE_KINDS); there is no emergency path. Then, in one
-transaction:
+(approval_service, ERASURE_KINDS); there is no emergency path. Other checks
+still open on the incident come first: an erased incident takes no more
+decisions, so they could never be answered. Then, in one transaction:
 
 1. An `incident.erased` event is appended, readable in the chain: the basis,
    its article, the note, who asked and who agreed. Staff names stay (owner
    answer 18), so the note must not name anyone else.
 2. The personal text of the incident's records is cleared: title,
-   description, raw alert, written facts and facts outside the schema, draft
-   texts and prompts, check reasons and notes, reminder messages, alert
-   deliveries.
+   description, raw alert and its reference, written facts and facts outside
+   the schema, draft texts and prompts, check reasons and notes, the reason
+   of a profile correction, reminder messages, alert deliveries. Its
+   reminders end, and the same alert opens a new incident from then on.
 3. The incident's audit keys are destroyed and the encrypted content of its
    audit events deleted (app/audit/content.py). The chain still verifies;
    the keyed hashes left in it can no longer confirm a guess.
 
 What stays: the times, statuses, counts and decisions that show the
-obligations were met, every hash in the chain, and the content of events
+obligations were met, the authority's reference as proof of a report (the
+owner's decision, docs/decisions.md), every hash in the chain, and the content of events
 written before audit format 4 (brief rule 5: never rewrite an event). The
 erasure record counts those. The owner confirmed (Q3) that no real data was
 written before format 4.
@@ -47,9 +50,11 @@ from ..models import (
     AuditEvent,
     CustomerConfig,
     DeadlineReminder,
+    DeliveryStatus,
     Incident,
     IncidentKey,
     IncidentStatus,
+    NotificationDelivery,
     User,
     WebhookDelivery,
 )
@@ -114,6 +119,23 @@ def _note(note: str | None) -> str:
 # --- one incident ------------------------------------------------------------------------
 
 
+def _unanswered(incident: Incident) -> str | None:
+    """Why the incident cannot be erased yet, naming its open checks."""
+    names = sorted(
+        {
+            approval_service.KIND_LABELS[check.kind]
+            for check in incident.approvals
+            if check.is_open and check.kind != approval_service.KIND_ERASURE
+        }
+    )
+    if not names:
+        return None
+    return (
+        f"A second person must first answer what still waits for a check on this incident: "
+        f"{', '.join(names)}. Nobody could answer it after the erasure"
+    )
+
+
 def request_incident_erasure(
     db: Session, incident: Incident, *, actor: User, basis: str, note: str
 ) -> Approval:
@@ -125,6 +147,8 @@ def request_incident_erasure(
         raise ErasureError("This incident was already erased")
     if incident.status is not IncidentStatus.CLOSED:
         raise ErasureError("Only a closed incident can be erased: close it first")
+    if unanswered := _unanswered(incident):
+        raise ErasureError(unanswered)
     check = approval_service.request_erasure(
         db,
         incident,
@@ -153,6 +177,8 @@ def _schema_facts(facts: dict | None) -> dict:
 def erase_incident(db: Session, check: Approval, actor: User) -> None:
     """Carry out an agreed erasure (approval_service.ERASERS). Does not commit."""
     incident = check.about()
+    if unanswered := _unanswered(incident):  # asked for since the erasure was
+        raise approval_service.ApprovalClosedError(unanswered)
     now = _now()
     basis = BASES[check.payload["basis"]]
     older = db.scalar(
@@ -191,15 +217,20 @@ def erase_incident(db: Session, check: Approval, actor: User) -> None:
     incident.title = ERASED_TITLE
     incident.description = ""
     incident.raw_payload = None
+    incident.source_reference = None
+    incident.source_key = None
     incident.facts = _schema_facts(incident.facts)
     incident.fact_proposal = None
     incident.dora_form = None
     incident.review_reasons = None
     incident.closure_justification = None
+    if incident.regulatory_profile:
+        incident.regulatory_profile = {**incident.regulatory_profile, "reason": ""}
     for run in incident.classification_runs:
         run.facts_snapshot = _schema_facts(run.facts_snapshot)
     for draft in incident.drafts:
         draft.content = ""
+        draft.placeholders = []
         draft.prompt = ""
         draft.deterministic_content = None
         draft.authority_note = None
@@ -208,10 +239,19 @@ def erase_incident(db: Session, check: Approval, actor: User) -> None:
         other.reason = ""
         other.decision_note = None
         other.emergency_reason = None
+    reminders = select(DeadlineReminder.id).where(DeadlineReminder.incident_id == incident.id)
     db.execute(
         update(DeadlineReminder)
         .where(DeadlineReminder.incident_id == incident.id)
-        .values(subject="", body="")
+        .values(subject="", body="", resolved_at=func.coalesce(DeadlineReminder.resolved_at, now))
+    )
+    db.execute(
+        update(NotificationDelivery)
+        .where(
+            NotificationDelivery.reminder_id.in_(reminders),
+            NotificationDelivery.status.in_([DeliveryStatus.PENDING.value, DeliveryStatus.SENDING.value]),
+        )
+        .values(status=DeliveryStatus.CANCELLED.value, claimed_until=None)
     )
     db.execute(
         update(WebhookDelivery)

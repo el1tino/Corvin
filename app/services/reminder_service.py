@@ -54,7 +54,9 @@ reminders on an escalated incident go to the contacts already reached.
 **Runs.** run_once takes a lease (lease_service) so only one process runs a
 pass at a time, records when the run completed, and calls
 REMINDER_HEARTBEAT_URL so an outside monitor raises the alarm by its own
-channel when the runs stop.
+channel when the runs stop. An incident the pass cannot handle is left out
+and logged, and the others still get their reminders; the pass counts as
+failed, so the monitor raises the alarm.
 
 Messages carry the framework, the milestone, the due time and a link. The
 incident title is left out unless REMINDER_INCLUDE_TITLE is set: chat and
@@ -65,12 +67,13 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, and_, or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session, selectinload
 
 from ..audit.service import append_event
@@ -118,6 +121,9 @@ from .dashboard_service import relative_due
 from .permissions import Action
 
 logger = logging.getLogger("corvin.reminders")
+
+# What went wrong in a pass, by incident ID.
+Failures = dict[str, Exception]
 
 # Statutory deadlines (confirmed classification): "due_<stage>" for each
 # stage before the deadline (ReminderStage.kind), and this one.
@@ -257,8 +263,29 @@ def _check_reminders(incident: Incident) -> list[DueReminder]:
     return due
 
 
+@contextmanager
+def _on_its_own(failures: Failures, incident_id: str, *, undo: Session | None = None) -> Iterator[None]:
+    """What goes wrong with one incident must not stop the reminders of the
+    others: it is noted, undone, and the pass goes on. The pass still counts
+    as failed (run_once), so the heartbeat stays silent. A database that
+    cannot be reached stops the pass: it would fail for every incident."""
+    try:
+        yield
+    except (OperationalError, InterfaceError):
+        raise
+    except Exception as exc:
+        logger.exception("The reminders of incident %s failed; the others go on", incident_id)
+        failures.setdefault(incident_id, exc)
+        if undo is not None:
+            undo.rollback()
+
+
 def _candidates(
-    db: Session, now: datetime, stages: Sequence[ReminderStage], signoff_lead: timedelta
+    db: Session,
+    now: datetime,
+    stages: Sequence[ReminderStage],
+    signoff_lead: timedelta,
+    failures: Failures,
 ) -> list[tuple[Incident, list[DueReminder]]]:
     """Every reminder that is due now, planned or not, per incident."""
     incidents = (
@@ -267,12 +294,15 @@ def _candidates(
             # Closed with an exception: the deadlines were still open when it
             # was closed, so they keep their reminders (brief item C4).
             .where(
+                # Nothing more is written about an erased incident, so
+                # nobody is reminded of it either.
+                Incident.erased_at.is_(None),
                 or_(
                     Incident.status != IncidentStatus.CLOSED,
                     Incident.closure_exception.is_not(None),
                     # A check settled alone still waits for its review.
                     Incident.approvals.any(Approval.status == ApprovalStatus.PENDING.value),
-                )
+                ),
             )
             .options(
                 selectinload(Incident.classification_runs),
@@ -290,22 +320,30 @@ def _candidates(
 
     result = []
     for incident in incidents:
-        if incident.status is IncidentStatus.CLOSED:
-            candidates = _deadline_reminders(incident, now, stages) if incident.closure_exception else []
-        elif incident.awareness_at is None:
-            candidates = [
-                DueReminder(incident, NO_AWARENESS, INCIDENT, AWARENESS_MILESTONE, incident.created_at)
-            ]
-        elif incident.classification_confirmed_at is None:
-            reminder = _signoff_reminder(incident, now, signoff_lead, settings_profile)
-            candidates = [reminder] if reminder else []
-        else:
-            candidates = _deadline_reminders(incident, now, stages)
-        if incident.review_opened_at is not None and incident.status is not IncidentStatus.CLOSED:
-            candidates = candidates + _review_reminders(incident, now)
-        candidates = candidates + _check_reminders(incident)
-        result.append((incident, candidates))
+        with _on_its_own(failures, incident.id):
+            result.append((incident, _due_for(incident, now, stages, signoff_lead, settings_profile)))
     return result
+
+
+def _due_for(
+    incident: Incident,
+    now: datetime,
+    stages: Sequence[ReminderStage],
+    signoff_lead: timedelta,
+    settings_profile: dict,
+) -> list[DueReminder]:
+    if incident.status is IncidentStatus.CLOSED:
+        candidates = _deadline_reminders(incident, now, stages) if incident.closure_exception else []
+    elif incident.awareness_at is None:
+        candidates = [DueReminder(incident, NO_AWARENESS, INCIDENT, AWARENESS_MILESTONE, incident.created_at)]
+    elif incident.classification_confirmed_at is None:
+        reminder = _signoff_reminder(incident, now, signoff_lead, settings_profile)
+        candidates = [reminder] if reminder else []
+    else:
+        candidates = _deadline_reminders(incident, now, stages)
+    if incident.review_opened_at is not None and incident.status is not IncidentStatus.CLOSED:
+        candidates = candidates + _review_reminders(incident, now)
+    return candidates + _check_reminders(incident)
 
 
 def _planned(db: Session, incident_ids: list[str]) -> list[DeadlineReminder]:
@@ -327,7 +365,9 @@ def find_due_reminders(
     signoff_lead: timedelta = timedelta(hours=4),
 ) -> list[DueReminder]:
     """Reminders that are due and not yet raised, most urgent first."""
-    by_incident = _candidates(db, now, stages, signoff_lead)
+    failures: Failures = {}
+    by_incident = _candidates(db, now, stages, signoff_lead, failures)
+    _raise_first(failures)
     raised = {_row_key(r) for r in _planned(db, [incident.id for incident, _ in by_incident])}
     due = [r for _, candidates in by_incident for r in candidates if r.key not in raised]
     return sorted(due, key=lambda r: r.due_at)
@@ -549,7 +589,7 @@ def _cancel_pending(row: DeadlineReminder) -> None:
 
 
 def plan_reminders(
-    db: Session, audiences: Audiences, *, now: datetime, settings: Settings
+    db: Session, audiences: Audiences, *, now: datetime, settings: Settings, failures: Failures | None = None
 ) -> list[DeadlineReminder]:
     """Write every reminder that is due as an intent with one delivery per
     channel, and settle the open ones whose subject was dealt with."""
@@ -557,14 +597,16 @@ def plan_reminders(
         return []
     stages = parse_reminder_stages(settings.reminder_stages)
     signoff_lead = timedelta(minutes=settings.reminder_signoff_lead_minutes)
-    by_incident = _candidates(db, now, stages, signoff_lead)
+    failures = {} if failures is None else failures
+    by_incident = _candidates(db, now, stages, signoff_lead, failures)
 
     live = {c.subject_key for _, candidates in by_incident for c in candidates}
     open_rows = _open_reminders(db)
     for row in open_rows:
-        if _subject_key(row) not in live:
+        if _subject_key(row) not in live and row.incident_id not in failures:
             # What it warned about was dealt with (the milestone met, the
-            # check decided, the incident closed): nothing left to escalate.
+            # check decided, the incident closed or erased): nothing left to
+            # escalate.
             row.resolved_at = now
             _cancel_pending(row)
     still_open: dict[str, list[DeadlineReminder]] = {}
@@ -577,10 +619,14 @@ def plan_reminders(
     new_rows = []
     for incident, candidates in by_incident:
         already_told = _reached(still_open.get(incident.id, []))
-        for reminder in sorted(candidates, key=lambda r: r.due_at):
-            if reminder.key in raised:
-                continue
-            subject, body = compose(reminder, now=now, settings=settings, tz_name=tz_name)
+        messages = []
+        with _on_its_own(failures, incident.id):
+            for reminder in sorted(candidates, key=lambda r: r.due_at):
+                if reminder.key not in raised:
+                    messages.append(
+                        (reminder, *compose(reminder, now=now, settings=settings, tz_name=tz_name))
+                    )
+        for reminder, subject, body in messages:
             row = DeadlineReminder(
                 incident_id=incident.id,
                 framework=reminder.framework,
@@ -608,7 +654,7 @@ def plan_reminders(
 
 
 def escalate(
-    db: Session, audiences: Audiences, *, now: datetime, settings: Settings
+    db: Session, audiences: Audiences, *, now: datetime, settings: Settings, failures: Failures | None = None
 ) -> list[tuple[DeadlineReminder, str]]:
     """Tell the deputy, then management, about incidents whose reminders
     nobody acknowledged in time. Returns (reminder, contact) pairs."""
@@ -621,36 +667,38 @@ def escalate(
         by_incident.setdefault(row.incident_id, []).append(row)
 
     escalated = []
+    failures = {} if failures is None else failures
     for incident_id, rows in by_incident.items():
-        waited = now - min(r.created_at for r in rows)
-        due_steps = min(int(waited / after), len(steps))
-        told = _reached(rows)
-        latest = max(rows, key=lambda r: (r.created_at, r.id))
-        for audience in steps[:due_steps]:
-            if audience in told:
+        with _on_its_own(failures, incident_id, undo=db):
+            waited = now - min(r.created_at for r in rows)
+            due_steps = min(int(waited / after), len(steps))
+            told = _reached(rows)
+            latest = max(rows, key=lambda r: (r.created_at, r.id))
+            untold = [audience for audience in steps[:due_steps] if audience not in told]
+            if not untold:
                 continue
-            _add_deliveries(latest, audience, audiences, now)
-            told.add(audience)
             minutes = int(waited.total_seconds() // 60)
-            append_event(
-                db,
-                event_type="reminder.escalated",
-                summary=(
-                    f"Nobody acknowledged the reminders on this incident within {minutes} minutes: "
-                    f"escalated to the {audience} contact"
-                ),
-                payload={
-                    "audience": audience,
-                    "waited_minutes": minutes,
-                    "framework": latest.framework,
-                    "milestone": latest.milestone,
-                    "kind": latest.kind,
-                    "channels": [n.name for n in audiences[audience]],
-                },
-                incident_id=incident_id,
-            )
-            escalated.append((latest, audience))
-    db.commit()
+            for audience in untold:
+                _add_deliveries(latest, audience, audiences, now)
+                append_event(
+                    db,
+                    event_type="reminder.escalated",
+                    summary=(
+                        f"Nobody acknowledged the reminders on this incident within {minutes} minutes: "
+                        f"escalated to the {audience} contact"
+                    ),
+                    payload={
+                        "audience": audience,
+                        "waited_minutes": minutes,
+                        "framework": latest.framework,
+                        "milestone": latest.milestone,
+                        "kind": latest.kind,
+                        "channels": [n.name for n in audiences[audience]],
+                    },
+                    incident_id=incident_id,
+                )
+            db.commit()
+            escalated += [(latest, audience) for audience in untold]
     return escalated
 
 
@@ -825,7 +873,7 @@ def _failed(
 
 
 def deliver_pending(
-    db: Session, audiences: Audiences, *, now: datetime, settings: Settings
+    db: Session, audiences: Audiences, *, now: datetime, settings: Settings, failures: Failures | None = None
 ) -> list[NotificationDelivery]:
     """Send every delivery that is due, each channel on its own; returns
     the ones sent. A channel that fails GIVE_UP_AFTER times in a row is left
@@ -839,58 +887,71 @@ def deliver_pending(
         ).scalars()
     )
     sent = []
+    failures = {} if failures is None else failures
     failures_in_a_row: Counter[tuple[str, str]] = Counter()
     for delivery in due:
-        channel = (delivery.audience, delivery.channel)
-        if failures_in_a_row[channel] >= GIVE_UP_AFTER or not _claim(db, delivery, now):
-            continue
-        notifier = next(
-            (n for n in audiences.get(delivery.audience) or [] if n.name == delivery.channel), None
-        )
-        if notifier is None:
-            _failed(
-                db,
-                delivery,
-                f"the {delivery.audience} contact's {delivery.channel} channel is no longer configured",
-                now=now,
-                audiences=audiences,
-                settings=settings,
-                permanent=True,
+        with _on_its_own(failures, delivery.reminder.incident_id, undo=db):
+            channel = (delivery.audience, delivery.channel)
+            if failures_in_a_row[channel] >= GIVE_UP_AFTER or not _claim(db, delivery, now):
+                continue
+            notifier = next(
+                (n for n in audiences.get(delivery.audience) or [] if n.name == delivery.channel), None
             )
-            continue
-        subject, text = message_for(delivery)
-        error = _send(notifier, subject, text)
-        if error is not None:
-            failures_in_a_row[channel] += 1
-            _failed(db, delivery, error, now=now, audiences=audiences, settings=settings)
-            continue
-        failures_in_a_row[channel] = 0
-        delivery.status = DeliveryStatus.SENT.value
-        delivery.sent_at = now
-        delivery.claimed_until = None
-        delivery.last_error = ""
-        to = "" if delivery.audience == TEAM else f" to the {delivery.audience} contact"
-        append_event(
-            db,
-            event_type="reminder.sent",
-            summary=f"Reminder sent{to} by {delivery.channel}: {subject.removeprefix('Corvin: ')}",
-            payload=_payload(delivery),
-            incident_id=delivery.reminder.incident_id,
-        )
-        db.commit()
-        sent.append(delivery)
+            if notifier is None:
+                _failed(
+                    db,
+                    delivery,
+                    f"the {delivery.audience} contact's {delivery.channel} channel is no longer configured",
+                    now=now,
+                    audiences=audiences,
+                    settings=settings,
+                    permanent=True,
+                )
+                continue
+            subject, text = message_for(delivery)
+            error = _send(notifier, subject, text)
+            if error is not None:
+                failures_in_a_row[channel] += 1
+                _failed(db, delivery, error, now=now, audiences=audiences, settings=settings)
+                continue
+            failures_in_a_row[channel] = 0
+            delivery.status = DeliveryStatus.SENT.value
+            delivery.sent_at = now
+            delivery.claimed_until = None
+            delivery.last_error = ""
+            to = "" if delivery.audience == TEAM else f" to the {delivery.audience} contact"
+            append_event(
+                db,
+                event_type="reminder.sent",
+                summary=f"Reminder sent{to} by {delivery.channel}: {subject.removeprefix('Corvin: ')}",
+                payload=_payload(delivery),
+                incident_id=delivery.reminder.incident_id,
+            )
+            db.commit()
+            sent.append(delivery)
     return sent
 
 
 def run_pass(
-    db: Session, audiences: Audiences, *, now: datetime, settings: Settings
+    db: Session, audiences: Audiences, *, now: datetime, settings: Settings, failures: Failures | None = None
 ) -> list[NotificationDelivery]:
-    """One pass: raise what is due, escalate, deliver. Returns the deliveries sent."""
+    """One pass: raise what is due, escalate, deliver. Returns the deliveries
+    sent. An incident it could not handle is left out and put in `failures`,
+    or raised at the end when the caller does not ask for them."""
     if not audiences.get(TEAM):
         return []
-    plan_reminders(db, audiences, now=now, settings=settings)
-    escalate(db, audiences, now=now, settings=settings)
-    return deliver_pending(db, audiences, now=now, settings=settings)
+    found: Failures = {} if failures is None else failures
+    plan_reminders(db, audiences, now=now, settings=settings, failures=found)
+    escalate(db, audiences, now=now, settings=settings, failures=found)
+    sent = deliver_pending(db, audiences, now=now, settings=settings, failures=found)
+    if failures is None:
+        _raise_first(found)
+    return sent
+
+
+def _raise_first(failures: Failures) -> None:
+    for exc in failures.values():
+        raise exc
 
 
 def remind_rule_checks(
@@ -1089,12 +1150,13 @@ def run_once(now: datetime | None = None) -> int:
             logger.info("Another process is running the reminders; skipped this pass")
             return 0
         completed = False
+        failures: Failures = {}
         try:
             now = now or datetime.now(UTC)
-            sent = run_pass(db, audiences, now=now, settings=settings)
+            sent = run_pass(db, audiences, now=now, settings=settings, failures=failures)
             remind_rule_checks(db, audiences[TEAM], now=now, settings=settings)
             unreached = nobody_reached(db)
-            completed = True
+            completed = not failures
         finally:
             db.rollback()
             lease_service.release(db, lease_service.REMINDERS, completed=completed)
@@ -1102,6 +1164,7 @@ def run_once(now: datetime | None = None) -> int:
         db.close()
     if sent:
         logger.info("Sent %d reminder message(s)", len(sent))
+    _raise_first(failures)  # after the others' reminders; no heartbeat is sent
     if unreached:
         logger.error(
             "No channel delivers: reminders on %d incident(s) have reached nobody, so no heartbeat is sent",

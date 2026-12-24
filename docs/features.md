@@ -225,9 +225,12 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     retention period ended, GDPR Art. 5(1)(e); an erasure request was upheld,
     Art. 17(1); personal data entered by mistake, Art. 5(1)(c)) and writing a
     note, and a different person must agree; there is no emergency path.
-    Erasing clears the incident's text, facts, drafts and checks, destroys its
-    audit keys, and is itself an audit event with its basis. Staff names, the
-    deadlines and who did what stay, and the chain still verifies.
+    Any other check still open on the incident comes first, because nobody
+    could answer it afterwards. Erasing clears the incident's text, facts,
+    drafts and checks, destroys its audit keys, ends its reminders, and is
+    itself an audit event with its basis. Staff names, the deadlines, who did
+    what and the authority's reference (the proof that it was reported) stay,
+    and the chain still verifies.
 
 22. **Forms to print before you need them.** The foot of every page links to
     the fallback forms, as PDF or Word: the authority contacts from Settings,
