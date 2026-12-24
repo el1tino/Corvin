@@ -7,6 +7,10 @@
       <span class="badge badge-{{ incident.status.value }}">{{ incident.status.value.replace('_',' ') }}</span></h1>
     <p class="muted">From {{ incident.source_system or incident.source.value.replace('_', ' ') }}
       {%- if incident.source_reference %} (reference {{ incident.source_reference }}){% endif %}, created {{ incident.created_at|localtime(tz) }}</p>
+    {% if same_alert %}
+    <p class="muted">The same alert also opened {% for other in same_alert %}<a href="/incidents/{{ other.id }}">incident #{{ other.id[:8] }}</a>
+      ({{ other.status.value.replace('_', ' ') }}, created {{ other.created_at|localtime(tz) }}){{ '.' if loop.last else ', ' }}{% endfor %}</p>
+    {% endif %}
   </div>
 </div>
 

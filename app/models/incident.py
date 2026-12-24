@@ -45,8 +45,9 @@ class Incident(Base, UUIDPk, Timestamped):
     # sha256 of (source_system, source_reference) for webhook incidents that
     # carry a reference; unique, so a repeat delivery of the same alert
     # finds the incident it already created, even under concurrent requests.
-    # NULL without a reference (nothing to match on) and on duplicates that
-    # existed before this column (see migration 0009).
+    # NULL without a reference (nothing to match on), on duplicates that
+    # existed before this column (see migration 0009), and on a closed
+    # incident whose alert came back: the new one it opened has the key.
     source_key: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
     raw_payload: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 

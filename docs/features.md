@@ -7,7 +7,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    is whoever's secret verified, never what the payload says. The same
    alert sent twice (same source and `source_reference`) returns the
    existing incident and logs the repeat delivery without touching its
-   facts, also when the two arrive at the same moment. One file a SIEM can
+   facts, also when the two arrive at the same moment. If that incident is
+   closed by then, the alert opens a new one and the two name each other. One file a SIEM can
    run turns its alert into this format, signs it and sends it, with a test
    call that opens no incident ([Connect a SIEM](connect-a-siem.md)).
 2. **Classification.** A transparent, versioned, *rules-as-data* engine returns

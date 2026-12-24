@@ -73,8 +73,10 @@ the incident's facts are not changed. On a confirmed incident, a repeat whose
 facts would change the classification puts them in `fact_proposal` and opens a
 review (`review` in the response); accept them with
 `POST /api/incidents/{id}/proposal/accept` or reject them with
-`POST /api/incidents/{id}/proposal/reject` and a `reason`. An alert without
-`source_reference` always creates a new incident.
+`POST /api/incidents/{id}/proposal/reject` and a `reason`. Once the incident is
+closed, the same alert opens a new one (`201`), and the audit trail of each
+names the other. An alert without `source_reference` always creates a new
+incident.
 
 Confirming a decision that needs a second person's check answers `422` until
 the request carries a `reason`; the open check is in `approvals` on the

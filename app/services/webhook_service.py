@@ -163,6 +163,11 @@ def accept(
         delivery.detail = (
             f"A repeat of alert {payload.source_reference!r}, already received; the incident is unchanged"
         )
+    elif incident_service.same_alert(db, incident):
+        delivery.detail = (
+            f"Alert {payload.source_reference!r} came back after its incident was closed; "
+            "a new incident was opened"
+        )
     db.commit()
     return incident, created
 

@@ -187,7 +187,8 @@ async def receive_incident(request: Request, db: Session = Depends(get_db)) -> J
     The same message ID again answers 200 with the incident it led to and
     changes nothing. A repeat of an alert already received (same source and
     `source_reference`) answers 200 with the existing incident and
-    `"repeat_delivery": true`. `"test": true` checks the call and opens no
+    `"repeat_delivery": true`; once that incident is closed it answers 201
+    with a new one. `"test": true` checks the call and opens no
     incident; `unknown_facts` in the answer names facts Corvin does not have.
     On a confirmed incident, facts that would
     change the classification wait in `fact_proposal` for a person. Every

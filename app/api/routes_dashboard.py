@@ -702,6 +702,7 @@ def incident_detail(
         undecided_repeat=incident_service.is_undecided_repeat(incident),
         combined_from=repeat_service.members(db, incident),
         combined_into=repeat_service.combined_with(db, incident),
+        same_alert=incident_service.same_alert(db, incident),
         root_causes=incident_service.ROOT_CAUSES,
         erasure_bases=erasure_service.BASES,
         # A closed incident takes no changes until it is reopened.
@@ -1420,7 +1421,8 @@ def _uploaded(item) -> tuple[str, str] | None:
         return None
     if (item.size or 0) > _MAX_UPLOAD_BYTES:
         raise ValueError("The file is larger than 50 MB")
-    return hashlib.file_digest(item.file, "sha256").hexdigest(), item.filename[:200]
+    opened: Any = item.file  # a SpooledTemporaryFile, which mypy knows only as BinaryIO
+    return hashlib.file_digest(opened, "sha256").hexdigest(), item.filename[:200]
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
