@@ -128,6 +128,13 @@ and what it says so far, and in `missing` what the next report lacks. `PATCH` it
 answer back). One wrong answer answers `422` and saves nothing; an incident
 that is not major answers `409`.
 
+`PATCH /api/incidents/{id}/facts` replaces all the facts with the ones you
+send. If people may be working on the incident too, send the `facts_version` you
+read as `seen`: when the facts changed since, it answers `409` and saves
+nothing, so read them again and send your change anew. Editing or approving a
+draft takes the draft's `content_version` as `seen` in the same way. Without
+`seen`, the last one to save wins.
+
 Only `schema_version` (`1`) and `title` are required. Every `facts` field is
 optional; what the sender doesn't know comes back as *needs human input*
 rather than a guess. The full field list is

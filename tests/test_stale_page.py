@@ -111,3 +111,41 @@ def test_approving_covers_only_the_text_that_was_on_the_page(app_client, inciden
         assert db.scalar(select(AuditEvent).where(AuditEvent.event_type == "draft.approved")) is None
     now = _form(app_client.get(f"/incidents/{incident}").text, f"{draft}/approve")
     assert "msg=" in _post(app_client, f"{draft}/approve", now)
+
+
+# --- the same through the API ---------------------------------------------------------
+
+
+def test_an_api_user_who_sends_what_they_read_undoes_nothing(app_client, incident):
+    """`seen` is optional: a script that owns the facts can leave it out."""
+    url, analyst = f"/api/incidents/{incident}", bearer(app_client, "analyst")
+    read = app_client.get(url, headers=analyst).json()
+    mine = {"facts": {**read["facts"], "downtime_minutes": 10}, "seen": read["facts_version"]}
+    theirs = {"facts": {**read["facts"], "affected_clients_pct": 90}, "seen": read["facts_version"]}
+
+    assert app_client.patch(f"{url}/facts", headers=analyst, json=theirs).status_code == 200
+    refused = app_client.patch(f"{url}/facts", headers=analyst, json=mine)
+    assert refused.status_code == 409 and "Read it again" in refused.json()["detail"]
+    assert _facts(app_client, incident) == theirs["facts"]
+
+    again = app_client.get(url, headers=analyst).json()["facts_version"]
+    assert app_client.patch(f"{url}/facts", headers=analyst, json={**mine, "seen": again}).status_code == 200
+    unseen = {"facts": theirs["facts"]}
+    assert app_client.patch(f"{url}/facts", headers=analyst, json=unseen).status_code == 200
+
+
+def test_an_api_user_edits_and_approves_only_the_text_they_read(app_client, incident):
+    compliance = bearer(app_client, "compliance")
+    classify_and_confirm(app_client, incident, compliance)
+    url = f"/api/incidents/{incident}/drafts"
+    body = {"framework": "dora", "stage": "dora_initial"}
+    draft = app_client.post(url, headers=compliance, json=body).json()
+    url, read = f"{url}/{draft['id']}", draft["content_version"]
+
+    theirs = app_client.patch(url, headers=compliance, json={"content": "Theirs", "seen": read}).json()
+    mine = app_client.patch(url, headers=compliance, json={"content": "Mine", "seen": read})
+    assert mine.status_code == 409 and theirs["content"] == "Theirs"
+    assert app_client.post(f"{url}/approve", headers=compliance, json={"seen": read}).status_code == 409
+    now = {"seen": theirs["content_version"]}
+    approved = app_client.post(f"{url}/approve", headers=compliance, json=now)
+    assert approved.status_code == 200 and approved.json()["status"] == "approved"

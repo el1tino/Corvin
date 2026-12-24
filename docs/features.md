@@ -218,7 +218,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     the same version and one check is never both approved and rejected. A page
     left open can't undo a colleague's newer change: saving facts or draft
     text, or approving a draft, is refused when what the page showed has
-    changed since, and the page asks before unsaved edits are left behind.
+    changed since, and the page asks before unsaved edits are left behind. The
+    API offers the same to a caller who sends back the version they read.
 21. **Personal data can be erased, and records past their time are listed.**
     An admin sets a retention period per kind of record in Settings (closed
     incidents, quarantined webhook payloads); none is set until someone fills

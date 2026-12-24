@@ -16,6 +16,7 @@ from ..auth.deps import page_permission
 from ..config import get_settings
 from ..database import get_db
 from ..models import CustomerConfig, User
+from ..page_messages import redirect
 from ..services import (
     approval_service,
     audit_log_service,
@@ -26,7 +27,7 @@ from ..services import (
 from ..services.permissions import Action
 from .deps import get_customer_config
 from .forms import page_number
-from .routes_dashboard import _check_items, _decide_check, _redirect, _render, templates
+from .routes_dashboard import _check_items, _decide_check, _render, templates
 
 router = APIRouter(tags=["dashboard"])
 
@@ -96,8 +97,8 @@ def audit_payload_erasure_request(
     try:
         check = erasure_service.request_payload_erasure(db, config, actor=user, note=note)
     except (erasure_service.ErasureError, erasure_service.ErasureInputError) as exc:
-        return _redirect("/audit", err=str(exc))
-    return _redirect(
+        return redirect("/audit", err=str(exc))
+    return redirect(
         "/audit",
         msg=(
             f"Erasure of {check.payload['count']} payload(s) asked for. "
@@ -132,8 +133,8 @@ def audit_verify(
 ):
     result = audit_log_service.verify_and_record(db, user)
     if result.ok:
-        return _redirect("/audit", msg=f"Audit trail intact: all {result.events_checked} events verified")
-    return _redirect(
+        return redirect("/audit", msg=f"Audit trail intact: all {result.events_checked} events verified")
+    return redirect(
         "/audit",
         err=f"Audit trail BROKEN at event #{result.first_broken_seq}. {result.detail}",
     )
@@ -150,7 +151,7 @@ def audit_checkpoint_download(
             db, get_settings(), actor_label=user.display_label(), actor_id=user.id
         )
     except audit_log_service.CheckpointRefused as exc:
-        return _redirect("/audit", err=str(exc))
+        return redirect("/audit", err=str(exc))
     return Response(
         content=json.dumps(checkpoint, sort_keys=True) + "\n",
         media_type="application/jsonl",

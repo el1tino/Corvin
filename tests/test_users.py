@@ -319,7 +319,9 @@ def test_stepping_down_as_admin_keeps_you_signed_in_with_the_new_role(app_client
 def test_unknown_user_page_redirects(app_client):
     login(app_client, "admin")
     resp = app_client.get("/users/nope", follow_redirects=False)
-    assert resp.status_code == 303 and resp.headers["location"] == "/users?err=User%20not%20found"
+    assert resp.status_code == 303 and resp.headers["location"].startswith(
+        "/users?err=User%20not%20found&sig="
+    )
 
 
 def test_every_role_has_an_account_page_and_chip_link(app_client):

@@ -114,7 +114,8 @@ def _refused(resp, path: str, action: Action) -> bool:
     message = permissions.denial_message(action)
     if path.startswith(JSON_PREFIXES):
         return resp.status_code == 403 and resp.json().get("detail") == message
-    return resp.status_code == 303 and resp.headers.get("location") == f"/dashboard?err={quote(message)}"
+    where = resp.headers.get("location", "")
+    return resp.status_code == 303 and where.startswith(f"/dashboard?err={quote(message, safe='')}&sig=")
 
 
 def test_every_route_answers_each_role_as_the_policy_says(app_client, world):

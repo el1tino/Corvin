@@ -23,6 +23,10 @@ class IncidentFactsUpdate(RequestBody):
     # Needed when a new time would move a deadline later on a confirmed
     # incident: the change then waits for a second person (brief item C6).
     reason: str | None = Field(default=None, max_length=5000)
+    # `facts_version` of the incident as it was read. The facts replace all
+    # the stored ones, so with it a change by someone else since then answers
+    # 409 instead of being undone.
+    seen: str | None = Field(default=None, max_length=64)
 
 
 class DoraFormIn(RequestBody):
@@ -78,6 +82,15 @@ class IndividualsExemptionIn(RequestBody):
 
 class DraftUpdateIn(RequestBody):
     content: str
+    # `content_version` of the draft as it was read: 409 if it changed since.
+    seen: str | None = Field(default=None, max_length=64)
+
+
+class DraftApproveIn(RequestBody):
+    """Optional: `seen` is the `content_version` that was read. With it, a
+    text that changed since is not approved (409)."""
+
+    seen: str | None = Field(default=None, max_length=64)
 
 
 _SHA256 = Field(default=None, pattern=r"^[0-9a-f]{64}$")

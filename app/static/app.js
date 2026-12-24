@@ -24,6 +24,7 @@ document.querySelectorAll("[data-flash]").forEach((flash) => {
   const url = new URL(window.location.href);
   url.searchParams.delete("msg");
   url.searchParams.delete("err");
+  url.searchParams.delete("sig");
   window.history.replaceState(null, "", url);
 });
 

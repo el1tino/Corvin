@@ -10,10 +10,11 @@ from sqlalchemy.orm import Session
 from ..auth.deps import page_permission
 from ..database import get_db
 from ..models import CustomerConfig, User
+from ..page_messages import redirect
 from ..services import rules_service
 from ..services.permissions import Action
 from .deps import get_customer_config
-from .routes_dashboard import _redirect, _render
+from .routes_dashboard import _render
 
 router = APIRouter(tags=["dashboard"])
 
@@ -47,8 +48,8 @@ def rules_check_submit(
     try:
         rules_service.record_check(db, regime, actor=user, note=note)
     except rules_service.RulesPageError as exc:
-        return _redirect("/rules", err=str(exc))
-    return _redirect("/rules", msg=f"{regime.upper()} rules recorded as checked")
+        return redirect("/rules", err=str(exc))
+    return redirect("/rules", msg=f"{regime.upper()} rules recorded as checked")
 
 
 @router.post("/rules/warning")
@@ -61,8 +62,8 @@ def rules_warning_submit(
     try:
         rules_service.post_warning(db, regime, text, actor=user)
     except rules_service.RulesPageError as exc:
-        return _redirect("/rules", err=str(exc))
-    return _redirect("/rules", msg=f"Warning posted. Every incident under {regime.upper()} shows it")
+        return redirect("/rules", err=str(exc))
+    return redirect("/rules", msg=f"Warning posted. Every incident under {regime.upper()} shows it")
 
 
 @router.post("/rules/warning/remove")
@@ -74,5 +75,5 @@ def rules_warning_remove_submit(
     try:
         removed = rules_service.remove_warning(db, regime, actor=user)
     except rules_service.RulesPageError as exc:
-        return _redirect("/rules", err=str(exc))
-    return _redirect("/rules", msg="Warning removed" if removed else "That warning was already removed")
+        return redirect("/rules", err=str(exc))
+    return redirect("/rules", msg="Warning removed" if removed else "That warning was already removed")

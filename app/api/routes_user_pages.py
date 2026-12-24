@@ -13,12 +13,13 @@ from ..auth.deps import page_permission
 from ..auth.security import issue_token, set_session_cookie
 from ..database import get_db
 from ..models import CustomerConfig, Role, User
+from ..page_messages import redirect
 from ..services import user_service
 from ..services.permissions import Action
 from ..services.user_service import UserError
 from .deps import get_customer_config
 from .forms import posted_form, text
-from .routes_dashboard import _redirect, _render
+from .routes_dashboard import _render
 
 router = APIRouter(tags=["dashboard"])
 
@@ -87,7 +88,7 @@ def users_create(
     except UserError as exc:
         # The password is never echoed back into the form.
         return _render_users(request, db, user, config, values=values, error=str(exc), status_code=422)
-    return _redirect("/users", msg=f"Added {created.full_name} as {created.role.value}")
+    return redirect("/users", msg=f"Added {created.full_name} as {created.role.value}")
 
 
 def _render_edit(request, user, config, target, *, error=None, status_code=200):
@@ -119,7 +120,7 @@ def user_edit_page(
 ):
     target = _target(db, user_id)
     if target is None:
-        return _redirect("/users", err="User not found")
+        return redirect("/users", err="User not found")
     return _render_edit(request, user, config, target)
 
 
@@ -134,7 +135,7 @@ def user_update(
 ):
     target = _target(db, user_id)
     if target is None:
-        return _redirect("/users", err="User not found")
+        return redirect("/users", err="User not found")
     role = _role(text(form, "role"))
     try:
         if role is None:
@@ -147,15 +148,15 @@ def user_update(
         db.refresh(target)
         return _render_edit(request, user, config, target, error=str(exc), status_code=422)
     if not changes:
-        return _redirect(f"/users/{target.id}", msg="No changes to save")
+        return redirect(f"/users/{target.id}", msg="No changes to save")
     if target.id == user.id and "role" in changes:
         # You gave up admin: your other sessions ended, this one continues
         # with the new role, which can no longer see this page.
-        response = _redirect("/dashboard", msg=f"Your role is now {target.role.value}")
+        response = redirect("/dashboard", msg=f"Your role is now {target.role.value}")
         set_session_cookie(response, issue_token(target))
         return response
     note = "; their sessions were ended so the new role applies now" if "role" in changes else ""
-    return _redirect(f"/users/{target.id}", msg=f"Saved{note}")
+    return redirect(f"/users/{target.id}", msg=f"Saved{note}")
 
 
 @router.post("/users/{user_id}/active")
@@ -169,14 +170,14 @@ def user_set_active(
 ):
     target = _target(db, user_id)
     if target is None:
-        return _redirect("/users", err="User not found")
+        return redirect("/users", err="User not found")
     active = form.get("active") == "true"
     try:
         user_service.set_active(db, target, active, actor=user)
     except UserError as exc:
         return _render_edit(request, user, config, target, error=str(exc), status_code=422)
     msg = "Reactivated; they can sign in again" if active else "Deactivated; all their sessions were ended"
-    return _redirect(f"/users/{target.id}", msg=msg)
+    return redirect(f"/users/{target.id}", msg=msg)
 
 
 @router.post("/users/{user_id}/password")
@@ -190,12 +191,12 @@ def user_reset_password(
 ):
     target = _target(db, user_id)
     if target is None:
-        return _redirect("/users", err="User not found")
+        return redirect("/users", err="User not found")
     try:
         user_service.reset_password(db, target, text(form, "new_password"), actor=user)
     except UserError as exc:
         return _render_edit(request, user, config, target, error=str(exc), status_code=422)
-    response = _redirect(
+    response = redirect(
         f"/users/{target.id}", msg="Password reset and all their sessions ended. Pass it on securely."
     )
     if target.id == user.id:
@@ -242,7 +243,7 @@ def account_change_password(
         )
         response.status_code = 422
         return response
-    response = _redirect("/account", msg="Password changed. You were signed out everywhere else.")
+    response = redirect("/account", msg="Password changed. You were signed out everywhere else.")
     # Every older session just ended; this browser gets a fresh one.
     set_session_cookie(response, issue_token(user))
     return response

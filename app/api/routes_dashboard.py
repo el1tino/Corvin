@@ -11,7 +11,7 @@ import hashlib
 import re
 from datetime import UTC, datetime
 from typing import Any, Literal
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse, Response
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from .. import page_messages
 from ..audit import records
 from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
@@ -43,6 +44,7 @@ from ..models import (
 )
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
+from ..page_messages import redirect
 from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
 from ..schemas.facts import (
     FACT_FIELDS,
@@ -126,6 +128,7 @@ def dashboard_url(view: str = dashboard_service.DEFAULT_VIEW, q: str = "", page:
 
 templates.env.globals["dashboard_url"] = dashboard_url
 templates.env.globals["facts_version"] = incident_service.facts_version
+templates.env.globals["page_message"] = page_messages.shown
 templates.env.globals["version_of"] = incident_lock.version_of
 
 _BOOL_FACTS = {
@@ -151,16 +154,6 @@ def _check_items(user: User, checks) -> list[dict[str, Any]]:
         }
         for check in checks
     ]
-
-
-def _redirect(url: str, *, msg: str | None = None, err: str | None = None, at: str = "") -> RedirectResponse:
-    """`at` is the section of the page to return to."""
-    sep = "&" if "?" in url else "?"
-    if msg:
-        url = f"{url}{sep}msg={quote(msg)}"
-    elif err:
-        url = f"{url}{sep}err={quote(err)}"
-    return RedirectResponse(f"{url}#{at}" if at else url, status_code=303)
 
 
 def _render(request: Request, name: str, user: User | None, config: CustomerConfig, **ctx: Any):
@@ -226,7 +219,7 @@ def _validated_facts(form, stored: dict | None = None) -> dict:
 
 def _incident_or_redirect(db: Session, incident_id: str) -> Incident | RedirectResponse:
     incident = db.get(Incident, incident_id)
-    return incident if incident is not None else _redirect("/dashboard", err="Incident not found")
+    return incident if incident is not None else redirect("/dashboard", err="Incident not found")
 
 
 # --- auth -----------------------------------------------------------------
@@ -256,10 +249,10 @@ def login_submit(
     try:
         user = sign_in(db, username, password, request.client.host if request.client else None)
     except SignInThrottled as exc:
-        return _redirect(login, err=str(exc))
+        return redirect(login, err=str(exc))
     if user is None:
-        return _redirect(login, err="Incorrect email or password")
-    response = _redirect("/account" if user.must_change_password else _local_page(next or "/dashboard"))
+        return redirect(login, err="Incorrect email or password")
+    response = redirect("/account" if user.must_change_password else _local_page(next or "/dashboard"))
     set_session_cookie(response, issue_token(user))
     return response
 
@@ -272,14 +265,14 @@ def logout_submit(request: Request, db: Session = Depends(get_db)):
     if user is not None:
         end_sessions(db, user)
         db.commit()
-    response = _redirect("/login")
+    response = redirect("/login")
     response.delete_cookie(SESSION_COOKIE)
     return response
 
 
 @router.get("/")
 def index():
-    return _redirect("/dashboard")
+    return redirect("/dashboard")
 
 
 # --- dashboard --------------------------------------------------------------
@@ -527,8 +520,8 @@ def settings_submit(
     saved = f"Saved {len(update.changes)} change(s); recorded in the audit trail" if update.changes else ""
     if update.held is not None:
         held = "The change that stops a regime applying is held for a second person's check"
-        return _redirect("/settings", msg=f"{saved}. {held}" if saved else held)
-    return _redirect("/settings", msg=saved or "No changes to save")
+        return redirect("/settings", msg=f"{saved}. {held}" if saved else held)
+    return redirect("/settings", msg=saved or "No changes to save")
 
 
 @router.get("/fallback-forms")
@@ -600,7 +593,7 @@ def incident_new_submit(
         )
         response.status_code = 422
         return response
-    return _redirect(f"/incidents/{incident.id}", msg="Incident created")
+    return redirect(f"/incidents/{incident.id}", msg="Incident created")
 
 
 @router.get("/incidents/{incident_id}")
@@ -832,16 +825,16 @@ def incident_profile_submit(
     try:
         held = profile_service.correct(db, incident, actor=user, changes=changes, reason=text(form, "reason"))
     except profile_service.ProfileCorrectionError as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="profile")
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="profile")
     if held is not None:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident.id}",
             msg="Correction held for a second person's check: it would move a deadline later or drop "
             "a regime",
             at="profile",
         )
     db.refresh(incident)
-    return _redirect(
+    return redirect(
         f"/incidents/{incident.id}",
         msg=f"Regulatory profile corrected to version {(incident.regulatory_profile or {}).get('version')}",
         at="profile",
@@ -875,21 +868,21 @@ def incident_facts_submit(
         incident_service.IncidentInputError,
         approval_service.ApprovalReasonError,
     ) as exc:
-        return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}", at="facts")
+        return redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}", at="facts")
     if held is not None:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident.id}",
             msg="Facts updated. The new time would move a deadline later, so it is held for a second "
             "person's check",
             at="classification",
         )
     if incident.review_opened_at is not None:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident.id}",
             msg="Facts updated. They change the classification: review it below",
             at="classification",
         )
-    return _redirect(
+    return redirect(
         f"/incidents/{incident.id}", msg="Facts updated. Re-run classification", at="classification"
     )
 
@@ -924,15 +917,15 @@ def incident_awareness_submit(
         incident_service.IncidentInputError,
         approval_service.ApprovalReasonError,
     ) as exc:
-        return _redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}", at="times")
+        return redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}", at="times")
     if held is not None:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident.id}",
             msg="The new awareness time would move a deadline later, so it is held for a second "
             "person's check",
             at="times",
         )
-    return _redirect(
+    return redirect(
         f"/incidents/{incident.id}", msg=f"Awareness time confirmed by {user.display_label()}", at="times"
     )
 
@@ -949,11 +942,11 @@ def incident_reminders_acknowledge(
         return incident
     count = reminder_service.acknowledge(db, incident, actor=user)
     if not count:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident.id}", msg="No reminder was waiting for acknowledgement", at="reminders"
         )
     noun = "reminder" if count == 1 else "reminders"
-    return _redirect(
+    return redirect(
         f"/incidents/{incident.id}",
         msg=f"{count} {noun} acknowledged by {user.display_label()}",
         at="reminders",
@@ -968,7 +961,7 @@ def incident_classify_submit(
     if isinstance(incident, RedirectResponse):
         return incident
     incident_service.run_classification(db, incident, user)
-    return _redirect(
+    return redirect(
         f"/incidents/{incident.id}",
         msg="Classification engine run. Review and confirm below",
         at="classification",
@@ -994,13 +987,13 @@ def incident_confirm_submit(
         incident_service.ProposalPendingError,
         approval_service.ApprovalReasonError,
     ) as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="classification")
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="classification")
     if approval_service.blocking(incident):
-        return _redirect(
+        return redirect(
             f"/incidents/{incident.id}",
             msg=f"Classification confirmed by {user.display_label()}. A second person must check it",
         )
-    return _redirect(f"/incidents/{incident.id}", msg=f"Classification confirmed by {user.display_label()}")
+    return redirect(f"/incidents/{incident.id}", msg=f"Classification confirmed by {user.display_label()}")
 
 
 def _check_or_redirect(
@@ -1011,7 +1004,7 @@ def _check_or_redirect(
     names the kinds it shows."""
     check = db.get(Approval, approval_id)
     if check is None or check.incident_id != incident_id or (kinds is not None and check.kind not in kinds):
-        return _redirect(back, err="Check not found", at="checks" if incident_id else "")
+        return redirect(back, err="Check not found", at="checks" if incident_id else "")
     return check
 
 
@@ -1085,8 +1078,8 @@ def _decide_check(
         approval_service.ApprovalReasonError,
         approval_service.ApprovalClosedError,
     ) as exc:
-        return _redirect(back, err=str(exc), at=at)
-    return _redirect(back, msg=done(check), at=at)
+        return redirect(back, err=str(exc), at=at)
+    return redirect(back, msg=done(check), at=at)
 
 
 @router.post("/incidents/{incident_id}/approvals/{approval_id}/approve")
@@ -1170,8 +1163,8 @@ def incident_erasure_request(
     try:
         erasure_service.request_incident_erasure(db, incident, actor=user, basis=basis, note=note)
     except (erasure_service.ErasureError, erasure_service.ErasureInputError) as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
-    return _redirect(
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
+    return redirect(
         f"/incidents/{incident.id}",
         msg="Erasure asked for. Nothing is erased until a second person agrees",
         at="checks",
@@ -1188,8 +1181,8 @@ def incident_proposal_accept(
     try:
         incident_service.accept_fact_proposal(db, incident, user)
     except incident_service.NoProposalError as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="review")
-    return _redirect(
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="review")
+    return redirect(
         f"/incidents/{incident.id}",
         msg="Facts from the repeat alert accepted. Review and confirm below",
         at="classification",
@@ -1209,8 +1202,8 @@ def incident_proposal_reject(
     try:
         incident_service.reject_fact_proposal(db, incident, user, reason=reason)
     except (incident_service.NoProposalError, incident_service.ProposalReasonError) as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="review")
-    return _redirect(
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="review")
+    return redirect(
         f"/incidents/{incident.id}",
         msg="Facts from the repeat alert rejected. Re-confirm the classification below",
         at="classification",
@@ -1244,10 +1237,10 @@ def incident_close_submit(
         incident_service.AwarenessMissingError,
         approval_service.ApprovalPendingError,
     ) as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
     if incident.closure_exception:
-        return _redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")
-    return _redirect(f"/incidents/{incident.id}", msg="Incident closed")
+        return redirect(f"/incidents/{incident.id}", msg="Incident closed with an exception")
+    return redirect(f"/incidents/{incident.id}", msg="Incident closed")
 
 
 @router.post("/repeat-check")
@@ -1258,13 +1251,13 @@ def repeat_check_submit(
 ):
     """Look for DORA repeat incidents now, besides the monthly check."""
     if not repeat_service.applies(config):
-        return _redirect("/dashboard", err="The repeat check does not apply to this organisation")
+        return redirect("/dashboard", err="The repeat check does not apply to this organisation")
     result = repeat_service.run_now(db, actor=user)
     if result is None:
-        return _redirect("/dashboard", err="A check for repeat incidents is already running")
+        return redirect("/dashboard", err="A check for repeat incidents is already running")
     if not result.proposed:
-        return _redirect("/dashboard", msg="No new repeat incidents found")
-    return _redirect(
+        return redirect("/dashboard", msg="No new repeat incidents found")
+    return redirect(
         f"/incidents/{result.proposed[0].id}",
         msg="These incidents may count as one major incident. Check the figures, then confirm",
     )
@@ -1283,8 +1276,8 @@ def incident_reopen_submit(
     try:
         incident_service.reopen_incident(db, incident, actor=user, reason=reason)
     except (incident_service.NotClosedError, approval_service.ApprovalReasonError) as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
-    return _redirect(f"/incidents/{incident.id}", msg="Incident reopened. It can be changed again")
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="closing")
+    return redirect(f"/incidents/{incident.id}", msg="Incident reopened. It can be changed again")
 
 
 # --- drafts -----------------------------------------------------------------
@@ -1293,7 +1286,7 @@ def incident_reopen_submit(
 def _draft_or_redirect(db: Session, incident_id: str, draft_id: str) -> Draft | RedirectResponse:
     draft = db.get(Draft, draft_id)
     if draft is None or draft.incident_id != incident_id:
-        return _redirect(f"/incidents/{incident_id}", err="Draft not found", at="drafts")
+        return redirect(f"/incidents/{incident_id}", err="Draft not found", at="drafts")
     return draft
 
 
@@ -1321,8 +1314,8 @@ def incident_generate_draft_submit(
             rest_to_follow=rest_to_follow,
         )
     except draft_service.DraftNotAllowedError as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc), at="drafts")
-    return _redirect(
+        return redirect(f"/incidents/{incident.id}", err=str(exc), at="drafts")
+    return redirect(
         f"/incidents/{incident.id}",
         msg=f"Draft generated: {_draft_name(draft)}",
         at=f"draft-{draft.id}",
@@ -1346,8 +1339,8 @@ def incident_individuals_exemption(
     try:
         individuals_service.claim(db, incident, run, condition=condition, reason=reason, actor=user)
     except (individuals_service.ExemptionError, approval_service.ApprovalReasonError) as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc), at="drafts")
-    return _redirect(
+        return redirect(f"/incidents/{incident_id}", err=str(exc), at="drafts")
+    return redirect(
         f"/incidents/{incident_id}",
         msg="A second person is asked to agree. Until then the people affected are still owed the notice",
         at="checks",
@@ -1369,8 +1362,8 @@ def incident_edit_draft_submit(
     try:
         draft_service.edit_draft(db, draft, content=content, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
-    return _redirect(f"/incidents/{incident_id}", msg="Draft updated", at=f"draft-{draft_id}")
+        return redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
+    return redirect(f"/incidents/{incident_id}", msg="Draft updated", at=f"draft-{draft_id}")
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/correction")
@@ -1386,8 +1379,8 @@ def incident_start_correction_submit(
     try:
         correction = draft_service.start_correction(db, draft, actor=user)
     except draft_service.DraftNotAllowedError as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
-    return _redirect(
+        return redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
+    return redirect(
         f"/incidents/{incident_id}",
         msg=f"Correction started: {_draft_name(correction)}",
         at=f"draft-{correction.id}",
@@ -1408,8 +1401,8 @@ def incident_approve_draft(
     try:
         draft_service.approve_draft(db, draft, actor=user, seen=seen)
     except draft_service.DraftNotAllowedError as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
-    return _redirect(
+        return redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
+    return redirect(
         f"/incidents/{incident_id}",
         msg=f"Text approved. Export it, send that file to {draft.receiver}, then record it as sent",
         at=f"draft-{draft_id}",
@@ -1452,7 +1445,7 @@ def incident_mark_draft_submitted(
             choice, sent_name = upload
         receipt = _uploaded(form.get("receipt_upload"))
     except ValueError as exc:
-        return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
+        return redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
     try:
         draft = draft_service.mark_draft_submitted(
             db,
@@ -1465,13 +1458,13 @@ def incident_mark_draft_submitted(
             receipt_sha256=receipt[0] if receipt else None,
         )
     except draft_service.AlreadySubmittedError as exc:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident_id}", msg=f"{exc}: nothing more was recorded", at=f"draft-{draft_id}"
         )
     except draft_service.DraftNotAllowedError as exc:
-        return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
+        return redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
     if not draft.submission_verified:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident_id}",
             msg=(
                 "Recorded as sent, but unverified: there is no reference or receipt for this time. "
@@ -1482,7 +1475,7 @@ def incident_mark_draft_submitted(
             ),
             at=f"draft-{draft_id}",
         )
-    return _redirect(
+    return redirect(
         f"/incidents/{incident_id}",
         msg=(
             "Recorded as sent; a second person must check it"
@@ -1513,7 +1506,7 @@ def incident_authority_answer(
         return draft
     outcome = text(form, "outcome")
     if outcome not in draft_service.ANSWERS:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident_id}",
             err="Nothing recorded. Choose the authority's answer",
             at=f"draft-{draft_id}",
@@ -1530,8 +1523,8 @@ def incident_authority_answer(
             note=text(form, "note"),
         )
     except (ValueError, draft_service.DraftNotAllowedError) as exc:
-        return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
-    return _redirect(f"/incidents/{incident_id}", msg=_ANSWER_TEXT[outcome], at=f"draft-{draft_id}")
+        return redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
+    return redirect(f"/incidents/{incident_id}", msg=_ANSWER_TEXT[outcome], at=f"draft-{draft_id}")
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/export")
@@ -1549,7 +1542,7 @@ def incident_export_draft_submit(
     try:
         data = draft_service.export_draft(db, draft, incident, fmt=fmt, actor=user)
     except (draft_service.DraftNotAllowedError, ValueError) as exc:
-        return _redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
+        return redirect(f"/incidents/{incident_id}", err=str(exc), at=f"draft-{draft_id}")
     return Response(
         content=data,
         media_type=draft_service.MEDIA_TYPES[fmt],

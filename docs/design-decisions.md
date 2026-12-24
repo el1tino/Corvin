@@ -142,6 +142,11 @@ The choices behind Corvin, and why. What it does: [features.md](features.md).
   another site is rejected before a handler runs, the login form included
   ([`app/auth/origin.py`](../app/auth/origin.py)). Bearer-token API calls and the
   SIEM webhook are unaffected.
+- **A link cannot put words in Corvin's mouth.** The message a page shows after
+  an action travels in the link back to it, signed by Corvin. Without a valid
+  signature it is not shown, so nobody can send a colleague a link to the real
+  sign-in page with instructions of their own on it
+  ([`app/page_messages.py`](../app/page_messages.py)).
 - **Pages cannot be framed or injected into.** Every response carries a strict
   Content-Security-Policy (scripts, styles, images and fonts from Corvin only;
   no inline script or style attributes), `frame-ancestors 'none'` against

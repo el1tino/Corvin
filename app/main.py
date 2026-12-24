@@ -7,7 +7,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -47,6 +47,7 @@ from .config import Settings, get_settings
 from .database import get_db, get_engine, get_session_factory
 from .db_roles import powers_over_audit_trail
 from .notifications import TEAM
+from .page_messages import redirect
 from .security_headers import apply_security_headers
 from .services import lease_service, reminder_service, repeat_service
 from .services.audit_log_service import CheckpointRefused
@@ -62,6 +63,7 @@ from .services.permissions import PermissionDenied
 
 # Paths answered in JSON: a refusal there is a 403, never a redirect.
 JSON_PREFIXES = ("/api/", "/auth/", "/webhook/")
+CHANGED_MEANWHILE = "Someone else changed this since you read it, so nothing was saved. Read it again first."
 
 logger = logging.getLogger("corvin")
 
@@ -320,7 +322,7 @@ async def _refuse(request: Request, exc: PermissionDenied):
     JSON callers get 403; a dashboard user goes back to the dashboard with why."""
     if request.url.path.startswith(JSON_PREFIXES):
         return JSONResponse({"detail": str(exc)}, status_code=403)
-    return RedirectResponse(f"/dashboard?err={quote(str(exc))}", status_code=303)
+    return redirect("/dashboard", err=str(exc))
 
 
 @app.exception_handler(IncidentErased)
@@ -330,7 +332,7 @@ async def _erased(request: Request, exc: IncidentErased):
     message = "This incident was erased: it cannot be changed"
     if request.url.path.startswith(JSON_PREFIXES):
         return JSONResponse({"detail": message}, status_code=409)
-    return RedirectResponse(f"/dashboard?err={quote(message)}", status_code=303)
+    return redirect("/dashboard", err=message)
 
 
 @app.exception_handler(IncidentClosed)
@@ -338,13 +340,16 @@ async def _closed(request: Request, exc: IncidentClosed):
     """A change to a closed incident: say how to reopen it, where that is done."""
     if request.url.path.startswith(JSON_PREFIXES):
         return JSONResponse({"detail": str(exc)}, status_code=409)
-    return RedirectResponse(f"/incidents/{exc.incident_id}?err={quote(str(exc))}#closing", status_code=303)
+    return redirect(f"/incidents/{exc.incident_id}", err=str(exc), at="closing")
 
 
 @app.exception_handler(ChangedMeanwhile)
 async def _changed(request: Request, exc: ChangedMeanwhile):
-    """Only the pages send what they showed, so the answer is always a page."""
-    return RedirectResponse(f"/incidents/{exc.incident_id}?err={quote(str(exc))}#{exc.at}", status_code=303)
+    """Someone else saved first. The API is told to read again; a page shows
+    what is there now."""
+    if request.url.path.startswith(JSON_PREFIXES):
+        return JSONResponse({"detail": CHANGED_MEANWHILE}, status_code=409)
+    return redirect(f"/incidents/{exc.incident_id}", err=str(exc), at=exc.at)
 
 
 def _error_page(request: Request, status_code: int, heading: str, *lines: str):
@@ -417,18 +422,16 @@ async def _invalid(request: Request, exc: RequestValidationError):
 async def _redirect_to_login(request: Request, __: LoginRequired) -> RedirectResponse:
     """To the login page, and back to where they were going afterwards: most
     people arrive from the link in a deadline reminder."""
-    path = request.url.path
+    path, err = request.url.path, None
     if request.method == "GET":
         params = {"next": f"{path}?{request.url.query}" if request.url.query else path}
     else:
         incident = re.match(r"/incidents/[0-9a-f-]{36}(?=/)", path)
-        params = {
-            "err": "You were signed out, so what you just sent was not saved. Log in and send it again",
-            "next": incident.group(0) if incident else "/dashboard",
-        }
+        params = {"next": incident.group(0) if incident else "/dashboard"}
+        err = "You were signed out, so what you just sent was not saved. Log in and send it again"
     if params["next"] in ("/", "/dashboard"):
         del params["next"]
-    return RedirectResponse(f"/login?{urlencode(params)}" if params else "/login", status_code=303)
+    return redirect(f"/login?{urlencode(params)}" if params else "/login", err=err)
 
 
 @app.get("/healthz")

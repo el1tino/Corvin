@@ -16,12 +16,13 @@ from ..auth.deps import page_permission
 from ..database import get_db
 from ..drafting import dora_form
 from ..models import CustomerConfig, Incident, IncidentStatus, User
+from ..page_messages import redirect
 from ..services import clock_service, dora_form_service, incident_service, permissions
 from ..services.permissions import Action
 from . import form_times
 from .deps import get_customer_config
 from .forms import posted_form, text
-from .routes_dashboard import _incident_or_redirect, _redirect, _render
+from .routes_dashboard import _incident_or_redirect, _render
 
 router = APIRouter(tags=["dashboard"])
 
@@ -110,7 +111,7 @@ def dora_form_page(
     try:
         return _page(request, user, config, incident, boxes=_in_boxes(incident))
     except dora_form_service.FormNotNeeded as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+        return redirect(f"/incidents/{incident.id}", err=str(exc))
 
 
 @router.post("/incidents/{incident_id}/dora-form")
@@ -148,21 +149,21 @@ def dora_form_submit(
             refused=unread,
         )
         if not changed:
-            return _redirect(f"/incidents/{incident.id}/dora-form", msg="No changes to save")
+            return redirect(f"/incidents/{incident.id}/dora-form", msg="No changes to save")
         status = dora_form_service.status(incident, incident_service.latest_confirmed_run(incident), config)
     except dora_form_service.FormNotNeeded as exc:
-        return _redirect(f"/incidents/{incident.id}", err=str(exc))
+        return redirect(f"/incidents/{incident.id}", err=str(exc))
     except dora_form_service.AnswersRefused as exc:
         return _page(
             request, user, config, incident, boxes=typed, zone=text(form, "time_zone"), errors=exc.errors
         )
     lacking = len(status.missing) if status else 0
     if lacking:
-        return _redirect(
+        return redirect(
             f"/incidents/{incident.id}/dora-form",
             msg=f"Saved. {lacking} answer{'' if lacking == 1 else 's'} still missing",
         )
-    return _redirect(
+    return redirect(
         f"/incidents/{incident.id}",
         msg="DORA form saved. Nothing is missing, so the report can be drafted",
         at="drafts",

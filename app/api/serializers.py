@@ -15,7 +15,14 @@ from ..models import (
     Incident,
     WebhookDelivery,
 )
-from ..services import clock_service, dora_form_service, incident_service, profile_service, rules_service
+from ..services import (
+    clock_service,
+    dora_form_service,
+    incident_lock,
+    incident_service,
+    profile_service,
+    rules_service,
+)
 from ..services.duty_service import Duty
 
 
@@ -159,6 +166,7 @@ def serialize_draft(draft: Draft) -> dict[str, Any]:
         "version": draft.version,
         "status": draft.status.value,
         "content": draft.content,
+        "content_version": incident_lock.version_of(draft.content),  # to send back as `seen`
         "placeholders": draft.placeholders,
         "model_used": draft.model_used,
         "created_at": draft.created_at.isoformat(),
@@ -210,6 +218,8 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "source_reference": incident.source_reference,
         "status": incident.status.value,
         "facts": incident.facts,
+        # Send it back as `seen` with new facts, so nobody's change is undone.
+        "facts_version": incident_service.facts_version(incident),
         "detected_at": iso(incident.detected_at),
         "awareness_at": iso(incident.awareness_at),
         # Brief item H2: what a sending system claimed, when its alert
