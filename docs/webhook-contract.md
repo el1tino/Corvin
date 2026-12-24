@@ -73,8 +73,10 @@ the incident's facts are not changed. On a confirmed incident, a repeat whose
 facts would change the classification puts them in `fact_proposal` and opens a
 review (`review` in the response); accept them with
 `POST /api/incidents/{id}/proposal/accept` or reject them with
-`POST /api/incidents/{id}/proposal/reject` and a `reason`. An alert without
-`source_reference` always creates a new incident.
+`POST /api/incidents/{id}/proposal/reject` and a `reason`. Once the incident is
+closed, the same alert opens a new one (`201`), and the audit trail of each
+names the other. An alert without `source_reference` always creates a new
+incident.
 
 Confirming a decision that needs a second person's check answers `422` until
 the request carries a `reason`; the open check is in `approvals` on the
@@ -125,6 +127,13 @@ and what it says so far, and in `missing` what the next report lacks. `PATCH` it
 `{"answers": {"2.7": "staff"}}` to answer fields by number (`null` takes an
 answer back). One wrong answer answers `422` and saves nothing; an incident
 that is not major answers `409`.
+
+`PATCH /api/incidents/{id}/facts` replaces all the facts with the ones you
+send. If people may be working on the incident too, send the `facts_version` you
+read as `seen`: when the facts changed since, it answers `409` and saves
+nothing, so read them again and send your change anew. Editing or approving a
+draft takes the draft's `content_version` as `seen` in the same way. Without
+`seen`, the last one to save wins.
 
 Only `schema_version` (`1`) and `title` are required. Every `facts` field is
 optional; what the sender doesn't know comes back as *needs human input*

@@ -103,6 +103,13 @@ def run_is_behind(incident: Incident, run: ClassificationRun | None) -> bool:
     return current > 1 and (run.profile or {}).get("version") != current
 
 
+def run_is_outdated(incident: Incident, run: ClassificationRun, settings_profile: dict | None) -> bool:
+    """True when the run was made under another profile than the one that
+    governs now: the incident's own once it is confirmed, else the settings."""
+    now = incident.regulatory_profile or settings_profile
+    return bool(run.profile and now) and fields(run.profile) != fields(now)
+
+
 def describe(profile: dict[str, Any] | None) -> str:
     """'Credit institution; FI; DORA, GDPR'."""
     f = fields(profile)

@@ -291,6 +291,7 @@ tbody tr:last-child > * { border-bottom: 0; }
 .deadline-rel.soon { color: var(--amber); }
 .deadline-rel.provisional { font-weight: 450; }
 .deadline-what { font-weight: 500; margin-top: 2px; }
+.deadline-next { margin-top: 6px; font-size: 0.875rem; }
 .cell-frameworks .badge { display: block; }
 .cell-status .badge { white-space: normal; }
 

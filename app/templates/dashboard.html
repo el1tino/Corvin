@@ -93,16 +93,20 @@
         {% set url = '/incidents/' ~ row.incident.id %}
         <tr class="{{ 'row-overdue' if row.is_overdue }}">
           <td class="cell-deadline" data-label="Nearest deadline">
-            {% if row.nearest %}
-              {% set due = row.nearest.deadline.due_at %}
-              <span class="deadline-rel {{ 'overdue' if row.is_overdue else ('soon' if row.is_due_soon) }}">{{ relative_due(due, now) }}</span>
-              <span class="deadline-what">{{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}</span>
-              <span class="muted">{{ due|localtime(tz) }}</span>
-            {% elif row.provisional %}
+            {% if row.provisional_first %}
               {% set due = row.provisional.deadline.due_at %}
               <span class="deadline-rel provisional">{{ provisional_due(due, now) }}</span>
               <span class="deadline-what">{{ row.provisional.framework.upper() }} {{ row.provisional.deadline.label.lower() }}
                 <em>(provisional)</em></span>
+              <span class="muted">{{ due|localtime(tz) }}</span>
+              {% if row.nearest %}
+              <span class="deadline-next">Then {{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}
+                {{ relative_due(row.nearest.deadline.due_at, now) }}</span>
+              {% endif %}
+            {% elif row.nearest %}
+              {% set due = row.nearest.deadline.due_at %}
+              <span class="deadline-rel {{ 'overdue' if row.is_overdue else ('soon' if row.is_due_soon) }}">{{ relative_due(due, now) }}</span>
+              <span class="deadline-what">{{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}</span>
               <span class="muted">{{ due|localtime(tz) }}</span>
             {% else %}
               <span class="muted">No open deadline</span>

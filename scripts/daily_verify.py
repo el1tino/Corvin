@@ -302,13 +302,13 @@ def findings(outcome: Outcome) -> list[tuple[str, str]]:
         ("Does the trail match the signed checkpoints?", signed),
         ("Does an outside clock confirm when events were recorded?", outside_clock(done.stamps)),
     ]
-    if done.records is not None:
-        rows.append(
-            (
-                "Do incidents, decisions, drafts and approvals still say what was recorded?",
-                f"Yes. Records compared: {done.records:,}.",
-            )
-        )
+    if done.records is None:
+        said = "Not checked: this Corvin is too old to include them."
+    else:
+        said = f"Yes. Records compared: {done.records:,}."
+        if done.unrecorded:
+            said += f" Not recorded in the trail, so not checked: {', '.join(done.unrecorded)}."
+    rows.append(("Do incidents, decisions, drafts and approvals still say what was recorded?", said))
     if done.contents is not None:
         rows.append(
             (

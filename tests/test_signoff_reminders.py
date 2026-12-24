@@ -91,12 +91,20 @@ def test_confirmed_incidents_get_deadline_reminders_instead(app_client, db, unco
     assert not any("classification not confirmed" in s for s, _ in channel.sent)
 
 
-def test_not_sent_when_neither_dora_nor_nis2_applies(app_client, db, unconfirmed_id):
+def test_with_gdpr_alone_it_counts_down_to_the_72_hours(app_client, db, unconfirmed_id):
+    from app.models import Incident
+
     admin = bearer(app_client, "admin")
     resp = app_client.patch("/api/config", json={"entity_type": "other", "regimes": ["gdpr"]}, headers=admin)
     assert resp.status_code == 200, resp.text
+    due = db.get(Incident, unconfirmed_id).awareness_at + timedelta(hours=72)
     channel = FakeChannel()
     assert send(db, [channel], MARK + timedelta(minutes=30)) == []
+    send(db, [channel], due - timedelta(hours=3))
+    assert [s for s, _ in channel.sent] == [
+        "Corvin: classification not confirmed, provisional deadline in 3h"
+    ]
+    assert "GDPR supervisory authority notification" in channel.sent[0][1]
 
 
 def test_unclassified_incident_also_counts_as_not_confirmed(app_client, db):

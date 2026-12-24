@@ -216,12 +216,14 @@ def test_dashboard_sorts_an_undecided_incident_by_its_provisional_deadline():
 
     now = AWARE + timedelta(hours=20)
     soon = SimpleNamespace(deadline=SimpleNamespace(due_at=AWARE + timedelta(hours=24)))
-    row = SimpleNamespace(
-        nearest=None,
-        provisional=soon,
-        is_overdue=False,
+    row = dashboard_service.DashboardRow(
         incident=SimpleNamespace(created_at=now),
-        next_action=SimpleNamespace(tone="action"),
+        frameworks={},
+        nearest=None,
+        next_action=dashboard_service.NextAction("Confirm classification", "action"),
+        is_overdue=False,
+        is_due_soon=False,
+        provisional=soon,
     )
     assert dashboard_service.urgency_key(row) == (1, soon.deadline.due_at.timestamp())
 

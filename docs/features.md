@@ -7,7 +7,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    is whoever's secret verified, never what the payload says. The same
    alert sent twice (same source and `source_reference`) returns the
    existing incident and logs the repeat delivery without touching its
-   facts, also when the two arrive at the same moment. One file a SIEM can
+   facts, also when the two arrive at the same moment. If that incident is
+   closed by then, the alert opens a new one and the two name each other. One file a SIEM can
    run turns its alert into this format, signs it and sends it, with a test
    call that opens no incident ([Connect a SIEM](connect-a-siem.md)).
 2. **Classification.** A transparent, versioned, *rules-as-data* engine returns
@@ -79,7 +80,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
    confirmed no deadline reminder goes out; instead Corvin escalates
    "classification not confirmed" 12 hours and 4 hours (by default) before the
    earliest provisional deadline, and when it passes, and flags an open
-   incident with no awareness time. Messages leave out the incident title by
+   incident with no awareness time. A law that a confirmed classification
+   leaves undecided, or whose "not reportable" a second person has not agreed
+   with, gets the same reminders. Messages leave out the incident title by
    default, since a chat or mail provider may sit outside the EU. Item 19
    covers what happens when a channel fails or nobody reacts.
 10. **Accounts managed in the app.** Admins add people, change roles, reset
@@ -215,7 +218,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     the same version and one check is never both approved and rejected. A page
     left open can't undo a colleague's newer change: saving facts or draft
     text, or approving a draft, is refused when what the page showed has
-    changed since, and the page asks before unsaved edits are left behind.
+    changed since, and the page asks before unsaved edits are left behind. The
+    API offers the same to a caller who sends back the version they read.
 21. **Personal data can be erased, and records past their time are listed.**
     An admin sets a retention period per kind of record in Settings (closed
     incidents, quarantined webhook payloads); none is set until someone fills
@@ -225,9 +229,12 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     retention period ended, GDPR Art. 5(1)(e); an erasure request was upheld,
     Art. 17(1); personal data entered by mistake, Art. 5(1)(c)) and writing a
     note, and a different person must agree; there is no emergency path.
-    Erasing clears the incident's text, facts, drafts and checks, destroys its
-    audit keys, and is itself an audit event with its basis. Staff names, the
-    deadlines and who did what stay, and the chain still verifies.
+    Any other check still open on the incident comes first, because nobody
+    could answer it afterwards. Erasing clears the incident's text, facts,
+    drafts and checks, destroys its audit keys, ends its reminders, and is
+    itself an audit event with its basis. Staff names, the deadlines, who did
+    what and the authority's reference (the proof that it was reported) stay,
+    and the chain still verifies.
 
 22. **Forms to print before you need them.** The foot of every page links to
     the fallback forms, as PDF or Word: the authority contacts from Settings,

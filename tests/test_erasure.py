@@ -10,6 +10,8 @@ Owner answers 15 to 18 (docs/decisions.md):
   of its audit events and clears the personal text from its records. It is
   itself an audit event, readable in the chain, with its legal basis. Staff
   names stay. The chain and every other incident still verify.
+- Nothing may be left hanging: open second-person checks come first, and the
+  reminders about an erased incident end with it.
 - Each record type has a retention period in Settings, unset until the
   owner fills it in. Records past it are listed for a person to erase;
   nothing is erased automatically.
@@ -24,8 +26,20 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import PASSWORD, USERS, bearer, owner_engine, post_webhook, send_webhook
-from sqlalchemy import text
+from conftest import (
+    DORA_V2_NOT_MET,
+    PASSWORD,
+    USERS,
+    approve_checks,
+    bearer,
+    classify_and_confirm,
+    owner_engine,
+    post_webhook,
+    send_draft,
+    send_webhook,
+)
+from sqlalchemy import JSON, String, text
+from test_reliable_reminders import Channel
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "verify_audit_export.py"
@@ -258,6 +272,337 @@ def test_the_incident_page_offers_erasure_and_shows_it_afterwards(app_client):
     assert resp.status_code == 303, resp.text
     page = app_client.get(f"/incidents/{incident_id}").text
     assert "This incident was erased" in page and "Jane" not in page
+
+
+# --- what an erasure ends ----------------------------------------------------------------
+
+
+def _erase(client, incident_id) -> None:
+    asked = _ask(client, incident_id)
+    assert asked.status_code == 202, asked.text
+    check = _erasure_check(asked)
+    done = client.post(f"/api/approvals/{check['id']}/approve", json={}, headers=bearer(client, "admin"))
+    assert done.status_code == 200, done.text
+
+
+def _major(client, title: str, hours_ago: int = 30) -> str:
+    """A confirmed major DORA incident whose first report is overdue."""
+    made = client.post(
+        "/api/incidents",
+        headers=bearer(client, "analyst"),
+        json={
+            "title": title,
+            "awareness_at": (datetime.now(UTC) - timedelta(hours=hours_ago)).isoformat(),
+            "facts": {
+                **DORA_V2_NOT_MET,
+                "critical_services_affected": True,
+                "malicious_unauthorised_access": True,
+                "personal_data_involved": False,
+            },
+        },
+    )
+    assert made.status_code == 201, made.text
+    classify_and_confirm(client, made.json()["id"], bearer(client, "compliance"))
+    return made.json()["id"]
+
+
+def _close_with_deadlines_open(client, incident_id) -> None:
+    closed = client.post(
+        f"/api/incidents/{incident_id}/close",
+        json={
+            "root_cause": "software_fault",
+            "exception": "reported_outside_corvin",
+            "justification": "Reported by phone on the same day; the authority has it on file.",
+        },
+        headers=bearer(client, "compliance"),
+    )
+    assert closed.status_code == 200, closed.text
+
+
+def _pass(minutes: int, team: Channel, deputy: Channel):
+    """A reminder run this long after the first DORA report was due."""
+    from app.config import Settings
+    from app.database import get_session_factory
+    from app.services import reminder_service
+
+    with get_session_factory()() as db:
+        return reminder_service.send_due_reminders(
+            db,
+            [team],
+            now=datetime.now(UTC) + timedelta(hours=5, minutes=minutes),
+            settings=Settings(),
+            deputy=[deputy],
+        )
+
+
+@pytest.mark.parametrize("reminded_before", [True, False])
+def test_erasing_an_incident_ends_its_reminders_and_nobody_elses(app_client, reminded_before):
+    erased = _major(app_client, "Erased later")
+    _close_with_deadlines_open(app_client, erased)
+    team, deputy = Channel("webhook"), Channel("webhook")
+    if reminded_before:
+        assert _pass(0, team, deputy)
+    _erase(app_client, erased)
+    live = _major(app_client, "Still running")
+    team.sent.clear()
+    deputy.sent.clear()
+    for minutes in (20, 60, 120, 1440):  # past the escalation to the deputy
+        _pass(minutes, team, deputy)
+    about = [subject + body for subject, body in team.sent + deputy.sent]
+    assert about and all(live in message for message in about)
+    assert deputy.sent
+    assert _rows(
+        "SELECT COUNT(*) FROM deadline_reminders WHERE resolved_at IS NULL AND incident_id = :i", i=erased
+    ) == [(0,)]
+    assert _verify(app_client)["ok"]
+
+
+def test_a_reminder_left_open_by_an_earlier_erasure_does_not_stop_the_others(app_client):
+    """Incidents erased before Corvin ended their reminders."""
+    erased = _major(app_client, "Erased by an older version")
+    _close_with_deadlines_open(app_client, erased)
+    team, deputy = Channel("webhook"), Channel("webhook")
+    _pass(0, team, deputy)
+    _erase(app_client, erased)
+    with _engine().begin() as conn:
+        conn.execute(text("UPDATE deadline_reminders SET resolved_at = NULL"))
+        conn.execute(text("UPDATE notification_deliveries SET status = 'pending'"))
+    live = _major(app_client, "Still running")
+    team.sent.clear()
+    _pass(20, team, deputy)
+    assert team.sent and all(live in subject + body for subject, body in team.sent)
+
+
+def test_open_checks_come_before_an_erasure(app_client):
+    """An erased incident takes no more decisions, so a check still open on
+    it could never be answered, and the second look would never happen."""
+    incident_id = _major(app_client, "Submission nobody checked")
+    compliance = bearer(app_client, "compliance")
+    draft = app_client.post(
+        f"/api/incidents/{incident_id}/drafts",
+        json={"framework": "dora", "stage": "dora_initial"},
+        headers=compliance,
+    ).json()
+
+    send_draft(app_client, incident_id, draft["id"], compliance)
+    [check] = [
+        c
+        for c in app_client.get(f"/api/incidents/{incident_id}", headers=compliance).json()["approvals"]
+        if c["status"] == "pending"
+    ]
+    alone = app_client.post(
+        f"/api/approvals/{check['id']}/emergency",
+        json={"reason": "Nobody else is here tonight and it has to be settled."},
+        headers=compliance,
+    )
+    assert alone.status_code == 200, alone.text
+    _close_with_deadlines_open(app_client, incident_id)
+
+    refused = _ask(app_client, incident_id)
+    assert refused.status_code == 409 and "Recorded submission" in refused.json()["detail"]
+
+    admin = bearer(app_client, "admin")
+    assert app_client.post(f"/api/approvals/{check['id']}/approve", json={}, headers=admin).status_code == 200
+    _erase(app_client, incident_id)
+
+
+# Text an erasure leaves, and why. A new text column must be cleared in
+# erasure_service or explained here.
+KEPT = {
+    "incidents": {
+        "source_system": "the sending system",
+        "closure_exception": "a fixed choice",
+        "root_cause": "a fixed choice",
+        "facts": "numbers and choices only (_schema_facts)",
+        "regulatory_profile": "the entity's settings; its written reason is cleared",
+        "combines": "IDs of incidents",
+    },
+    "classification_runs": {
+        "ruleset_versions": "Corvin's rules",
+        "results": "the decision, from numbers and choices",
+        "facts_snapshot": "numbers and choices only (_schema_facts)",
+        "applicability": "which laws apply",
+        "profile": "the entity's settings",
+    },
+    "drafts": {
+        "framework": "a fixed choice",
+        "model_used": "how the text was made",
+        "exported_format": "a fixed choice",
+        "sent_file_sha256": "proof of what was sent",
+        "receipt_sha256": "proof of the authority's receipt",
+        "authority_reference": "proof that it was reported (owner's decision, docs/decisions.md)",
+        "polish_review": "a fixed choice",
+    },
+    "approvals": {
+        "kind": "a fixed choice",
+        "status": "a fixed choice",
+        "subject_id": "an ID",
+        "summary": "what was checked, with the authority's reference",
+        "payload": "what was checked, with the authority's reference",
+    },
+    "deadline_reminders": {
+        "framework": "a fixed choice",
+        "milestone": "a fixed choice or an ID",
+        "kind": "a fixed choice",
+        "channels": "Corvin's channels",
+    },
+    "webhook_deliveries": {
+        "source": "the sending system",
+        "message_id": "stops a replay",
+        "accepted_key": "stops a replay",
+        "body_sha256": "a hash",
+    },
+}
+CLEARED = {
+    "incidents": {
+        "title", "description", "source_reference", "source_key", "raw_payload", "review_reasons",
+        "fact_proposal", "closure_justification", "dora_form",
+    },
+    "classification_runs": set(),
+    "drafts": {
+        "content", "placeholders", "prompt", "sent_file_name", "authority_note", "deterministic_content",
+    },
+    "approvals": {"reason", "emergency_reason", "decision_note"},
+    "deadline_reminders": {"subject", "body"},
+    "webhook_deliveries": {"detail", "quarantined_body"},
+}  # fmt: skip
+
+
+def test_every_text_column_is_cleared_or_kept_for_a_reason():
+    from sqlalchemy import Enum
+
+    from app.database import Base
+
+    for table, kept in KEPT.items():
+        columns = {
+            c.name
+            for c in Base.metadata.tables[table].columns
+            if isinstance(c.type, String | JSON)
+            and not isinstance(c.type, Enum)
+            and not c.foreign_keys
+            and not c.primary_key
+        }
+        assert columns == kept.keys() | CLEARED[table], table
+
+
+def test_an_erasure_clears_every_text_it_should(app_client):
+    """The marker goes into every column that must be cleared, however it got
+    there, and into the written reason of a profile correction."""
+    from app.database import get_session_factory
+    from app.models import DeadlineReminder, Incident, WebhookDelivery
+
+    marker = "Jane Marker"
+    incident_id = _major(app_client, marker)
+    compliance = bearer(app_client, "compliance")
+    app_client.post(
+        f"/api/incidents/{incident_id}/drafts",
+        json={"framework": "dora", "stage": "dora_initial"},
+        headers=compliance,
+    )
+    corrected = app_client.post(
+        f"/api/incidents/{incident_id}/profile",
+        json={"nis2_identified_entity": True, "reason": f"{marker} said the entity was identified."},
+        headers=compliance,
+    )
+    assert corrected.status_code == 200, corrected.text
+    _close_with_deadlines_open(app_client, incident_id)
+    now = datetime.now(UTC)
+    with get_session_factory()() as db:
+        incident = db.get(Incident, incident_id)
+        db.add(
+            DeadlineReminder(
+                incident_id=incident_id, framework="dora", milestone="x", kind="overdue", due_at=now,
+                channels=[], subject=marker, body=marker, created_at=now,
+            )
+        )  # fmt: skip
+        db.add(WebhookDelivery(received_at=now, outcome="accepted", status_code=201, incident_id=incident_id))
+        db.commit()
+    asked = _erasure_check(_ask(app_client, incident_id))
+    with get_session_factory()() as db:
+        incident = db.get(Incident, incident_id)
+        rows = {
+            "incidents": [incident],
+            "drafts": incident.drafts,
+            "approvals": incident.approvals,
+            "deadline_reminders": db.query(DeadlineReminder).all(),
+            "webhook_deliveries": db.query(WebhookDelivery).all(),
+        }
+        for table, objects in rows.items():
+            assert objects, table
+            for obj in objects:
+                for column in CLEARED[table]:
+                    is_json = isinstance(obj.__table__.columns[column].type, JSON)
+                    if (table, column) != ("approvals", "reason"):  # the erasure's own note is kept readable
+                        setattr(obj, column, [marker] if is_json else marker)
+        db.commit()
+    assert _everything_stored().count(marker) > 20
+    done = app_client.post(
+        f"/api/approvals/{asked['id']}/approve", json={}, headers=bearer(app_client, "admin")
+    )
+    assert done.status_code == 200, done.text
+    assert marker not in _everything_stored()
+
+
+def test_the_authoritys_reference_stays_as_proof_of_reporting(app_client):
+    """Owner's decision: it shows that the incident was reported, and names
+    nobody. The guides say that it stays."""
+
+    incident_id = _major(app_client, "Reported, then erased")
+    compliance = bearer(app_client, "compliance")
+    draft = app_client.post(
+        f"/api/incidents/{incident_id}/drafts",
+        json={"framework": "dora", "stage": "dora_initial"},
+        headers=compliance,
+    ).json()
+    send_draft(app_client, incident_id, draft["id"], compliance, authority_reference="FIN-FSA 2026-0042")
+    approve_checks(app_client, incident_id)
+    before = _rows("SELECT authority_reference FROM drafts")
+    _close_with_deadlines_open(app_client, incident_id)
+    _erase(app_client, incident_id)
+    assert _rows("SELECT authority_reference FROM drafts") == before == [("FIN-FSA 2026-0042",)]
+
+
+def test_the_same_alert_opens_a_new_incident_after_an_erasure(app_client):
+    """It used to be refused for ever, and the calls were missing from the
+    webhook log."""
+    first = post_webhook(app_client, {"title": PERSONAL, "source_reference": "jane:rule-7"})["id"]
+    app_client.post(
+        f"/api/incidents/{first}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(app_client, "compliance"),
+    )
+    _erase(app_client, first)
+    assert "jane:rule-7" not in _everything_stored()
+    again = send_webhook(app_client, {"title": "It happened again", "source_reference": "jane:rule-7"})
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] != first
+    assert _rows("SELECT outcome, status_code FROM webhook_deliveries ORDER BY received_at DESC LIMIT 1") == [
+        ("ACCEPTED", 201)
+    ]
+
+
+def test_the_alert_of_an_incident_erased_by_an_older_corvin_opens_a_new_one(app_client):
+    """Until this was fixed, an erasure left the alert's reference on the
+    incident. Nothing can be recorded about it any more."""
+    alert = {"title": PERSONAL, "source_reference": "jane:rule-8"}
+    first = post_webhook(app_client, alert)["id"]
+    [(key,)] = _rows("SELECT source_key FROM incidents")
+    app_client.post(
+        f"/api/incidents/{first}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(app_client, "compliance"),
+    )
+    _erase(app_client, first)
+    with owner_engine().begin() as conn:
+        conn.execute(
+            text("UPDATE incidents SET source_reference = 'jane:rule-8', source_key = :key"), {"key": key}
+        )
+    again = send_webhook(app_client, {**alert, "title": "It happened again"})
+    assert again.status_code == 201 and again.json()["id"] != first
+    repeat = send_webhook(app_client, {**alert, "title": "And again"}, msg_id="msg_third")
+    assert repeat.status_code == 200 and repeat.json()["id"] == again.json()["id"]
+    verified = app_client.post("/api/audit/verify", headers=bearer(app_client, "compliance"))
+    assert verified.status_code == 200 and verified.json()["ok"], verified.text
 
 
 # --- retention periods -------------------------------------------------------------------

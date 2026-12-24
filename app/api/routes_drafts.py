@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import CustomerConfig, Draft, Incident, User
-from ..schemas.incident import AuthorityAnswerIn, DraftGenerateIn, DraftUpdateIn, SubmissionIn
+from ..schemas.incident import AuthorityAnswerIn, DraftApproveIn, DraftGenerateIn, DraftUpdateIn, SubmissionIn
 from ..services import draft_service
 from ..services.permissions import Action
 from .deps import get_customer_config, get_incident_or_404
@@ -56,7 +56,7 @@ def edit_draft_endpoint(
     user: User = Depends(api_permission(Action.EDIT_DRAFT)),
 ) -> dict:
     try:
-        draft = draft_service.edit_draft(db, draft, content=payload.content, actor=user)
+        draft = draft_service.edit_draft(db, draft, content=payload.content, actor=user, seen=payload.seen)
     except draft_service.DraftNotAllowedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return serialize_draft(draft)
@@ -78,13 +78,14 @@ def start_correction_endpoint(
 
 @router.post("/{draft_id}/approve")
 def approve_endpoint(
+    payload: DraftApproveIn | None = None,
     draft: Draft = Depends(get_draft_or_404),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.APPROVE_DRAFT)),
 ) -> dict:
     """Approve the final text, which is what may be sent. Editing withdraws it."""
     try:
-        draft = draft_service.approve_draft(db, draft, actor=user)
+        draft = draft_service.approve_draft(db, draft, actor=user, seen=payload.seen if payload else None)
     except draft_service.DraftNotAllowedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return serialize_draft(draft)

@@ -23,9 +23,9 @@ migrations applied, including the audit table's triggers; the
 Never store `AUDIT_SIGNING_KEY` with the database or its dumps: anyone
 holding both could rewrite history and sign it again. Losing
 `JWT_SECRET_KEY` only signs everyone out. Losing `AUDIT_SIGNING_KEY` means
-making a new one (`python -m scripts.audit_checkpoint --generate-key`); start
-a new checkpoints file when you switch, because the verifier checks one file
-against one public key, and keep the old file with the old public key.
+making a new one: follow [the key rotation](audit-signer.md#rotating-the-key),
+and keep the old public key. The verifier takes one `--public-key` per key, so
+the checkpoints can stay in one file.
 
 Keep backups and checkpoints for as long as your record-keeping obligations
 require.
@@ -86,8 +86,8 @@ docker compose exec -T db createdb -U corvin corvin
 docker compose exec -T db pg_restore -U corvin --exit-on-error --no-acl -d corvin < corvin-20261217T0300Z.dump
 ```
 
-Before starting Corvin again, point `AUDIT_CHECKPOINT_FILE` at a new file (see
-"After a real restore" below). Then run `docker compose up -d`: its `migrate`
+Before starting Corvin again, point `AUDIT_CHECKPOINT_FILE` at a new file, and
+a separate signer's `SIGNER_LOG` too (see "After a real restore" below). Then run `docker compose up -d`: its `migrate`
 service brings an older dump up to the current schema and sets the app role's
 privileges before `web` starts. `/healthz` reports the migration revision.
 
@@ -148,6 +148,12 @@ privileges before `web` starts. `/healthz` reports the migration revision.
   ```
 
   The same applies to whatever receives `AUDIT_CHECKPOINT_WEBHOOK_URL`.
+- **Start a new log on a separate signer.** It remembers how far the trail had
+  reached and refuses a shorter one ("the chain moved back"), so without this
+  step nothing is signed until the trail has outgrown the lost events. Stop
+  the signer, archive its log unchanged, set `SIGNER_LOG` to a new file and
+  start it again. The archived log takes the place of the old checkpoints
+  file in the steps above.
 - **Start the daily check afresh.** It fails after a restore, as it should.
   [routine-verification.md](routine-verification.md#when-it-fails) says how to
   go on.

@@ -100,7 +100,100 @@ def test_tracked_keys_are_swept_so_memory_stays_bounded(monkeypatch):
     monkeypatch.setattr(throttle, "_SWEEP_THRESHOLD", 3)
     t = throttle.LoginThrottle()
     for n in range(4):
-        t.record_failure([throttle._Limit(f"account:{n}", 5)], now=0.0, window=60.0)
+        t.begin([throttle._Limit(f"account:{n}", 5)], now=0.0, window=60.0)
     assert len(t._failures) == 4
-    t.record_failure([throttle._Limit("account:new", 5)], now=61.0, window=60.0)
+    t.begin([throttle._Limit("account:new", 5)], now=61.0, window=60.0)
     assert list(t._failures) == ["account:new"]
+
+
+def test_guesses_sent_at_once_are_counted_like_guesses_one_by_one(app_client, monkeypatch):
+    """The count went up only after the password check, so 40 guesses sent
+    together all got past a limit of 5."""
+    import threading
+    import time
+
+    checked = []
+
+    def slow_check(db, email, password):
+        checked.append(password)
+        time.sleep(0.2)
+        return None
+
+    monkeypatch.setattr(throttle, "authenticate_user", slow_check)
+    barrier, results = threading.Barrier(20), []
+
+    def guess(n):
+        barrier.wait()
+        try:
+            throttle.sign_in(None, ADMIN, f"guess {n}", "203.0.113.9")
+            results.append("wrong")
+        except throttle.SignInThrottled:
+            results.append("locked")
+
+    threads = [threading.Thread(target=guess, args=(n,)) for n in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(checked) == 5 and sorted(results) == ["locked"] * 15 + ["wrong"] * 5
+
+
+def test_an_attempt_that_never_got_an_answer_is_not_counted(app_client, monkeypatch):
+    """The database going away is not the person's wrong password."""
+
+    def broken(db, email, password):
+        raise RuntimeError("no database")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(throttle, "authenticate_user", broken)
+        for _ in range(10):
+            with pytest.raises(RuntimeError):
+                throttle.sign_in(None, ADMIN, PASSWORD, "testclient")
+    assert token(app_client, ADMIN, PASSWORD).status_code == 200
+
+
+@pytest.mark.parametrize("email", [ADMIN, "nobody@example.com", "gone@example.com"])
+def test_every_sign_in_does_the_same_password_work(app_client, monkeypatch, email):
+    """Without it, the time an answer takes tells which accounts exist."""
+    from conftest import bearer
+
+    from app.auth import security
+
+    admin = bearer(app_client, "admin")
+    made = app_client.post(
+        "/api/users",
+        headers=admin,
+        json={
+            "email": "gone@example.com",
+            "full_name": "Gone",
+            "role": "analyst",
+            "password": "Temporary!12345",
+        },
+    )
+    assert made.status_code == 201, made.text
+    resp = app_client.patch(f"/api/users/{made.json()['id']}", headers=admin, json={"is_active": False})
+    assert resp.status_code == 200, resp.text
+
+    costs = []
+    real = security.bcrypt.checkpw
+
+    def counted(password, hashed):
+        costs.append(hashed.split(b"$")[2])
+        return real(password, hashed)
+
+    monkeypatch.setattr(security.bcrypt, "checkpw", counted)
+    assert token(app_client, email, "wrong-password").status_code == 401
+    assert costs == [security.hash_password("x").split("$")[2].encode()]
+
+
+def test_a_typed_email_cannot_write_its_own_log_line(app_client, clock, caplog):
+    email = "x@example.com\r\n2026-12-24 09:00 WARNING corvin.auth: made up"
+    with caplog.at_level("WARNING", logger="corvin.auth"):
+        fail(app_client, email, 5)
+    [record] = [r for r in caplog.records if r.name == "corvin.auth"]
+    assert "x@example.com" in record.getMessage() and len(record.getMessage().splitlines()) == 1
+
+
+def test_a_huge_email_is_not_kept(app_client, clock):
+    fail(app_client, "x" * 500_000, 1)
+    assert sum(len(key) for key in throttle.login_throttle._failures) < 2_000

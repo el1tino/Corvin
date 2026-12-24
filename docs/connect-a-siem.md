@@ -97,8 +97,9 @@ Fields named `corvin_...` in the search result are for Corvin:
 ... | eval corvin_personal_data_involved="true", corvin_reference=host.":".signature
 ```
 
-`corvin_reference` decides what counts as the same incident: the same value
-again adds no second one. Without it, every firing of the alert is its own
+`corvin_reference` decides what counts as the same incident: while that
+incident is open, the same value again adds no second one; after it is closed,
+it opens a new one that names the old one. Without it, every firing of the alert is its own
 incident. `corvin_title` replaces the alert's name.
 
 ### Wazuh

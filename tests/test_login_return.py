@@ -12,7 +12,10 @@ LOGIN = {"username": USERS["analyst"][0], "password": PASSWORD}
 def _query(resp):
     parts = urlsplit(resp.headers["location"])
     assert parts.path == "/login"
-    return {k: v[0] for k, v in parse_qs(parts.query).items()}
+    query = {k: v[0] for k, v in parse_qs(parts.query).items()}
+    assert ("sig" in query) == ("err" in query)  # tests/test_page_messages.py
+    query.pop("sig", None)
+    return query
 
 
 def test_a_link_from_a_reminder_survives_the_login_and_a_wrong_password(app_client):

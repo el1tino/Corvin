@@ -7,9 +7,11 @@ checkpoint with its own clock, appends it to its own log, and returns it.
 
 It refuses, with HTTP 409, to sign a chain that moved back (events were
 deleted) or a hash that differs from one it already signed at the same
-position (history was rewritten), so whoever controls the app and its
-database cannot get a checkpoint for a changed past. Its log is a copy of
-every checkpoint outside the database, ready for the standalone verifier:
+position (history was rewritten). It sees only the end of the chain, so it
+does sign a rewritten chain that has grown since. Its log shows that: it is a
+copy of every checkpoint outside the database, and the earlier ones no longer
+fit such a chain. Compare them with the standalone verifier, as
+scripts/daily_verify.py does every day:
     python scripts/verify_audit_export.py EXPORT.json --checkpoints SIGNER_LOG --public-key KEY
 
 It signs the manifests of audit exports (brief item M5) under the same rule.
@@ -52,6 +54,7 @@ from app.audit.manifest import CLAIM_FIELDS, sign_manifest
 MIN_TOKEN_BYTES = 32
 MAX_BODY_BYTES = 4096
 MAX_ID_LENGTH = 100
+CLIENT_TIMEOUT = 10  # seconds a connection may keep the signer waiting
 HASH_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -159,6 +162,7 @@ def make_handler(state: SignerState, token: str) -> type[BaseHTTPRequestHandler]
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "corvin-audit-signer"
+        timeout = CLIENT_TIMEOUT
 
         def _answer(self, status: int, body: dict[str, Any]) -> None:
             data = json.dumps(body, sort_keys=True).encode("utf-8")
@@ -196,6 +200,8 @@ def make_handler(state: SignerState, token: str) -> type[BaseHTTPRequestHandler]
                     self._answer(200, state.sign_manifest(_manifest_request(body)))
             except SignerRefusal as refusal:
                 self._answer(refusal.status, {"error": str(refusal)})
+            except TimeoutError:
+                raise  # the caller stalled: the base class hangs up
             except OSError as exc:
                 self._answer(500, {"error": f"the signer could not write its log: {exc.strerror}"})
 
@@ -203,6 +209,20 @@ def make_handler(state: SignerState, token: str) -> type[BaseHTTPRequestHandler]
             sys.stderr.write(f"audit-signer: {self.address_string()} {format % args}\n")
 
     return Handler
+
+
+class SignerServer(ThreadingHTTPServer):
+    """One thread per connection, the TLS handshake included, so a caller
+    that stalls holds up nobody else."""
+
+    public_key: str
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        error = sys.exception()
+        if not isinstance(error, OSError):  # a failed handshake or a connection that broke is one
+            super().handle_error(request, client_address)
+            return
+        sys.stderr.write(f"audit-signer: {client_address[0]} gave up: {error}\n")
 
 
 def _loopback(host: str) -> bool:
@@ -223,7 +243,7 @@ def make_server(
     port: int = 8765,
     tls_cert: str | None = None,
     tls_key: str | None = None,
-) -> ThreadingHTTPServer:
+) -> SignerServer:
     """A ready server; call serve_forever(). ValueError for settings that
     cannot work."""
     if len(token.encode()) < MIN_TOKEN_BYTES:
@@ -237,13 +257,15 @@ def make_server(
     with log.open("a", encoding="utf-8"):
         pass
     state = SignerState(key, log)
-    server = ThreadingHTTPServer((host, port), make_handler(state, token))
+    server = SignerServer((host, port), make_handler(state, token))
     if tls_cert and tls_key:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(tls_cert, tls_key)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
-    server.public_key = state.public_key  # type: ignore[attr-defined]
+        # The handshake waits for the first read, in the connection's own
+        # thread and under its time limit, not in the loop that accepts.
+        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    server.public_key = state.public_key
     return server
 
 
@@ -267,7 +289,7 @@ def main() -> int:
         print(f"Refusing to start: {exc}", file=sys.stderr)
         return 2
     host, port = str(server.server_address[0]), server.server_address[1]
-    public = server.public_key  # type: ignore[attr-defined]
+    public = server.public_key
     print(f"Corvin audit signer on {host}:{port}; key id {key_id(public)}", file=sys.stderr)
     print(f"Public key (AUDIT_SIGNER_PUBLIC_KEY, and for auditors): {public}", file=sys.stderr)
     try:

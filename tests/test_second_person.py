@@ -405,6 +405,9 @@ def test_confirming_again_after_a_disagreement_asks_again(app_client):
 
     app_client.post("/login", data={"username": USERS["admin"][0], "password": PASSWORD})
     assert "A second person disagreed: re-confirm it" in app_client.get("/dashboard").text
+    waiting = app_client.get("/dashboard?view=signoff").text
+    assert f"/incidents/{incident_id}" in waiting
+    assert 'Awaiting sign-off <span class="tab-count">1</span>' in waiting
     # The same run, now compared with itself, still needs a reason and a new check.
     assert _confirm(app_client, incident_id, run["id"]).status_code == 422
     resp = _confirm(app_client, incident_id, run["id"], REASON)

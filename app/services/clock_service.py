@@ -379,10 +379,6 @@ def provisional_note(incident: Incident) -> str:
     return " ".join(notes)
 
 
-# The deadlines the sign-off reminders escalate towards: the 24-hour ones.
-FIRST_REPORTS = {("dora", "Initial notification"), ("nis2", "Early warning")}
-
-
 @dataclass(frozen=True)
 class ProvisionalDeadline:
     """The earliest a deadline can fall while no classification is confirmed."""
@@ -481,8 +477,14 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     return sorted(found, key=lambda p: p.deadline.due_at)
 
 
-def first_report_due(provisional: list[ProvisionalDeadline]) -> ProvisionalDeadline | None:
-    """The soonest 24-hour first report (DORA initial notification, NIS2
-    early warning) among the provisional deadlines, which the sign-off
-    reminders count down to. None when neither DORA nor NIS2 applies."""
-    return next((p for p in provisional if (p.framework, p.deadline.label) in FIRST_REPORTS), None)
+def first_reports_due(provisional: list[ProvisionalDeadline]) -> list[ProvisionalDeadline]:
+    """The soonest provisional deadline of each regime, which the sign-off
+    reminders count down to. Two that fall together are one: a single
+    message is enough to have someone settle them."""
+    first: dict[str, ProvisionalDeadline] = {}
+    for item in provisional:  # soonest first
+        first.setdefault(item.framework, item)
+    by_time: dict[datetime, ProvisionalDeadline] = {}
+    for item in first.values():
+        by_time.setdefault(item.deadline.due_at, item)
+    return list(by_time.values())

@@ -91,7 +91,10 @@ def create_incident(
     received_at: datetime | None = None,
     claimed_detected_at: datetime | None = None,
     claimed_awareness_at: datetime | None = None,
+    earlier: Incident | None = None,
 ) -> Incident:
+    """`earlier`: the closed incident the same alert opened before, which
+    the caller holds. Each of the two names the other in its audit trail."""
     title, description = one_line(title), readable(description)
     if created_by is not None:
         permissions.require(created_by, Action.CREATE_INCIDENT)
@@ -123,15 +126,32 @@ def create_incident(
     db.add(incident)
     db.flush()
 
+    if earlier is not None and earlier.erased_at is None:
+        append_event(
+            db,
+            event_type="incident.repeat_delivery",
+            summary=f"{source_system} alert {source_reference} arrived again after this incident was closed; "
+            f"incident #{incident.id[:8]} was opened for it",
+            payload={
+                "source_system": source_system,
+                "source_reference": source_reference,
+                "payload_sha256": _payload_hash(raw_payload),
+                "new_incident_id": incident.id,
+            },
+            incident_id=earlier.id,
+            actor_label=f"webhook:{source_system or 'unknown'}",
+        )
     append_event(
         db,
         event_type="incident.created",
         summary=f"Incident '{incident.title}' created via {source.value}"
-        + (f" ({source_system})" if source_system else ""),
+        + (f" ({source_system})" if source_system else "")
+        + (f"; the same alert opened incident #{earlier.id[:8]}, which is closed" if earlier else ""),
         payload={
             "source": source.value,
             "source_system": source_system,
             "source_reference": source_reference,
+            **({"earlier_incident_id": earlier.id} if earlier else {}),
             **(
                 {
                     "received_at": _utc_iso(received_at),
@@ -239,6 +259,31 @@ def _find_by_source_key(db: Session, key: str) -> Incident | None:
     return db.execute(select(Incident).where(Incident.source_key == key)).scalar_one_or_none()
 
 
+def same_alert(db: Session, incident: Incident) -> list[Incident]:
+    """The other incidents the same alert opened, oldest first: one that
+    comes back after its incident was closed opens a new one."""
+    if incident.source is not IncidentSource.WEBHOOK or not incident.source_reference:
+        return []
+    return list(
+        db.scalars(
+            select(Incident)
+            .where(
+                Incident.source == IncidentSource.WEBHOOK,
+                Incident.source_system == incident.source_system,
+                Incident.source_reference == incident.source_reference,
+                Incident.id != incident.id,
+            )
+            .order_by(Incident.created_at)
+        )
+    )
+
+
+def _payload_hash(raw_payload: dict | None) -> str:
+    return hashlib.sha256(
+        json.dumps(raw_payload or {}, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+
+
 # How often a webhook delivery that lost a race to another delivery of the
 # same alert looks again before giving up. Audit writes no longer race for
 # sequence numbers: they queue on the chain head (app/audit/service.py).
@@ -252,7 +297,7 @@ def _propose_from_repeat(
     it proposes, merged with any proposal already waiting; the rules run on
     them; why that is a material change). Nothing is written."""
     governing = latest_confirmed_run(incident)
-    if governing is None or incident.status is IncidentStatus.CLOSED:
+    if governing is None:
         return {}, None, []
     waiting = (incident.fact_proposal or {}).get("facts", {})
     proposed = {k: v for k, v in {**waiting, **facts}.items() if incident.facts.get(k) != v}
@@ -264,8 +309,8 @@ def _propose_from_repeat(
 def _record_repeat_delivery(
     db: Session, incident: Incident, *, facts: dict, raw_payload: dict | None
 ) -> bool:
-    """Log a repeat delivery on the incident it repeats. The incident's facts
-    never change; the log says which facts the repeat disagrees on (names
+    """Log a repeat delivery on the open incident it repeats, which the
+    caller holds. The incident's facts never change; the log says which facts the repeat disagrees on (names
     only) and a hash of what was sent, so a person can look.
 
     On a confirmed incident, a repeat whose facts would materially change
@@ -274,11 +319,7 @@ def _record_repeat_delivery(
 
     False if the write hit a constraint anyway (a safety net: concurrent
     audit appends queue rather than collide); the caller tries again."""
-    payload_hash = hashlib.sha256(
-        json.dumps(raw_payload or {}, sort_keys=True, default=str).encode("utf-8")
-    ).hexdigest()
     actor_label = f"webhook:{incident.source_system or 'unknown'}"
-    incident_lock.hold(db, incident.id)
     proposed, evaluation, reasons = _propose_from_repeat(db, incident, facts)
     governing = latest_confirmed_run(incident)
     differing = sorted(k for k, v in facts.items() if incident.facts.get(k) != v)
@@ -298,7 +339,7 @@ def _record_repeat_delivery(
                 "source_system": incident.source_system,
                 "source_reference": incident.source_reference,
                 "differing_facts": differing,
-                "payload_sha256": payload_hash,
+                "payload_sha256": _payload_hash(raw_payload),
                 "proposed": bool(reasons),
             },
             incident_id=incident.id,
@@ -364,15 +405,26 @@ def receive_webhook_incident(
     makes the second insert fail, and that delivery then looks again and
     finds the first one's incident. Without a reference every alert is a
     new incident.
+
+    Once that incident is closed, nobody works on it, and the same rule or
+    host raising the alert again is a new event. It opens a new incident,
+    which takes over the source_key; the two name each other.
     """
     key = source_key(source_system, source_reference)
     for _attempt in range(_DELIVERY_ATTEMPTS):
-        if key is not None:
-            existing = _find_by_source_key(db, key)
-            if existing is not None:
+        earlier = None
+        existing = _find_by_source_key(db, key) if key is not None else None
+        if existing is not None:
+            incident_lock.hold(db, existing.id)
+            if existing.source_key != key:
+                continue  # another delivery just opened the new incident: look again
+            if existing.status is not IncidentStatus.CLOSED and existing.erased_at is None:
                 if _record_repeat_delivery(db, existing, facts=facts, raw_payload=raw_payload):
                     return existing, False
                 continue
+            earlier = existing
+            earlier.source_key = None
+            db.flush()  # before the insert that takes the key over
         try:
             incident = create_incident(
                 db,
@@ -389,6 +441,7 @@ def receive_webhook_incident(
                 received_at=received_at,
                 claimed_detected_at=claimed_detected_at,
                 claimed_awareness_at=claimed_awareness_at,
+                earlier=earlier,
             )
         except IntegrityError:
             db.rollback()  # lost a race; look again
@@ -917,8 +970,8 @@ def confirm_classification(
         raise StaleClassificationError(
             "Incident facts have changed since this classification run; re-run classification first"
         )
-    member_state = profile_service.governing(db, incident).get("member_state")
-    if rules_service.other_rules_govern(incident, run, member_state):
+    profile = profile_service.governing(db, incident)
+    if rules_service.other_rules_govern(incident, run, profile.get("member_state")):
         raise StaleClassificationError(
             "The incident's time was changed since this classification run and other rules apply; "
             "confirm the newer run"
@@ -933,6 +986,15 @@ def confirm_classification(
         # Already the incident's decision: a double click or a retry
         # records nothing more (brief item M8).
         return run
+    # The newest confirmed run governs, so an older one confirmed now would
+    # be on record as the decision without being it.
+    if (newest := latest_classification_run(incident)) is not None and newest.id != run.id:
+        raise StaleClassificationError("There is a newer classification run; confirm that one instead")
+    if profile_service.run_is_outdated(incident, run, profile):
+        what = "The profile was corrected" if incident.regulatory_profile else "Settings changed"
+        raise StaleClassificationError(
+            f"{what} since this classification run; run classification again before confirming"
+        )
 
     now = datetime.now(UTC)
     contested = approval_service.confirm_needs_check(incident, run)

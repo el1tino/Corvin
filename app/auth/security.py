@@ -16,8 +16,15 @@ SESSION_COOKIE = "corvin_session"
 JWT_ALGORITHM = "HS256"
 
 
+# How much work one password check is; each step doubles it.
+BCRYPT_ROUNDS = 12
+# Checked when there is no account to check: the hash of a random password
+# nobody has kept, at the same cost as a real one.
+NOBODYS_HASH = "$2b$12$jBkBP6tobPcld0H6Zl6DL.dEGFEQVONh8G4kxah7vh4XADvF8AlRi"
+
+
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(BCRYPT_ROUNDS)).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
@@ -31,9 +38,10 @@ def authenticate_user(db: Session, email: str, password: str) -> User | None:
     # Case-insensitive: "Ada@Example.com" and "ada@example.com" are one account.
     match = func.lower(User.email) == email.strip().lower()
     user = db.execute(select(User).where(match)).scalar_one_or_none()
-    if user is None or not user.is_active or not verify_password(password, user.hashed_password):
-        return None
-    return user
+    # The same work whether or not the account exists or is active, so the
+    # time an answer takes does not tell.
+    right = verify_password(password, user.hashed_password if user else NOBODYS_HASH)
+    return user if user is not None and user.is_active and right else None
 
 
 def create_access_token(subject: str, extra_claims: dict[str, Any] | None = None) -> str:

@@ -7,6 +7,7 @@ import hashlib
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 from conftest import bearer, classify_and_confirm, post_webhook, tamper
@@ -16,7 +17,9 @@ from app.audit.service import verify_full_trail
 from app.config import Settings
 from app.models import AuditEvent
 from scripts import daily_verify
+from scripts import verify_audit_export as verifier
 
+ROOT = Path(__file__).resolve().parents[1]
 INCIDENT_TITLE = "Phishing at the payments desk"
 
 
@@ -234,6 +237,21 @@ def test_a_good_trail_passes_with_a_report_anyone_can_read(app_client, other_hos
     assert other_host.memory["seq"] == first + 1
     # Nothing about incidents or people leaves Corvin's host.
     assert not any(secret in "".join(other_host.reports) for secret in (INCIDENT_TITLE, incident_id, "Cara"))
+
+
+def test_the_report_says_which_records_or_fields_were_not_checked():
+    from dataclasses import replace
+
+    sample = json.loads((ROOT / "tests" / "fixtures" / "sample-trail" / "trail.json").read_text())
+    done = verifier.check(sample, [], None)
+    question = "Do incidents, decisions, drafts and approvals still say what was recorded?"
+
+    def answer(checked):
+        return dict(daily_verify.findings(daily_verify.Outcome("passed", checked=checked)))[question]
+
+    assert answer(done) == f"Yes. Records compared: {done.records}."
+    assert answer(replace(done, unrecorded=["incident x"])).endswith("so not checked: incident x.")
+    assert answer(replace(done, records=None)).startswith("Not checked")
 
 
 def test_an_edited_record_fails_the_check_and_raises_the_alarm(app_client, other_host):

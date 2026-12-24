@@ -18,10 +18,13 @@ from __future__ import annotations
 import asyncio
 import json
 import socket
+import ssl
 import threading
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from ipaddress import ip_address
 
 import pytest
 from conftest import DEMO_WEBHOOK_PAYLOAD, bearer, classify_and_confirm, post_webhook
@@ -294,6 +297,67 @@ def test_the_app_signs_through_the_signer_without_holding_the_key(db_session, si
     assert CheckpointJob(build_checkpoint_sinks(settings)).run_once(db_session, settings)["seq"] == 3
 
 
+def _own_certificate(folder):
+    """A certificate for 127.0.0.1 signed by itself: (certificate, key) files."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "signer")])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    pem = serialization.Encoding.PEM
+    (folder / "cert.pem").write_bytes(certificate.public_bytes(pem))
+    (folder / "key.pem").write_bytes(
+        key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+    return str(folder / "cert.pem"), str(folder / "key.pem")
+
+
+def test_a_connection_that_says_nothing_does_not_stop_the_signer(tmp_path, monkeypatch, capfd):
+    """With its own certificate, the signer used to wait for each new
+    connection's TLS handshake before it accepted the next one, so a single
+    silent connection stopped all signing. It needed no token."""
+    from scripts import audit_signer
+
+    monkeypatch.setattr(audit_signer, "CLIENT_TIMEOUT", 1, raising=False)
+    cert, key = _own_certificate(tmp_path)
+    server = audit_signer.make_server(
+        key=new_key()[0], token="t" * 40, log=tmp_path / "log.jsonl", port=0, tls_cert=cert, tls_key=key
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = ("127.0.0.1", server.server_port)
+    trusted = ssl.create_default_context(cafile=cert)
+    try:
+        with socket.create_connection(address, timeout=5) as silent:
+            url = f"https://127.0.0.1:{server.server_port}/healthz"
+            with urllib.request.urlopen(url, timeout=5, context=trusted) as answer:
+                assert json.loads(answer.read())["ok"] is True
+            assert silent.recv(1) == b""  # let go after the time limit
+        # A caller that is let in and then stalls in the middle is let go too.
+        with trusted.wrap_socket(
+            socket.create_connection(address, timeout=5), server_hostname="127.0.0.1"
+        ) as slow:
+            slow.sendall(b"POST /sign HTTP/1.1\r\nAuthorization: Bearer " + b"t" * 40)
+            slow.sendall(b"\r\nContent-Length: 100\r\n\r\n{")
+            assert slow.recv(1) == b""
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert "Traceback" not in capfd.readouterr().err
+
+
 def test_the_signer_refuses_a_chain_that_moved_back_or_was_rewritten(signer):
     body = {"seq": 5, "hash": "a" * 64, "events": 5, "hash_alg": HASH_ALG}
     status, first = _sign(signer, body)
@@ -310,6 +374,10 @@ def test_the_signer_refuses_a_chain_that_moved_back_or_was_rewritten(signer):
     assert status == 400
     status, later = _sign(signer, {**body, "seq": 6, "events": 6, "hash": "c" * 64})
     assert status == 200 and later["seq"] == 6
+    # It sees only the end, so it cannot tell whether what lies before a new
+    # end was changed. Its log can: event 5 is on record there as it was.
+    logged = [json.loads(line) for line in signer["log"].read_text().splitlines()]
+    assert logged == [first, later]
     assert len(signer["log"].read_text().splitlines()) == 2
 
 

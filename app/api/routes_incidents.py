@@ -112,7 +112,9 @@ def update_incident_facts(
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.EDIT_FACTS)),
 ) -> dict:
-    """Store new facts and times. A time that would move a deadline later
+    """Store new facts, which replace all the stored ones, and times. With
+    `seen`, the `facts_version` you read, a change someone else made since
+    then answers 409 instead of being undone. A time that would move a deadline later
     on a confirmed incident is held for a second person: 202, with the check
     in `approvals`."""
     try:
@@ -124,6 +126,7 @@ def update_incident_facts(
             awareness_at=payload.awareness_at,
             actor=user,
             reason=payload.reason,
+            seen=payload.seen,
         )
     except (incident_service.IncidentInputError, approval_service.ApprovalReasonError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc

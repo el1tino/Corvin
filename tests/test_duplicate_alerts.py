@@ -10,7 +10,7 @@ reference cannot be matched, so it always creates a new incident.
 import threading
 from datetime import UTC, datetime
 
-from conftest import DEMO_WEBHOOK_PAYLOAD, bearer, readable, send_webhook
+from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, bearer, readable, send_webhook
 from sqlalchemy import func, select
 
 from app.models import AuditEvent, Incident
@@ -143,3 +143,101 @@ def test_concurrent_deliveries_create_one_incident(app_client):
             .where(AuditEvent.event_type == "incident.repeat_delivery")
         )
     assert repeats == 5
+
+
+# --- the alert comes back after its incident was closed -----------------------------------
+
+
+def _close(client, incident_id):
+    resp = client.post(
+        f"/api/incidents/{incident_id}/close",
+        json={"root_cause": "software_fault"},
+        headers=bearer(client, "compliance"),
+    )
+    assert resp.status_code == 200, resp.text
+
+
+def test_the_alert_of_a_closed_incident_opens_a_new_one(app_client):
+    """It used to answer 200 and add a line to the closed incident, so a new
+    attack that raised the same alert was seen by nobody."""
+    first = _post(app_client).json()["id"]
+    _close(app_client, first)
+    again = _post(app_client, title="The same rule, months later")
+
+    assert again.status_code == 201, again.text
+    body = again.json()
+    assert body["repeat_delivery"] is False and body["id"] != first and body["status"] == "new"
+    compliance = bearer(app_client, "compliance")
+    assert app_client.get(f"/api/incidents/{first}", headers=compliance).json()["status"] == "closed"
+
+    def events(incident_id):
+        trail = app_client.get(f"/api/incidents/{incident_id}/audit", headers=compliance).json()
+        return {e["event_type"]: e for e in readable(trail["events"])}
+
+    created = events(body["id"])["incident.created"]
+    assert first[:8] in created["summary"] and created["payload"]["earlier_incident_id"] == first
+    repeat = events(first)["incident.repeat_delivery"]
+    assert body["id"][:8] in repeat["summary"] and repeat["payload"]["new_incident_id"] == body["id"]
+
+    # The next repeat belongs to the new one, which is open.
+    third = _post(app_client)
+    assert third.status_code == 200 and third.json()["id"] == body["id"]
+    assert app_client.post("/api/audit/verify", headers=compliance).json()["ok"]
+
+
+def test_the_two_incidents_link_to_each_other(app_client):
+    first = _post(app_client).json()["id"]
+    _close(app_client, first)
+    second = _post(app_client).json()["id"]
+    other = _post(app_client, source_reference="PS-0002").json()["id"]
+    app_client.post("/login", data={"username": USERS["analyst"][0], "password": PASSWORD})
+    for here, there in ((first, second), (second, first)):
+        page = app_client.get(f"/incidents/{here}").text
+        assert "The same alert also opened" in page and f'href="/incidents/{there}"' in page
+    assert "The same alert also opened" not in app_client.get(f"/incidents/{other}").text
+
+
+def test_the_same_message_again_is_still_a_replay(app_client):
+    """A sender that did not hear the answer sends the same message ID: that
+    never opens a second incident, closed or not."""
+    first = send_webhook(app_client, DEMO_WEBHOOK_PAYLOAD, msg_id="msg-1")
+    _close(app_client, first.json()["id"])
+    again = send_webhook(app_client, DEMO_WEBHOOK_PAYLOAD, msg_id="msg-1")
+    assert again.status_code == 200 and again.json()["id"] == first.json()["id"]
+    assert _count_incidents() == 1
+
+
+def test_concurrent_alerts_of_a_closed_incident_open_one_new_one(app_client):
+    from app.database import get_session_factory
+    from app.services import incident_service
+
+    first = _post(app_client).json()["id"]
+    _close(app_client, first)
+    barrier = threading.Barrier(5)
+    results, errors = [], []
+
+    def deliver():
+        with get_session_factory()() as session:
+            try:
+                barrier.wait()
+                incident, created = incident_service.receive_webhook_incident(
+                    session,
+                    title="Again",
+                    source_system=DEMO_WEBHOOK_PAYLOAD["source_system"],
+                    source_reference=DEMO_WEBHOOK_PAYLOAD["source_reference"],
+                    raw_payload={},
+                    facts={},
+                    received_at=datetime.now(UTC),
+                )
+                results.append((incident.id, created))
+            except Exception as exc:  # noqa: BLE001 - collected and asserted below
+                errors.append(exc)
+
+    threads = [threading.Thread(target=deliver) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert len({incident_id for incident_id, _ in results}) == 1 and results[0][0] != first
+    assert sum(created for _, created in results) == 1 and _count_incidents() == 2

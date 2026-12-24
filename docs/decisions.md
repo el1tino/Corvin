@@ -120,6 +120,7 @@ The numbers are the ones the code refers to.
 | 16 | Who may erase an incident? | A compliance user asks and a different person agrees; no emergency path |
 | 17 | Which legal bases can an erasure name? | Retention period ended, erasure request upheld, data entered by mistake, plus a note |
 | 18 | Do staff names stay after an erasure? | Yes |
+| | Does the authority's reference stay after an erasure? | Yes: it proves that the incident was reported, and names nobody |
 | | Who may reopen a closed incident? | A compliance user or an admin, with a written reason and no second person; until then it takes no changes, and its open deadlines keep running |
 | | Is a root cause required to close an incident? | Yes, from Corvin's own short list, which names no country's law and allows "not established" |
 | | How are DORA repeat incidents handled? | Corvin checks every month and proposes a combined incident; a person confirms it, or a compliance user or an admin closes it as not a repeat, with a written reason. Awareness is when the last of them was detected, as 2025/302 Annex II field 2.2 says, so the first report is due 4 hours after the confirmation |

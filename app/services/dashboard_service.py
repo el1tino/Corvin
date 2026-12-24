@@ -69,8 +69,19 @@ class DashboardRow:
 
     @property
     def needs_signoff(self) -> bool:
+        """Nobody has confirmed the newest classification, or the confirmed
+        one is under review, for example after a second person disagreed."""
         latest = incident_service.latest_classification_run(self.incident)
-        return self.is_open and latest is not None and not latest.is_confirmed
+        waits = latest is not None and not latest.is_confirmed
+        return self.is_open and (waits or self.incident.review_opened_at is not None)
+
+    @property
+    def provisional_first(self) -> bool:
+        """The provisional deadline falls before the statutory one, so it is
+        shown and sorted first; an overdue statutory one stays on top."""
+        if self.provisional is None or self.is_overdue:
+            return False
+        return self.nearest is None or self.provisional.deadline.due_at < self.nearest.deadline.due_at
 
     @property
     def is_unclassified(self) -> bool:
@@ -99,6 +110,7 @@ def next_action(
     nearest: OpenDeadline | None,
     now: datetime,
     provisional: ProvisionalDeadline | None = None,
+    settings_profile: dict | None = None,
 ) -> NextAction:
     """The one thing a person should do next for this incident."""
     duties = incident_service.open_duties(incident)
@@ -132,6 +144,8 @@ def next_action(
         return NextAction("Facts changed: re-run classification", signoff, "classification")
     if profile_service.run_is_behind(incident, latest):
         return NextAction("Profile corrected: re-run classification", "action", "classification")
+    if not latest.is_confirmed and profile_service.run_is_outdated(incident, latest, settings_profile):
+        return NextAction("Settings changed: re-run classification", signoff, "classification")
     if not latest.is_confirmed:
         return NextAction("Confirm classification", signoff, "classification")
     # A "not reportable" decision waiting for a second person (brief item
@@ -196,7 +210,7 @@ def build_row(incident: Incident, now: datetime, settings_profile: dict | None =
         incident=incident,
         frameworks=_framework_badges(confirmed or latest),
         nearest=nearest,
-        next_action=next_action(incident, nearest, now, soonest),
+        next_action=next_action(incident, nearest, now, soonest, settings_profile),
         is_overdue=overdue,
         is_due_soon=bool(live and nearest and not overdue and nearest.deadline.due_at - now <= DUE_SOON),
         provisional=soonest,
@@ -207,10 +221,10 @@ def urgency_key(row: DashboardRow) -> tuple[int, float]:
     """Sort key: overdue first (most overdue on top), then the nearest
     deadline, statutory or provisional, then incidents waiting on a person,
     then everything else. Within the last two groups, newest first."""
+    if row.provisional_first and row.provisional is not None:
+        return (1, row.provisional.deadline.due_at.timestamp())
     if row.nearest is not None:
         return (0 if row.is_overdue else 1, row.nearest.deadline.due_at.timestamp())
-    if row.provisional is not None:
-        return (1, row.provisional.deadline.due_at.timestamp())
     created = -row.incident.created_at.timestamp()
     if row.next_action.tone == "action":
         return (2, created)
