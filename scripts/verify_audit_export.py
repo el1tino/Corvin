@@ -74,6 +74,12 @@ What it checks:
    stamped more than a day after the time they carry are named. Whether the
    authority's certificate was revoked is not checked.
 
+The file's own format line says which of these apply, and nothing signs that
+line. So a file that calls itself older than what it holds fails: records
+committed in the trail need format 4 or newer, format 4 events format 5, and a
+manifest format 6. A record field the trail never recorded (a column added to
+Corvin later, or by hand to the file) is named as not checked.
+
 What it cannot check: that Corvin itself counted right. A signed manifest is
 Corvin's statement of what it handed over; the full trail, checked by
 scripts/daily_verify.py, is what shows an event Corvin kept back. An export
@@ -513,11 +519,30 @@ def check_timeline(export: dict, events: list[dict]) -> None:
         raise Failure("the timeline does not list every event once, in order")
 
 
-def check_records(export: dict, events: list[dict]) -> int:
+def check_format(export: dict, links: list[dict], events: list[dict]) -> int:
+    """The export's format number, which decides the checks that follow. A
+    Corvin that wrote a newer kind of event also wrote a newer export, so a
+    file that calls itself older than that was edited to skip checks."""
+    version = EXPORT_FORMATS.index(export["format"]) + 2
+    needs = [
+        (6, "a manifest", export.get("manifest") is not None),
+        (5, "events", any(link.get("hash_version") == 4 for link in links)),
+        (4, "events", any(event["event_type"] == COMMIT_EVENT for event in events)),
+    ]
+    for least, what, found in needs:
+        if found and version < least:
+            raise Failure(
+                f"the file calls itself format {version}, but holds {what} that only format {least} or newer "
+                "can have: the format was changed, which would skip checks"
+            )
+    return version
+
+
+def check_records(export: dict, events: list[dict]) -> tuple[int, list[str]]:
     """Recompute every record's field hashes and compare them with its newest
-    commitment in the trail; return how many records were checked. Records
-    of an erased incident are skipped: erasing it changed them and destroyed
-    their key."""
+    commitment in the trail; return how many records were checked, and the
+    fields the trail never recorded. Records of an erased incident are
+    skipped: erasing it changed them and destroyed their key."""
     erased = erased_incidents(events)
     latest = {}
     for event in events:
@@ -526,6 +551,7 @@ def check_records(export: dict, events: list[dict]) -> int:
                 latest[(entry["type"], entry["id"])] = (event["seq"], entry, event["incident_id"])
     rows = {(r["type"], r["id"]): r["fields"] for r in export["records"] if r["incident_id"] not in erased}
     keys = {incident: bytes.fromhex(key) for incident, key in export["record_keys"].items()}
+    unrecorded = set()
     for (name, record_id), values in rows.items():
         what = f"{RECORD_LABELS.get(name, name)} {record_id}"
         if (name, record_id) not in latest:
@@ -544,6 +570,9 @@ def check_records(export: dict, events: list[dict]) -> int:
         if differ:
             verb = "differs" if len(differ) == 1 else "differ"
             raise Failure(f"{what}: {', '.join(differ)} {verb} from what event #{seq} committed", seq)
+        unrecorded |= {
+            f"{RECORD_LABELS.get(name, name)} {field}" for field in values.keys() - entry["fields"].keys()
+        }
     for (name, record_id), (seq, entry, _) in latest.items():
         if (name, record_id) not in rows and not entry.get("deleted"):
             raise Failure(
@@ -551,7 +580,7 @@ def check_records(export: dict, events: list[dict]) -> int:
                 "it was deleted outside Corvin",
                 seq,
             )
-    return len(rows)
+    return len(rows), sorted(unrecorded)
 
 
 def load_public_key(text: str):
@@ -824,6 +853,7 @@ class Checked:
     events_in_full: int
     checkpoints: int
     records: int | None  # None: the export is older than this check
+    unrecorded: list[str]  # record fields the trail never recorded, so not checked
     contents: int | None
     erased: dict[str, int]
     linkage_only: int
@@ -846,7 +876,12 @@ def check(
     links = chain_of(export)
     linkage_only = check_chain(links, {e["seq"]: e for e in events})
     check_events(events, links, incident_id)
-    version = EXPORT_FORMATS.index(export["format"]) + 2
+    if not incident_id and len(events) != len(links):
+        raise Failure(
+            f"this is said to be the full trail, but it holds {len(events)} of the chain's {len(links)} "
+            "events: events were left out"
+        )
+    version = check_format(export, links, events)
 
     if export.get("checkpoint"):
         checkpoints = [export["checkpoint"], *checkpoints]
@@ -900,7 +935,16 @@ def check(
             "this export has no manifest, so an event taken out of this file may not show; Corvin writes "
             "one in every export from format 6 on"
         )
-    records = check_records(export, events) if version >= 4 else None
+    records, unrecorded = None, []
+    if version >= 4:
+        records, unrecorded = check_records(export, events)
+        if unrecorded:
+            notes.append(f"not recorded in the trail, so not checked: {', '.join(unrecorded)}")
+    else:
+        notes.append(
+            "the incidents, decisions, drafts and approvals are not in this file, so only the events were "
+            "checked; Corvin includes them from format 4 on"
+        )
     contents = check_content(export, events) if version >= 5 else None
     if incident_id:
         check_timeline(export, events)
@@ -911,6 +955,7 @@ def check(
         events_in_full=len(events),
         checkpoints=len(checkpoints),
         records=records,
+        unrecorded=unrecorded,
         contents=contents,
         erased=erased_incidents(events),
         linkage_only=linkage_only,
