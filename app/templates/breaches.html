@@ -1,11 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Breach register{% endblock %}
-{% block content %}
-{% macro written(incident, text) %}
-          {%- if text %}<span class="breach-text">{{ text }}</span>
-          {%- elif incident.erased_at %}<span class="muted">Text erased {{ incident.erased_at|localtime(tz) }}</span>
-          {%- else %}<a class="badge badge-needs_human_input" href="/incidents/{{ incident.id }}#facts">Not recorded yet</a>{% endif %}
-{%- endmacro %}
+{% block head %}
 <div class="page-head">
   <div>
     <h1>Breach register</h1>
@@ -17,7 +12,13 @@
     <a class="btn secondary btn-sm" href="/breaches/export?fmt=docx">Word</a></p>
   {% endif %}
 </div>
-
+{% endblock %}
+{% block content %}
+{% macro written(incident, text) %}
+          {%- if text %}<span class="breach-text">{{ text }}</span>
+          {%- elif incident.erased_at %}<span class="muted">Text erased {{ incident.erased_at|localtime(tz) }}</span>
+          {%- else %}<a class="badge badge-needs_human_input" href="/incidents/{{ incident.id }}#facts">Not recorded yet</a>{% endif %}
+{%- endmacro %}
 {% if not gdpr_applies %}
 <p class="flash flash-warn" role="note">GDPR is not selected in Settings, so new incidents are not assessed as personal data breaches.</p>
 {% endif %}

@@ -1,0 +1,80 @@
+"""The deadline line on the incident page: what the deadlines run from, now,
+and every report under every law, in order of time.
+
+It adds nothing of its own. The points are the clocks and provisional
+deadlines the page lists further down, so the two can't disagree.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+
+from ..clocks.models import FrameworkClock
+from ..models import Incident
+from . import clock_service
+from .clock_service import ProvisionalDeadline
+
+HAPPENED = "happened"
+SENT = "sent"
+NOW = "now"
+OVERDUE = "overdue"
+DUE = "due"
+PROVISIONAL = "provisional"
+
+_ANCHOR_LABEL = {
+    "classified_as_major": "Classified as major",
+    "awareness": "Became aware",
+    "detection": "Detected",
+    "earliest": "Detected or became aware",
+    "repeat_check": "Repeat check",
+}
+
+
+@dataclass(frozen=True)
+class Point:
+    label: str
+    at: datetime
+    state: str
+    # A submission is recorded, but no second person has checked it yet.
+    unchecked: bool = False
+
+
+def for_incident(
+    incident: Incident,
+    clocks: Mapping[str, FrameworkClock],
+    provisional: Iterable[ProvisionalDeadline],
+    now: datetime,
+) -> list[Point]:
+    """The points in order, or none when no deadline is known. Now is left
+    out once every report is sent."""
+    sent_at = clock_service.met_at(incident)
+    unchecked = clock_service.unchecked_milestones(incident)
+    anchors: dict[tuple[str, datetime], Point] = {}
+    points: list[Point] = []
+
+    def runs_from(event: str | None, at: datetime | None) -> None:
+        if event and at:
+            anchors[event, at] = Point(_ANCHOR_LABEL.get(event, event), at, HAPPENED)
+
+    for framework, clock in clocks.items():
+        if clock.deadlines:
+            runs_from(clock.anchor_event, clock.anchor_at)
+        for d in clock.deadlines:
+            key, label = (framework, d.label), f"{framework.upper()} {d.label.lower()}"
+            if key in sent_at:
+                points.append(Point(label, sent_at[key], SENT))
+                continue
+            state = OVERDUE if d.due_at < now else PROVISIONAL if d.provisional else DUE
+            points.append(Point(label, d.due_at, state, unchecked=key in unchecked))
+    for p in provisional:
+        runs_from(p.anchor_event, p.anchor_at)
+        label = f"{p.framework.upper()} {p.deadline.label.lower()}"
+        points.append(Point(label, p.deadline.due_at, PROVISIONAL))
+
+    if not points:
+        return []
+    if any(p.state != SENT for p in points):
+        points.append(Point("Now", now, NOW))
+    return sorted([*anchors.values(), *points], key=lambda p: p.at)

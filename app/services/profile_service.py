@@ -104,7 +104,7 @@ def run_is_behind(incident: Incident, run: ClassificationRun | None) -> bool:
 
 
 def describe(profile: dict[str, Any] | None) -> str:
-    """'Credit institution · FI · DORA, GDPR'."""
+    """'Credit institution; FI; DORA, GDPR'."""
     f = fields(profile)
     parts = [
         applicability_service.entity_type_label(f["entity_type"]) or "no entity type",
@@ -113,7 +113,7 @@ def describe(profile: dict[str, Any] | None) -> str:
     ]
     if f["nis2_identified_entity"]:
         parts.append("identified under NIS2")
-    return " · ".join(parts)
+    return "; ".join(parts)
 
 
 def freeze(incident: Incident, run_profile: dict[str, Any] | None, actor: User, now: datetime) -> bool:

@@ -45,7 +45,7 @@ def _create(client, *, facts=None, aware_hours_ago=2.0):
 def _panel(client, incident_id):
     """The panel's HTML, and its text."""
     page = client.get(f"/incidents/{incident_id}").text
-    html = re.search(r'<section class="card next-card.*?</section>', page, re.S).group(0)
+    html = re.search(r'<section class="next-step.*?</section>', page, re.S).group(0)
     # Every link in it leads to something on the page.
     for target in re.findall(r'href="#([^"]+)"', html):
         assert f'id="{target}"' in page, target

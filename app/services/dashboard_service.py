@@ -220,7 +220,7 @@ def urgency_key(row: DashboardRow) -> tuple[int, float]:
 def summarize(
     rows: list[DashboardRow], *, closed: int | None = None, exceptions: int | None = None
 ) -> Summary:
-    """Counts for the tiles and tabs. `closed` and `exceptions` override the
+    """Counts for the tabs. `closed` and `exceptions` override the
     counts when closed incidents were counted in SQL instead of loaded as rows."""
     open_rows = [r for r in rows if r.is_open]
     if exceptions is None:
@@ -340,7 +340,7 @@ def _with_rows(stmt: Select[Incident]) -> Select[Incident]:
 def load_dashboard(db: Session, *, view: str, query: str, page: int, now: datetime) -> DashboardData:
     """Everything the dashboard shows, loading only what it needs.
 
-    Open incidents are few and all of them feed the tiles and the urgency
+    Open incidents are few and all of them feed the counts and the urgency
     order, so they are loaded in full. Closed ones accumulate without limit,
     so they are counted in SQL and only the requested page is loaded.
     """

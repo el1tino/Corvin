@@ -29,7 +29,7 @@ def test_menu_is_role_aware(app_client):
     login(app_client, "analyst")
     html = app_client.get("/dashboard").text
     assert [label for _, label in nav_links(html)] == ["Dashboard", "Breaches", "Rules"]
-    assert "+ New incident" in html and "Alice Analyst" in html and ">AA<" in html
+    assert ">New incident</a>" in html and "Alice Analyst" in html and ">AA<" in html
 
     login(app_client, "compliance")
     assert [label for _, label in nav_links(app_client.get("/dashboard").text)] == [
@@ -76,10 +76,10 @@ def test_empty_dashboard_offers_a_way_in(app_client):
     login(app_client, "analyst")
     html = app_client.get("/dashboard").text
     assert "No incidents yet" in html and 'href="/incidents/new"' in html
-    assert 'class="tiles"' not in html
+    assert 'class="tabs"' not in html
 
 
-def test_dashboard_tiles_views_and_links(app_client):
+def test_dashboard_counts_views_and_links(app_client):
     compliance = bearer(app_client, "compliance")
     overdue_id = post_webhook(app_client)["id"]  # aware 2026-03-10: GDPR's 72 hours long passed
     classify_and_confirm(app_client, overdue_id, compliance)
@@ -87,9 +87,10 @@ def test_dashboard_tiles_views_and_links(app_client):
 
     login(app_client, "compliance")
     html = app_client.get("/dashboard").text
-    tiles = re.findall(r'<span class="tile-count">(\d+)</span>\s*<span class="tile-label">([^<]+)', html)
-    assert {label: int(n) for n, label in tiles} == {
-        "Overdue": 1, "Due within 24h": 0, "Awaiting sign-off": 0, "Not classified": 1, "Open": 2,
+    counts = re.findall(r'>\s*([^<>]+?) <span class="tab-count">(\d+)</span>', html)
+    assert {label: int(n) for label, n in counts} == {
+        "All open": 2, "Overdue": 1, "Due within 24h": 0, "Awaiting sign-off": 0, "Not classified": 1,
+        "Closed": 0, "Closed with exceptions": 0,
     }  # fmt: skip
 
     # Titles are real links (keyboard and screen-reader reachable), and the
@@ -165,7 +166,7 @@ def test_admin_saves_settings_and_the_change_is_audited(app_client):
     admin = bearer(app_client, "admin")
     config = app_client.get("/api/config", headers=admin).json()
     assert config["member_state"] == "NL" and config["default_timezone"] == "Europe/Amsterdam"
-    assert "Times shown in Europe/Amsterdam" in app_client.get("/dashboard").text
+    assert "Times are shown in Europe/Amsterdam" in app_client.get("/dashboard").text
 
     resp = app_client.post("/settings", data=form, follow_redirects=False)
     assert "No%20changes" in resp.headers["location"]
@@ -245,16 +246,31 @@ def test_api_rejects_an_unknown_timezone_too(app_client):
 
 
 def test_brand_assets_are_served_and_used(app_client):
-    page = app_client.get("/login").text
+    cover = app_client.get("/login").text
+    login(app_client, "analyst")
+    pages = cover + app_client.get("/dashboard").text
     for asset, kind, start in (
-        ("corvin-horizontal-midnight.svg", "image/svg+xml", b"<svg "),
-        ("corvin-raven-midnight.svg", "image/svg+xml", b"<svg "),
-        ("corvin-stacked-paper.svg", "image/svg+xml", b"<svg "),
-        ("favicon.svg", "image/svg+xml", b"<svg "),
-        ("favicon.ico", "image/", b"\x00\x00\x01\x00"),
-        ("apple-touch-icon.png", "image/png", b"\x89PNG\r\n\x1a\n"),
+        ("brand/corvin-stacked-midnight.svg", "image/svg+xml", b"<svg "),
+        ("brand/corvin-horizontal-midnight.svg", "image/svg+xml", b"<svg "),
+        ("brand/corvin-raven-midnight.svg", "image/svg+xml", b"<svg "),
+        ("brand/favicon.svg", "image/svg+xml", b"<svg "),
+        ("brand/favicon.ico", "image/", b"\x00\x00\x01\x00"),
+        ("brand/apple-touch-icon.png", "image/png", b"\x89PNG\r\n\x1a\n"),
+        ("fonts/archivo-latin.woff2", "font/woff2", b"wOF2"),
     ):
-        assert f"/static/brand/{asset}" in page, asset
-        resp = app_client.get(f"/static/brand/{asset}")
+        assert f"/static/{asset}" in pages, asset
+        resp = app_client.get(f"/static/{asset}")
         assert resp.status_code == 200 and resp.content.startswith(start), asset
         assert resp.headers["content-type"].startswith(kind), asset
+    # The login page is a cover: the logo once, and no menu.
+    assert cover.count("<img") == 1 and "<nav" not in cover
+
+
+def test_every_file_the_stylesheet_names_is_served_from_here(app_client):
+    """The Content-Security-Policy allows fonts and pictures from this server
+    only, and the font's licence has to travel with it."""
+    css = app_client.get("/static/style.css").text
+    named = re.findall(r"url\(\"([^\"]+)\"\)", css)
+    assert named and css.count("url(") == len(named)
+    for path in [*named, "fonts/OFL.txt"]:
+        assert app_client.get(f"/static/{path}").status_code == 200, path

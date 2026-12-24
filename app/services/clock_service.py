@@ -232,18 +232,26 @@ def answered_no(draft) -> bool:
     return draft.status is DraftStatus.REJECTED
 
 
+def met_at(incident: Incident) -> dict[tuple[str, str], datetime]:
+    """(framework, label) of every milestone a submitted draft has met, and
+    when it was first sent: a submission a second person checked, or settled
+    alone on the emergency path, or recorded before checks existed (brief
+    item C6), and that the authority did not reject (H1)."""
+    found: dict[tuple[str, str], datetime] = {}
+    for draft in incident.drafts:
+        if (
+            draft.submitted_at is not None
+            and not answered_no(draft)
+            and approval_service.submission_state(incident, draft) in (None, "settled")
+        ):
+            key = _milestone(draft)
+            found[key] = min(found.get(key, draft.submitted_at), draft.submitted_at)
+    return found
+
+
 def met_milestones(incident: Incident) -> set[tuple[str, str]]:
-    """(framework, label) of every milestone a submitted draft has met: one
-    a second person checked, or settled alone on the emergency path, or
-    recorded before checks existed (brief item C6), and that the authority
-    did not reject (H1)."""
-    return {
-        _milestone(draft)
-        for draft in incident.drafts
-        if draft.submitted_at is not None
-        and not answered_no(draft)
-        and approval_service.submission_state(incident, draft) in (None, "settled")
-    }
+    """The milestones in `met_at`."""
+    return set(met_at(incident))
 
 
 def unchecked_milestones(incident: Incident) -> dict[tuple[str, str], Approval]:

@@ -139,7 +139,7 @@ the tool drafts and exports, and a person submits.
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/incident.png" alt="Incident page"><br>
-      <sub>An incident: its times, who confirmed what, and what blocks closing</sub></td>
+      <sub>An incident: the time left, the next step, and every law's deadlines on one line</sub></td>
     <td width="50%"><img src="docs/screenshots/clocks.png" alt="Deadline clocks"><br>
       <sub>Deadline clocks, each with its legal basis and the weekend rule applied</sub></td>
   </tr>
@@ -272,4 +272,5 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The typeface, Archivo, comes with its own open
+licence: [OFL.txt](app/static/fonts/OFL.txt).

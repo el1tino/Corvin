@@ -1,14 +1,15 @@
 {% extends "base.html" %}
 {% block title %}{{ target.full_name }}{% endblock %}
-{% block content %}
-<p class="muted"><a href="/users">&larr; All users</a></p>
+{% block head %}
+<p class="breadcrumb"><a href="/users">All users</a></p>
 <div class="page-head">
   <div>
     <h1>{{ target.full_name }}</h1>
-    <p class="muted">{{ target.email }} &middot; {{ 'active' if target.is_active else 'deactivated' }} &middot; added {{ target.created_at|localtime(tz) }}</p>
+    <p class="muted">{{ target.email }}, {{ 'active' if target.is_active else 'deactivated' }}, added {{ target.created_at|localtime(tz) }}</p>
   </div>
 </div>
-
+{% endblock %}
+{% block content %}
 {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
 
 <form method="post" action="/users/{{ target.id }}" class="card settings-form" novalidate>

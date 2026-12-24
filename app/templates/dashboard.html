@@ -1,20 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
-{% block content %}
-
-{% macro tile(key, count, label, hint, tone) %}
-  <a class="tile tile-{{ tone if count else 'quiet' }}" href="{{ dashboard_url(key, q) }}"
-     {% if view == key %}aria-current="true"{% endif %}>
-    <span class="tile-count">{{ count }}</span>
-    <span class="tile-label">{{ label }}</span>
-    <span class="tile-hint">{{ hint }}</span>
-  </a>
-{% endmacro %}
-
+{% block head %}
 <div class="page-head">
   <div>
     <h1>Incidents</h1>
-    <p class="muted">Most urgent first: overdue, then the nearest deadline (statutory, or provisional before sign-off), then anything waiting on a person.</p>
+    <p class="muted">Most urgent first: overdue, then the nearest deadline, then anything waiting on a person.</p>
   </div>
   {% if has_any %}
   <form class="search" method="get" action="/dashboard" role="search">
@@ -22,11 +12,21 @@
     <label class="visually-hidden" for="q">Search incidents</label>
     <input type="search" id="q" name="q" value="{{ q }}" maxlength="200"
            placeholder="Search title, source or ID">
-    <button class="btn btn-sm" type="submit">Search</button>
+    <button class="btn secondary btn-sm" type="submit">Search</button>
   </form>
   {% endif %}
 </div>
-
+{% if has_any %}
+<nav class="tabs" aria-label="Filter incidents">
+  {% for key, label in views.items() %}
+    <a class="tab-{{ key }}{{ ' tab-zero' if not summary[key] }}" href="{{ dashboard_url(key, q) }}"{% if view == key %} aria-current="page"{% endif %}>
+      {{ label }} <span class="tab-count">{{ summary[key] }}</span>
+    </a>
+  {% endfor %}
+</nav>
+{% endif %}
+{% endblock %}
+{% block content %}
 {% set rh = reminder_health %}
 {% if rh.configured and (rh.stale or rh.failed or rh.unacknowledged) %}
 <div class="reminder-health">
@@ -60,31 +60,15 @@
   <div class="card empty">
     <h2>No incidents yet</h2>
     <p>Incidents arrive from your SIEM or EDR through the webhook, or you can enter one by hand.</p>
-    <a class="btn" href="/incidents/new">+ New incident</a>
+    <a class="btn" href="/incidents/new">New incident</a>
     <p class="muted">To try the demo, send a test event with <code>docker compose exec web python -m scripts.phishing_scanner_webhook_client</code> (see the README).</p>
   </div>
 {% else %}
-
-<section class="tiles" aria-label="Summary">
-  {{ tile('overdue', summary.overdue, 'Overdue', 'a statutory deadline has passed', 'urgent') }}
-  {{ tile('due_soon', summary.due_soon, 'Due within 24h', 'next deadline is close', 'warn') }}
-  {{ tile('signoff', summary.signoff, 'Awaiting sign-off', 'a named human must confirm', 'action') }}
-  {{ tile('unclassified', summary.unclassified, 'Not classified', 'run the engine first', 'action') }}
-  {{ tile('open', summary.open, 'Open', 'all incidents not closed', 'neutral') }}
-</section>
 
 {% if q %}
   <p class="search-note" role="status">Counts and lists only include incidents matching <strong>{{ q }}</strong>.
     <a href="{{ dashboard_url(view) }}">Clear search</a></p>
 {% endif %}
-
-<nav class="tabs" aria-label="Filter incidents">
-  {% for key, label in views.items() %}
-    <a href="{{ dashboard_url(key, q) }}"{% if view == key %} aria-current="page"{% endif %}>
-      {{ label }} <span class="tab-count">{{ summary[key] }}</span>
-    </a>
-  {% endfor %}
-</nav>
 
 <div class="card card-flush">
   {% if not rows %}
@@ -97,9 +81,9 @@
     <table class="incident-table">
       <thead>
         <tr>
-          <th scope="col">Incident</th>
-          <th scope="col">Frameworks</th>
           <th scope="col">Nearest deadline</th>
+          <th scope="col">Incident</th>
+          <th scope="col">Laws</th>
           <th scope="col">Next action</th>
           <th scope="col">Status</th>
         </tr>
@@ -108,32 +92,33 @@
         {% for row in rows %}
         {% set url = '/incidents/' ~ row.incident.id %}
         <tr class="{{ 'row-overdue' if row.is_overdue }}">
-          <td class="cell-title">
-            <a class="incident-link" href="{{ url }}">{{ row.incident.title }}</a>
-            <span class="muted">{{ row.incident.source_system or row.incident.source.value.replace('_', ' ') }}
-              &middot; {{ row.incident.created_at|localtime(tz) }}</span>
-          </td>
-          <td class="cell-frameworks" data-label="Frameworks">
-            {% for fw, r in row.frameworks.items() %}
-              <span class="badge badge-{{ r.result }}" title="{{ r.label }}">{{ fw.upper() }}</span>
-            {% else %}
-              <span class="muted">{{ 'none reportable' if row.incident.classification_runs else 'not classified' }}</span>
-            {% endfor %}
-          </td>
           <td class="cell-deadline" data-label="Nearest deadline">
             {% if row.nearest %}
               {% set due = row.nearest.deadline.due_at %}
               <span class="deadline-rel {{ 'overdue' if row.is_overdue else ('soon' if row.is_due_soon) }}">{{ relative_due(due, now) }}</span>
-              <span class="muted">{{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}
-                &middot; {{ due|localtime(tz) }}</span>
+              <span class="deadline-what">{{ row.nearest.framework.upper() }} {{ row.nearest.deadline.label.lower() }}</span>
+              <span class="muted">{{ due|localtime(tz) }}</span>
             {% elif row.provisional %}
               {% set due = row.provisional.deadline.due_at %}
               <span class="deadline-rel provisional">{{ provisional_due(due, now) }}</span>
-              <span class="muted">{{ row.provisional.framework.upper() }} {{ row.provisional.deadline.label.lower() }}
-                <em>(provisional)</em> &middot; {{ due|localtime(tz) }}</span>
+              <span class="deadline-what">{{ row.provisional.framework.upper() }} {{ row.provisional.deadline.label.lower() }}
+                <em>(provisional)</em></span>
+              <span class="muted">{{ due|localtime(tz) }}</span>
             {% else %}
-              <span class="muted">none</span>
+              <span class="muted">No open deadline</span>
             {% endif %}
+          </td>
+          <td class="cell-title">
+            <a class="incident-link" href="{{ url }}">{{ row.incident.title }}</a>
+            <span class="muted">From {{ row.incident.source_system or row.incident.source.value.replace('_', ' ') }},
+              {{ row.incident.created_at|localtime(tz) }}</span>
+          </td>
+          <td class="cell-frameworks" data-label="Laws">
+            {% for fw, r in row.frameworks.items() %}
+              <span class="badge badge-{{ r.result }}" title="{{ r.label }}">{{ fw.upper() }}</span>
+            {% else %}
+              <span class="muted">{{ 'None reportable' if row.incident.classification_runs else 'Not classified' }}</span>
+            {% endfor %}
           </td>
           <td class="cell-action" data-label="Next action">
             {% if row.next_action.tone == 'done' %}
