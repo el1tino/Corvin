@@ -1413,48 +1413,39 @@ def incident_approve_draft(
 _MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 
-async def _uploaded(item) -> tuple[str, str] | None:
+def _uploaded(item) -> tuple[str, str] | None:
     """(sha256, file name) of a file chosen in a form, or None. Only the
     hash is kept: Corvin stores no copy of what was sent (brief item H1)."""
     if not isinstance(item, StarletteUploadFile) or not item.filename:
         return None
-    digest, size = hashlib.sha256(), 0
-    while chunk := await item.read(1024 * 1024):
-        size += len(chunk)
-        if size > _MAX_UPLOAD_BYTES:
-            raise ValueError("The file is larger than 50 MB")
-        digest.update(chunk)
-    return digest.hexdigest(), item.filename[:200]
+    if (item.size or 0) > _MAX_UPLOAD_BYTES:
+        raise ValueError("The file is larger than 50 MB")
+    return hashlib.file_digest(item.file, "sha256").hexdigest(), item.filename[:200]
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/submitted")
-async def incident_mark_draft_submitted(
+def incident_mark_draft_submitted(
     incident_id: str,
     draft_id: str,
-    request: Request,
+    form: FormData = Depends(posted_form),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
         return draft
-    # Closing the form removes the temporary files of the uploads.
-    async with request.form() as form:
-        try:
-            submitted_at = form_times.read(form, "submitted_at")
-            choice = text(form, "sent_file") or "upload"
-            sent_name = None
-            if choice == "upload":
-                upload = await _uploaded(form.get("sent_upload"))
-                if upload is None:
-                    raise ValueError("Choose the exported file you sent, or upload the file you sent")
-                choice, sent_name = upload
-            receipt = await _uploaded(form.get("receipt_upload"))
-        except ValueError as exc:
-            return _redirect(
-                f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}"
-            )
-        reference = text(form, "authority_reference")
+    try:
+        submitted_at = form_times.read(form, "submitted_at")
+        choice = text(form, "sent_file") or "upload"
+        sent_name = None
+        if choice == "upload":
+            upload = _uploaded(form.get("sent_upload"))
+            if upload is None:
+                raise ValueError("Choose the exported file you sent, or upload the file you sent")
+            choice, sent_name = upload
+        receipt = _uploaded(form.get("receipt_upload"))
+    except ValueError as exc:
+        return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
     try:
         draft = draft_service.mark_draft_submitted(
             db,
@@ -1463,7 +1454,7 @@ async def incident_mark_draft_submitted(
             submitted_at=submitted_at,
             sent_file_sha256=choice,
             sent_file_name=sent_name,
-            authority_reference=reference,
+            authority_reference=text(form, "authority_reference"),
             receipt_sha256=receipt[0] if receipt else None,
         )
     except draft_service.AlreadySubmittedError as exc:
@@ -1503,39 +1494,36 @@ _ANSWER_TEXT = {
 
 
 @router.post("/incidents/{incident_id}/drafts/{draft_id}/authority-answer")
-async def incident_authority_answer(
+def incident_authority_answer(
     incident_id: str,
     draft_id: str,
-    request: Request,
+    form: FormData = Depends(posted_form),
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
 ):
     draft = _draft_or_redirect(db, incident_id, draft_id)
     if isinstance(draft, RedirectResponse):
         return draft
-    async with request.form() as form:
-        outcome = text(form, "outcome")
-        if outcome not in draft_service.ANSWERS:
-            return _redirect(
-                f"/incidents/{incident_id}",
-                err="Nothing recorded. Choose the authority's answer",
-                at=f"draft-{draft_id}",
-            )
-        try:
-            receipt = await _uploaded(form.get("receipt_upload"))
-            draft_service.record_authority_answer(
-                db,
-                draft,
-                outcome=outcome,
-                actor=user,
-                authority_reference=text(form, "authority_reference"),
-                receipt_sha256=receipt[0] if receipt else None,
-                note=text(form, "note"),
-            )
-        except (ValueError, draft_service.DraftNotAllowedError) as exc:
-            return _redirect(
-                f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}"
-            )
+    outcome = text(form, "outcome")
+    if outcome not in draft_service.ANSWERS:
+        return _redirect(
+            f"/incidents/{incident_id}",
+            err="Nothing recorded. Choose the authority's answer",
+            at=f"draft-{draft_id}",
+        )
+    try:
+        receipt = _uploaded(form.get("receipt_upload"))
+        draft_service.record_authority_answer(
+            db,
+            draft,
+            outcome=outcome,
+            actor=user,
+            authority_reference=text(form, "authority_reference"),
+            receipt_sha256=receipt[0] if receipt else None,
+            note=text(form, "note"),
+        )
+    except (ValueError, draft_service.DraftNotAllowedError) as exc:
+        return _redirect(f"/incidents/{incident_id}", err=f"Nothing recorded. {exc}", at=f"draft-{draft_id}")
     return _redirect(f"/incidents/{incident_id}", msg=_ANSWER_TEXT[outcome], at=f"draft-{draft_id}")
 
 
