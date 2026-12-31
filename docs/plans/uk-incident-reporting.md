@@ -29,7 +29,9 @@ SIEM work as they do now.
 
 - One Corvin for the EU and the UK at once. Decision 1 in
   [`decisions.md`](../decisions.md) already says one legal entity per
-  deployment. A group with a firm in each runs two.
+  deployment. A group with a firm in each runs two. The UK rules fit that:
+  each firm in a group reports for itself (PS26/2 chapter 2, "Submission of
+  incident reports").
 - The yearly register of important outside suppliers and the notice of a new
   one. They are separate duties, like the DORA register Corvin also leaves out.
 - The Bank of England's own rules for payment systems, clearing houses and
@@ -146,9 +148,11 @@ Sources: SUP 15.18.6R(1); FG26/3 chapters 3 and 4; PRA Regulatory Reporting
 - **A working day** is any day except Saturday, Sunday, Christmas Day, Good
   Friday and a bank holiday in any part of the UK, so Scottish and Northern
   Irish holidays count too (FCA Glossary, "working day" (3)).
-- **Once reported**, the final report stays owed even if someone later
-  decides the incident was not reportable. The rules and the guidance name no
-  way to withdraw a report, so the page says to talk to the supervisor.
+- **Withdrawing a report.** If a reported incident turns out not to meet a
+  threshold, a detailed report is withdrawn by finishing it, so its final
+  report stays owed. A firm with the short report contacts its supervisor or
+  the FCA's contact centre instead, and the page says so (PS26/2 chapter 2,
+  "Incident escalation").
 
 ### The report
 
@@ -264,6 +268,8 @@ offers half a law.
   against dates counted by hand.
 - The clock change in March and October, London time.
 - A small firm is never asked for an update or a final report.
+- A reported incident later found not reportable still owes its final report
+  at a bank, and nothing at a small firm.
 - A Finnish bank's pages, deadlines and reports are the same before and after.
 
 ## Sources
