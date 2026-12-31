@@ -5,9 +5,8 @@ submitted notification has met is never reported as due again."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import DORA_V2_NOT_MET, filled, record_sent
+from conftest import DORA_V2_NOT_MET, filled, password_hash, record_sent
 
-from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, Role, User
 from app.models.customer_config import SINGLETON_ID
 from app.services import approval_service, clock_service, dashboard_service, draft_service, incident_service
@@ -39,7 +38,7 @@ NOTHING_REPORTABLE = {**DORA_ONLY, "affected_clients_pct": 0, "critical_services
 
 @pytest.fixture()
 def world(db_session):
-    user = User(email="c@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE)
+    user = User(email="c@x.io", full_name="Cara", hashed_password=password_hash(), role=Role.COMPLIANCE)
     config = CustomerConfig(id=SINGLETON_ID, entity_name="Acme")
     db_session.add_all([user, config])
     db_session.commit()
@@ -63,7 +62,7 @@ def _second_person_agrees(db, incident):
     every open decision on it (brief item C6)."""
     admin = db.query(User).filter_by(email="a@x.io").one_or_none()
     if admin is None:
-        admin = User(email="a@x.io", full_name="Ada", hashed_password=hash_password("pw"), role=Role.ADMIN)
+        admin = User(email="a@x.io", full_name="Ada", hashed_password=password_hash(), role=Role.ADMIN)
         db.add(admin)
         db.commit()
     for check in list(incident.approvals):

@@ -24,13 +24,13 @@ from conftest import (
     USERS,
     bearer,
     classify_and_confirm,
+    password_hash,
     post_webhook,
     readable,
     send_webhook,
 )
 from sqlalchemy import select
 
-from app.auth.security import hash_password
 from app.config import Settings
 from app.models import AuditEvent, CustomerConfig, IncidentSource, IncidentStatus, Role, User
 from app.models.customer_config import SINGLETON_ID
@@ -52,7 +52,7 @@ REASON = "The SIEM counted test accounts; the real count is unchanged."
 
 
 def _world(db, facts, role=Role.COMPLIANCE):
-    user = User(email="cara@x.io", full_name="Cara Lind", hashed_password=hash_password("pw"), role=role)
+    user = User(email="cara@x.io", full_name="Cara Lind", hashed_password=password_hash(), role=role)
     db.add_all([user, CustomerConfig(id=SINGLETON_ID, entity_name="Korppi Demo Bank")])
     db.commit()
     incident = incident_service.create_incident(

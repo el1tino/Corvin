@@ -24,6 +24,7 @@ from conftest import (
     approve_checks,
     bearer,
     classify_and_confirm,
+    password_hash,
     post_webhook,
     ready_to_send,
     send_webhook,
@@ -31,7 +32,6 @@ from conftest import (
 from sqlalchemy import select, text, update
 
 from app.audit.service import verify_full_trail
-from app.auth.security import hash_password
 from app.clocks import compute_gdpr_clock
 from app.config import Settings
 from app.models import (
@@ -71,9 +71,7 @@ NOT_MAJOR = {
 
 
 def _world(db, facts, *, detected=None, aware=AWARE, **config):
-    user = User(
-        email="cara@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE
-    )
+    user = User(email="cara@x.io", full_name="Cara", hashed_password=password_hash(), role=Role.COMPLIANCE)
     db.add_all([user, CustomerConfig(id=SINGLETON_ID, entity_name="Acme", **config)])
     db.commit()
     incident = incident_service.create_incident(
@@ -483,7 +481,7 @@ def _event_text(db) -> list[str]:
 
 
 def test_h5_incident_title_is_not_in_the_audit_trail(db_session):
-    user = User(email="a@x.io", full_name="A", hashed_password=hash_password("pw"), role=Role.ANALYST)
+    user = User(email="a@x.io", full_name="A", hashed_password=password_hash(), role=Role.ANALYST)
     db_session.add(user)
     db_session.commit()
     incident_service.create_incident(
