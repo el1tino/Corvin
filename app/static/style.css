@@ -347,6 +347,8 @@ fieldset.card > legend + *, .fact-group > legend + * { clear: both; }
 .field-check input { width: 18px; height: 18px; margin: 3px 0 0; }
 .field-check label { margin: 0; }
 .field-check .field-msg { grid-column: 2; margin: 0; }
+/* Above its box, not below it. */
+.fact .field-msg, .form-asked .field-msg { margin-bottom: 7px; }
 .form-actions { display: flex; align-items: center; gap: 16px; margin: 0 0 24px; }
 .form-actions .btn { margin-top: 0; }
 .card .form-actions { margin-bottom: 0; }
@@ -356,7 +358,6 @@ fieldset.card > legend + *, .fact-group > legend + * { clear: both; }
 .fact-group > legend { font-size: 1rem; font-stretch: 100%; font-weight: 700; margin-bottom: 0; }
 .fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 4px 24px; align-items: end; }
 .fact label { font-size: 0.875rem; font-weight: 500; }
-.fact .field-msg { margin: 0 0 7px; }
 .fact-wide { grid-column: 1 / -1; }
 .fact-wide textarea { min-height: 70px; }
 .fact-folded { margin: 14px 0; }
@@ -585,7 +586,6 @@ section[id], div[id], article[id] { scroll-margin-top: 20px; }
 .form-asked > label, .form-asked > legend, .form-asked-title { display: block; font-weight: 600; font-size: 0.9375rem; margin: 0; padding: 0; }
 .form-asked > legend { float: left; width: 100%; }
 .form-asked > legend + * { clear: both; }
-.form-asked .field-msg { margin-bottom: 7px; }
 .form-asked textarea { min-height: 84px; }
 .form-asked .form-number { max-width: 240px; }
 .form-needed { color: var(--amber); }
