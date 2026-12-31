@@ -10,6 +10,7 @@ owner_engine().
 """
 
 import base64
+import functools
 import hashlib
 import hmac
 import json
@@ -24,6 +25,7 @@ from sqlalchemy import Engine, create_engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
+from app.auth.security import hash_password
 from app.database import Base
 from app.db_roles import create_role_if_missing, grant_app_privileges
 from app.models import (  # noqa: F401  (import registers every model on Base's metadata)
@@ -37,6 +39,13 @@ from app.models import (  # noqa: F401  (import registers every model on Base's 
 )
 
 PASSWORD = "password123"
+
+
+@functools.cache
+def password_hash() -> str:
+    """PASSWORD as the app stores it, at its real cost: about a quarter of a
+    second. Made once, since half of the tests start with three users."""
+    return hash_password(PASSWORD)
 
 
 def _secret(seed: str) -> str:
@@ -153,7 +162,6 @@ def app_env(tmp_path, monkeypatch):
 @pytest.fixture()
 def app_client(app_env, monkeypatch):
     """The FastAPI app on a fresh schema with one user per role seeded."""
-    from app.auth.security import hash_password
     from app.auth.throttle import login_throttle
     from app.database import get_engine, get_session_factory
     from app.main import app
@@ -161,7 +169,7 @@ def app_client(app_env, monkeypatch):
     Base.metadata.create_all(get_engine())
     session = get_session_factory()()
     for email, name, role in USERS.values():
-        session.add(User(email=email, full_name=name, role=role, hashed_password=hash_password(PASSWORD)))
+        session.add(User(email=email, full_name=name, role=role, hashed_password=password_hash()))
     session.commit()
     session.close()
     login_throttle.clear()

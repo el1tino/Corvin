@@ -26,6 +26,7 @@ from conftest import (
     USERS,
     bearer,
     classify_and_confirm,
+    password_hash,
     post_webhook,
     readable,
 )
@@ -83,15 +84,12 @@ def _setup_finnish_bank(client):
 
 
 def _second_admin(client):
-    from app.auth.security import hash_password
     from app.database import get_session_factory
     from app.models import Role, User
 
     with get_session_factory()() as session:
         email, name = SECOND_ADMIN
-        session.add(
-            User(email=email, full_name=name, role=Role.ADMIN, hashed_password=hash_password(PASSWORD))
-        )
+        session.add(User(email=email, full_name=name, role=Role.ADMIN, hashed_password=password_hash()))
         session.commit()
     resp = client.post("/auth/token", data={"username": SECOND_ADMIN[0], "password": PASSWORD})
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}

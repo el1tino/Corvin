@@ -19,14 +19,22 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from conftest import PASSWORD, USERS, approve_checks, bearer, classify_and_confirm, post_webhook, send_draft
+from conftest import (
+    PASSWORD,
+    USERS,
+    approve_checks,
+    bearer,
+    classify_and_confirm,
+    password_hash,
+    post_webhook,
+    send_draft,
+)
 from pydantic import ValidationError
 from sqlalchemy import select, update
 from test_phase0_baseline import MAJOR, _classify_and_confirm_at, _world, hour
 from test_reminders import FakeChannel, outstanding
 
 from app.audit.service import list_all_events
-from app.auth.security import hash_password
 from app.config import Settings
 from app.models import DeadlineReminder, DeliveryStatus, NotificationDelivery, Role, User
 from app.notifications import NotificationFailed
@@ -229,7 +237,7 @@ def test_stages_are_configurable_and_checked(db_session, world, monkeypatch):
 
 
 def _analyst(db):
-    user = User(email="ana@x.io", full_name="Ana", hashed_password=hash_password("pw"), role=Role.ANALYST)
+    user = User(email="ana@x.io", full_name="Ana", hashed_password=password_hash(), role=Role.ANALYST)
     db.add(user)
     db.commit()
     return user

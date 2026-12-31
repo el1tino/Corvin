@@ -4,9 +4,8 @@ DORA's follow-up clocks, and closing an incident."""
 import re
 from datetime import UTC, datetime, timedelta
 
-from conftest import DORA_V2_NOT_MET, record_sent
+from conftest import DORA_V2_NOT_MET, password_hash, record_sent
 
-from app.auth.security import hash_password
 from app.models import CustomerConfig, IncidentSource, IncidentStatus, Role, User
 from app.models.customer_config import SINGLETON_ID
 from app.services import clock_service, draft_service, incident_service
@@ -34,7 +33,7 @@ DORA_FACTS = {
 
 
 def _setup(db):
-    user = User(email="c@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE)
+    user = User(email="c@x.io", full_name="Cara", hashed_password=password_hash(), role=Role.COMPLIANCE)
     config = db.get(CustomerConfig, SINGLETON_ID) or CustomerConfig(id=SINGLETON_ID, entity_name="Acme")
     db.add_all([user, config])
     db.commit()
@@ -119,7 +118,7 @@ def test_close_incident_is_audited_and_idempotent(db_session):
 def test_classifying_more_than_24h_after_awareness_gives_four_hours_not_a_passed_deadline(db_session):
     """2025/301 Article 5(2), end to end: aware two days ago, classified as
     major now, so the initial notification is due 4 hours from now."""
-    user = User(email="c@x.io", full_name="Cara", hashed_password=hash_password("pw"), role=Role.COMPLIANCE)
+    user = User(email="c@x.io", full_name="Cara", hashed_password=password_hash(), role=Role.COMPLIANCE)
     db_session.add_all([user, CustomerConfig(id=SINGLETON_ID, entity_name="Acme")])
     db_session.commit()
     incident = incident_service.create_incident(
