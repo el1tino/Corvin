@@ -159,7 +159,7 @@ in Corvin and a person answers it; a guess would end up in a report.
 
 | Fact | Send it when |
 |---|---|
-| `malicious_unauthorised_access` | someone got in, not only tried |
+| `malicious_unauthorised_access` | someone got into your systems, not only tried, even if no data loss is known. Not for a customer fooled by phishing in their own email while your services were unaffected |
 | `critical_services_affected` | the system is on your list of critical ones |
 | `personal_data_involved` | the system holds personal data |
 | `data_subjects_affected_count` | the alert counts the records |

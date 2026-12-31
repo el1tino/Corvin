@@ -111,7 +111,7 @@ The numbers are the ones the code refers to.
 | 2 | Second-person check with one person on duty? | An emergency path: one person goes ahead with a reason, and it is flagged and reviewed afterwards |
 | 3 | Does any database hold real personal data? | No |
 | 4 | Who is the demo for? | A Finnish bank under DORA and GDPR |
-| 8 | Does malicious access alone make a DORA incident major? | Yes (2024/1772 Articles 8(1) and 9(5)(b)) |
+| 8 | Does malicious access alone make a DORA incident major? | Yes, also when no data loss is known (2024/1772 Articles 8(1) and 9(5)(b), ESA Q&A 2026_7779) |
 | 10 | Who approves the final text of a report? | One compliance user; a second person then checks the recorded submission |
 | 11 | Who gets a reminder nobody acknowledges? | A deputy, then management, set in the environment |
 | 12 | Who confirms when the entity became aware? | Anyone who edits facts, by name; moving it later needs a second person |

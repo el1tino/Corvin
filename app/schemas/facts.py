@@ -32,11 +32,11 @@ class IncidentFacts(BaseModel):
     # supervision, were affected.
     critical_services_affected: bool | None = None
     # Article 9(5)(b): successful, malicious and unauthorised access to network
-    # and information systems that may result in data losses. Also meets the
-    # Article 6 gate on its own (Article 6(c)). Access through an ICT
-    # third-party service provider counts (brief item M11, after ESA Q&A
-    # 2026_7779). One fact for both, by the owner's decision of 18 December
-    # 2026: "may result in data losses" is not asked separately.
+    # and information systems. Also meets the Article 6 gate on its own
+    # (Article 6(c)). Access through an ICT third-party service provider
+    # counts, and so does access where no data loss is known (ESA Q&A
+    # 2026_7779, brief item M11). One fact for both, by the owner's decision
+    # of 18 December 2026.
     malicious_unauthorised_access: bool | None = None
     # Article 9(1)
     affected_clients_pct: float | None = Field(default=None, ge=0, le=100)
@@ -142,6 +142,8 @@ class FactField:
     # False for a fact no rule reads: a change to it leaves every
     # classification as it was.
     decides: bool = True
+    # What to know before answering, shown with the question.
+    advice: str = ""
 
 
 # One list drives both forms, so every schema field is asked for and a
@@ -157,10 +159,13 @@ FACT_FIELDS: tuple[FactField, ...] = (
     ),
     FactField(
         "malicious_unauthorised_access",
-        "Successful, malicious and unauthorised access that may result in data losses, "
+        "Successful, malicious and unauthorised access to your systems, "
         "including through an ICT third-party service provider",
         "yesno",
         "DORA",
+        # ESA Q&A 2026_7779 and 2025_7613.
+        advice="Answer Yes even if no data loss is known. A customer fooled by phishing in "
+        "their own email does not count, unless your services were affected.",
     ),
     FactField("affected_clients_pct", "Clients affected (%)", "percent", "DORA", "0.1"),
     FactField("affected_clients_count", "Clients affected (number)", "number", "DORA"),
@@ -214,7 +219,13 @@ FACT_FIELDS: tuple[FactField, ...] = (
         "DORA",
     ),
     FactField(
-        "economic_impact_amount_eur", "Costs and losses, actual or likely (EUR)", "number", "DORA", "0.01"
+        "economic_impact_amount_eur",
+        "Costs and losses, actual or likely (EUR)",
+        "number",
+        "DORA",
+        "0.01",
+        # ESA Q&A 2025_7439.
+        advice="Include staff time clearly spent on the incident, even without paid overtime.",
     ),
     FactField(
         CLIENTS_AFFECTED,
