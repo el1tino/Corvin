@@ -17,13 +17,18 @@ the rules against the official texts and your national law before real use.
 | DORA time limits, Delegated Regulation (EU) 2025/301 | 12 March 2025 | Yes, 22 December 2026 |
 | DORA report forms, Implementing Regulation (EU) 2025/302 | 12 March 2025 | Articles 1 to 7 and Annexes I and II, 23 December 2026 |
 | NIS2, Directive (EU) 2022/2555 | 18 October 2024, through national law | The articles named here, 22 December 2026 |
-| Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026 |
+| Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026; its amendments, 31 December 2026 |
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | The articles named here, 22 December 2026 |
 
 The official texts come from the EU Publications Office
 (publications.europa.eu), since EUR-Lex refuses automated access. They are
-the acts as first published. ESA Q&A 2026_7779 on malicious access is still
-unread.
+the acts as first published. Its own list of changes, read on
+31 December 2026, has nothing that touches an article named here: the
+corrections to the DORA acts are for other languages than English, and those
+to NIS2 and GDPR in English concern other articles.
+
+Where the European supervisors (the ESAs) have answered how a DORA rule is
+read, the answer is linked next to the rule.
 
 ## When a law changes
 
@@ -49,10 +54,26 @@ every incident it affects until the new version is in.
 | An incident keeps the version in force when the organisation became aware of it. None of these laws has a transition rule for incidents, so Corvin uses the event their own time limits run from | 2025/301 Article 5(1)(a), NIS2 Article 23(4), GDPR Article 33(1) | `test_start_dates.py::test_new_rules_apply_to_new_incidents_only`, `test_start_dates.py::test_new_limits_switch_themselves_on`, `test_start_dates.py::test_nothing_about_older_incidents_changes` |
 | Finland's NIS2 rules: in force when it was detected | Act 124/2025 section 11(2) | `test_start_dates.py::test_finlands_nis2_rules_follow_the_detection_time`, `test_start_dates.py::test_finlands_nis2_criteria_follow_the_detection_time` |
 
-**On the way.** The EU's Digital Omnibus proposal, COM(2025) 837, would have
-only high-risk breaches reported under GDPR Article 33, within 96 hours
-instead of 72, and change where incidents are reported. A search on
-22 December 2026 found no sign that it had been adopted, so 72 hours stands.
+**On the way**, as of 31 December 2026. None of it is law yet, so nothing in
+Corvin follows it.
+
+- **Digital Omnibus**, COM(2025) 837: only high-risk breaches would be
+  reported under GDPR Article 33, within 96 hours instead of 72, and
+  incidents would be reported in one place. The Council agreed its position
+  on 21 October 2026, with a place to report in each country instead of one
+  for the EU. No vote in Parliament was found. Both institutions' sites
+  refuse automated access, so this comes from search results.
+- **NIS2 changes**, COM(2026) 13: among other things, how ransomware is
+  reported. Proposed on 20 January 2026.
+- **A common form for GDPR breach notifications** from the European Data
+  Protection Board: a first version came out in June 2026 for comments. No
+  final one was found.
+
+**Read, and nothing to change.** Regulation (EU) 2026/2835 amends GDPR
+Articles 4, 30, 40 and 42 from 18 January 2027: fewer organisations have to
+keep records of their processing. Finland's Acts 785/2026 and 1115/2026
+amend the Cybersecurity Act from 1 January 2027: which authority supervises
+whom, and what the authority passes on.
 
 ## Which regime applies
 
@@ -68,6 +89,8 @@ instead of 72, and change where incidents are reported. A search on
 |---|---|---|
 | `dora.critical_services`: critical services are affected; needed for every major incident | 2024/1772 Articles 6 and 8(1) | `test_dora_v2.py::test_two_thresholds_without_critical_services_is_not_major` |
 | `dora.malicious_access`: a successful, malicious and unauthorised access is major on its own | 2024/1772 Articles 8(1) and 9(5)(b) | `test_dora_v2.py::test_malicious_unauthorised_access_alone_is_major` |
+| Any such access counts: also into a system that supports nothing critical, through a supplier, or with no data loss known | 2024/1772 Articles 6(c) and 9(5)(b), as read in [ESA Q&A 2026_7779](https://www.eba.europa.eu/single-rule-book-qa/qna/view/publicId/2026_7779) | `test_dashboard_ui.py::test_a_break_in_counts_even_if_no_data_loss_is_known`, `test_phase0_baseline.py::test_m11_malicious_access_meets_the_critical_services_criterion`, `test_phase0_baseline.py::test_m11_the_question_covers_access_through_an_ict_provider` |
+| A customer fooled by phishing in their own email is no DORA incident, unless the entity's services were affected | DORA Article 3(8), as read in [ESA Q&A 2025_7613](https://www.eba.europa.eu/single-rule-book-qa/qna/view/publicId/2025_7613) | `test_dashboard_ui.py::test_a_customer_fooled_by_phishing_is_not_a_break_in` |
 | Otherwise two or more of the six thresholds below | 2024/1772 Article 8(1) | `test_dora_v2.py::test_one_threshold_is_not_enough`, `test_dora_v2.py::test_any_two_thresholds_with_critical_services_is_major` |
 | `dora.clients_counterparts_transactions`: over 10% or 100,000 clients, 30% of counterparts, 10% of transactions, or a relevant one | 2024/1772 Article 9(1) | `test_dora_v2.py::test_thresholds_are_strict` |
 | `dora.reputational_impact` | 2024/1772 Article 9(2) | `test_dora_v2.py::test_any_two_thresholds_with_critical_services_is_major` |
@@ -75,6 +98,7 @@ instead of 72, and change where incidents are reported. A search on
 | `dora.geographical_spread`: two or more Member States | 2024/1772 Article 9(4) | `test_dora_v2.py::test_thresholds_are_strict` |
 | `dora.data_losses`: with an adverse impact | 2024/1772 Article 9(5)(a) | `test_dora_v2.py::test_data_losses_need_an_adverse_impact` |
 | `dora.economic_impact`: over EUR 100,000 | 2024/1772 Article 9(6) | `test_dora_v2.py::test_thresholds_are_strict` |
+| Staff time clearly spent on the incident is one of its costs, with or without paid overtime | 2024/1772 Article 7(1)(c), as read in [ESA Q&A 2025_7439](https://www.eba.europa.eu/single-rule-book-qa/qna/view/publicId/2025_7439) | `test_dashboard_ui.py::test_staff_time_counts_as_a_cost` |
 | Two or more incidents that are not major on their own count as one major incident when they fall within six calendar months, share an apparent root cause and together meet the criteria | 2024/1772 Article 8(2) | `test_repeats.py::test_two_minor_incidents_with_one_cause_are_proposed_as_one_major`, `test_repeats.py::test_six_calendar_months_not_180_days`, `test_repeats.py::test_incidents_that_do_not_belong_together_are_left_alone`, `test_repeats.py::test_together_they_must_meet_the_criteria` |
 | That is checked every month, except by microenterprises and entities under DORA Article 16(1) | 2024/1772 Article 8(2) | `test_repeats.py::test_it_runs_once_in_each_calendar_month`, `test_repeats.py::test_who_it_does_not_apply_to` |
 | `nis2.severe_operational_or_financial`: severe disruption or financial loss | NIS2 Article 23(3)(a) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |

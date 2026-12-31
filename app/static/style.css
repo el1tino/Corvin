@@ -356,6 +356,7 @@ fieldset.card > legend + *, .fact-group > legend + * { clear: both; }
 .fact-group > legend { font-size: 1rem; font-stretch: 100%; font-weight: 700; margin-bottom: 0; }
 .fact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 4px 24px; align-items: end; }
 .fact label { font-size: 0.875rem; font-weight: 500; }
+.fact .field-msg { margin: 0 0 7px; }
 .fact-wide { grid-column: 1 / -1; }
 .fact-wide textarea { min-height: 70px; }
 .fact-folded { margin: 14px 0; }
