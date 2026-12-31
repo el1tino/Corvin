@@ -13,25 +13,26 @@
   <div class="fact-grid">
   {% for f in fact_fields if f.group == group %}
     {% set v = values.get(f.name) %}
+    {% set id = prefix ~ f.name %}
     {% if f.kind == "time" %}
     {% set moment = v|stored_time %}
-    {{ time_box(f.name, f.label, tz, moment, typed=(v or '') if not moment else '', id=prefix ~ f.name) }}
+    {{ time_box(f.name, f.label, tz, moment, typed=(v or '') if not moment else '', id=id, help=f.advice) }}
     {% else %}
     <div class="fact{{ ' fact-wide' if f.kind == 'text' }}">
-      <label for="{{ prefix }}{{ f.name }}">{{ f.label }}</label>
-      {% if f.advice %}<p class="field-msg" id="{{ prefix }}{{ f.name }}-help">{{ f.advice }}</p>{% endif %}
-      {% set described %}{% if f.advice %} aria-describedby="{{ prefix }}{{ f.name }}-help"{% endif %}{% endset %}
+      <label for="{{ id }}">{{ f.label }}</label>
+      {% if f.advice %}<p class="field-msg" id="{{ id }}-help">{{ f.advice }}</p>{% endif %}
+      {% set described %}{% if f.advice %} aria-describedby="{{ id }}-help"{% endif %}{% endset %}
       {% if f.kind == "yesno" %}
-      <select id="{{ prefix }}{{ f.name }}" name="{{ f.name }}"{{ described }}>
+      <select id="{{ id }}" name="{{ f.name }}"{{ described }}>
         <option value="" {{ 'selected' if v is none }}>Unknown</option>
         <option value="yes" {{ 'selected' if v is sameas true }}>Yes</option>
         <option value="no" {{ 'selected' if v is sameas false }}>No</option>
       </select>
       {% elif f.kind == "text" %}
-      <textarea id="{{ prefix }}{{ f.name }}" name="{{ f.name }}" rows="3" maxlength="5000">{{ v if v is not none else '' }}</textarea>
+      <textarea id="{{ id }}" name="{{ f.name }}" rows="3" maxlength="5000"{{ described }}>{{ v if v is not none else '' }}</textarea>
       {% else %}
       <input type="number" min="0" {% if f.kind == "percent" %}max="100"{% endif %} step="{{ f.step }}"
-             id="{{ prefix }}{{ f.name }}" name="{{ f.name }}" value="{{ v if v is not none else '' }}"{{ described }}>
+             id="{{ id }}" name="{{ f.name }}" value="{{ v if v is not none else '' }}"{{ described }}>
       {% endif %}
     </div>
     {% endif %}

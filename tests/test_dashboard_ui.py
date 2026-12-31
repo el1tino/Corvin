@@ -4,10 +4,14 @@ API test plus the dashboard-only flows: login errors, facts editing,
 recording a submission, closing, logout."""
 
 import re
+from dataclasses import replace
 
 from conftest import PASSWORD, USERS, bearer
 
+from app.api.routes_dashboard import templates
 from app.schemas.facts import FACT_FIELDS
+
+ASKED = {f.name: f for f in FACT_FIELDS}
 
 
 def login(client, role="compliance"):
@@ -57,6 +61,7 @@ def test_fact_form_keeps_unknown_answers_unknown(app_client):
                 rf'<select id="{f.name}" name="{f.name}"[^>]*>(.*?)</select>', page, re.S
             ).group(1)
             assert re.search(r'<option value="" selected>Unknown</option>', select), f.name
+        assert f.advice in page, f.name
 
     resp = app_client.post(
         "/incidents/new",
@@ -76,53 +81,53 @@ def test_fact_form_keeps_unknown_answers_unknown(app_client):
 
     # The edit form shows the stored answers, including the unknown ones.
     page = app_client.get(f"/incidents/{incident_id}").text
+    assert all(f.advice in page for f in FACT_FIELDS)
     select = re.search(r'<select id="edit-reputational_impact".*?</select>', page, re.S).group(0)
     assert '<option value="no" selected>No</option>' in select
     select = re.search(r'<select id="edit-malicious_unauthorised_access".*?</select>', page, re.S).group(0)
     assert '<option value="" selected>Unknown</option>' in select
 
 
-def _asked(client, name):
-    """The question about one fact and the advice tied to its answer box, on
-    the new-incident form and on the edit form."""
-    login(client)
-    created = client.post("/incidents/new", data={"title": "Wording"}, follow_redirects=False)
-    asked = []
-    for path, prefix in (("/incidents/new", ""), (created.headers["location"], "edit-")):
-        page = client.get(path).text
-        box = re.search(rf'<(?:select|input)[^>]* id="{prefix}{name}"[^>]*>', page, re.S).group(0)
-        advice = re.search(r'aria-describedby="([^"]+)"', box)
-        assert advice, f"{path}: no advice is tied to the box"
-        asked.append(
-            (
-                re.search(rf'<label for="{prefix}{name}">(.*?)</label>', page, re.S).group(1),
-                re.search(rf'<p[^>]* id="{advice.group(1)}">(.*?)</p>', page, re.S).group(1),
-            )
-        )
-    return asked
+def test_advice_is_tied_to_its_box_for_every_kind_of_question():
+    """What to know before answering reaches everyone, also through a screen
+    reader, whatever kind of box the answer goes in."""
+    fields = [replace(f, advice=f"What to know about {f.name}.") for f in FACT_FIELDS]
+    # Its own environment: Jinja keeps the globals a macro was first used with.
+    env = templates.env.overlay()
+    env.globals = {**env.globals, "fact_fields": fields}
+    form = env.from_string(
+        '{% from "_fact_fields.html" import fact_inputs %}{{ fact_inputs({}, "UTC", "edit-") }}'
+    ).render()
+    missing = []
+    for f in fields:
+        tied = re.search(rf'<[^>]* id="edit-{f.name}"[^>]* aria-describedby="([^"]*)"', form)
+        shown = f'id="edit-{f.name}-help">{f.advice}</p>' in form
+        if not (shown and tied and f"edit-{f.name}-help" in tied[1].split()):
+            missing.append((f.kind, f.name))
+    assert not missing
 
 
-def test_a_break_in_counts_even_if_no_data_loss_is_known(app_client):
+def test_a_break_in_counts_even_if_no_data_loss_is_known():
     """ESA Q&A 2026_7779 (2 October 2026): any successful, malicious and
     unauthorised access counts. Asking for one "that may result in data
     losses" invited a No, and with it a wrong "not major"."""
-    for question, advice in _asked(app_client, "malicious_unauthorised_access"):
-        assert "data loss" not in question
-        assert "Answer Yes even if no data loss is known." in advice
+    fact = ASKED["malicious_unauthorised_access"]
+    assert "data loss" not in fact.label
+    assert "Answer Yes even if no data loss is known." in fact.advice
 
 
-def test_a_customer_fooled_by_phishing_is_not_a_break_in(app_client):
+def test_a_customer_fooled_by_phishing_is_not_a_break_in():
     """ESA Q&A 2025_7613 (6 February 2026): phishing in a customer's private
     sphere that leaves the entity's services alone is no DORA incident."""
-    for _question, advice in _asked(app_client, "malicious_unauthorised_access"):
-        assert "phishing in their own email does not count, unless your services were affected" in advice
+    advice = ASKED["malicious_unauthorised_access"].advice
+    assert "phishing in their own email does not count, unless your services were affected" in advice
 
 
-def test_staff_time_counts_as_a_cost(app_client):
+def test_staff_time_counts_as_a_cost():
     """ESA Q&A 2025_7439 (14 November 2025): working time clearly spent on
     the incident counts, with or without paid overtime."""
-    for _question, advice in _asked(app_client, "economic_impact_amount_eur"):
-        assert "staff time clearly spent on the incident, even without paid overtime" in advice
+    advice = ASKED["economic_impact_amount_eur"].advice
+    assert "staff time clearly spent on the incident, even without paid overtime" in advice
 
 
 def test_full_walkthrough_through_the_html_forms(app_client):

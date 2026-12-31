@@ -22,10 +22,8 @@ the rules against the official texts and your national law before real use.
 
 The official texts come from the EU Publications Office
 (publications.europa.eu), since EUR-Lex refuses automated access. They are
-the acts as first published. Its own list of changes, read on
-31 December 2026, has nothing that touches an article named here: the
-corrections to the DORA acts are for other languages than English, and those
-to NIS2 and GDPR in English concern other articles.
+the acts as first published. What has changed since is under
+[When a law changes](#when-a-law-changes).
 
 Where the European supervisors (the ESAs) have answered how a DORA rule is
 read, the answer is linked next to the rule.
@@ -69,11 +67,18 @@ Corvin follows it.
   Protection Board: a first version came out in June 2026 for comments. No
   final one was found.
 
-**Read, and nothing to change.** Regulation (EU) 2026/2835 amends GDPR
-Articles 4, 30, 40 and 42 from 18 January 2027: fewer organisations have to
-keep records of their processing. Finland's Acts 785/2026 and 1115/2026
-amend the Cybersecurity Act from 1 January 2027: which authority supervises
-whom, and what the authority passes on.
+**Read, and nothing to change**, as of 31 December 2026:
+
+- **Regulation (EU) 2026/2835** amends the GDPR from 18 January 2027. Fewer
+  organisations have to keep records of their processing (Article 30(5)),
+  and Article 4 gets two more definitions. What a breach is, Article 4(12),
+  stays as it was.
+- **Finland's Acts 785/2026 and 1115/2026** amend the Cybersecurity Act from
+  1 January 2027: which authority supervises whom, and what the authority
+  passes on.
+- **Corrections to the EU acts.** Those to the DORA acts are for other
+  languages than English. Those to NIS2 and GDPR in English concern articles
+  not named here.
 
 ## Which regime applies
 
