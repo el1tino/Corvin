@@ -123,7 +123,7 @@ def _unanswered(incident: Incident) -> str | None:
     """Why the incident cannot be erased yet, naming its open checks."""
     names = sorted(
         {
-            approval_service.KIND_LABELS[check.kind]
+            approval_service.label(check)
             for check in incident.approvals
             if check.is_open and check.kind != approval_service.KIND_ERASURE
         }

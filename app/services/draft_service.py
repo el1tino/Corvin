@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -23,7 +24,7 @@ from ..clocks.utils import ensure_utc
 from ..drafting import generate_draft
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders, quoted
-from ..laws import law_name
+from ..laws import UK_INCIDENT, law_name, regulators
 from ..models import (
     AuditEvent,
     ClassificationRun,
@@ -38,6 +39,7 @@ from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
 from ..plain_text import one_line, readable
 from ..schemas.base import CLOCK_SKEW
+from ..schemas.facts import RESOLVED_AT, stored_time
 from . import (
     approval_service,
     clock_service,
@@ -243,7 +245,26 @@ def _build_context(
             "late": _notified_late(incident, deadline.due_at if deadline else None, now),
             "late_heading": LATE_HEADING,
         },
+        "uk": _uk_report(incident, confirmed_run, stage, utc_text) if framework == UK_INCIDENT else None,
         "confirmed_by": confirmed_by,
+    }
+
+
+def _uk_report(
+    incident: Incident,
+    confirmed_run: ClassificationRun,
+    stage: str,
+    utc_text: Callable[[datetime | None], str | None],
+) -> dict:
+    resolved_at = stored_time(incident.facts.get(RESOLVED_AT))
+    profile = clock_service.clock_profile(incident, confirmed_run)
+    return {
+        "report": STAGE_LABEL[stage],
+        "regulators": regulators(profile.get("entity_type")),
+        "status": "resolved" if resolved_at else duty_service.STILL_OPEN,
+        "resolved_at": utc_text(resolved_at),
+        "decided_at": utc_text(clock_service.uk_decided_at(incident)),
+        "withdrawn": confirmed_run.results[UK_INCIDENT]["result"] == "not_reportable",
     }
 
 
@@ -281,6 +302,9 @@ def generate_incident_draft(
     if stage not in duty_service.available_stages(incident, confirmed_run).get(framework, ()):
         if notice:
             raise DraftNotAllowedError(NOTICE_NOT_NEEDED[stage])
+        reportable = confirmed_run.results.get(framework, {}).get("result") == "reportable"
+        if reportable and (why := duty_service.uk_not_yet(incident, confirmed_run, stage)):
+            raise DraftNotAllowedError(why)
         raise DraftNotAllowedError(
             f"Incident is not confirmed as reportable under {law_name(framework)}; nothing to notify"
         )

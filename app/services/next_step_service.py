@@ -94,7 +94,9 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: Customer
     gaps: list[Gap] = []
     if incident.status is not IncidentStatus.CLOSED:
         if incident.awareness_at is None:
-            gaps.append(Gap("The awareness time: without it no deadline can be worked out", "times"))
+            if waits := clock_service.waits_for_awareness(incident, profile):
+                held_up = "the GDPR deadline can't" if waits == "gdpr" else "no deadline can"
+                gaps.append(Gap(f"The awareness time: without it {held_up} be worked out", "times"))
         elif incident.awareness_confirmed_by_id is None:
             gaps.append(Gap("A person's confirmation of the awareness time", "times"))
         if not incident.facts:
@@ -104,7 +106,7 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: Customer
             wanted = _listed([fact_label(name) for name in in_form_order(names)])
             gaps.append(Gap(f"Facts that decide {law_name(framework)}: {wanted}", "facts"))
         for check in approval_service.blocking(incident):
-            gaps.append(Gap(f"A second person's check: {approval_service.KIND_LABELS[check.kind]}", "checks"))
+            gaps.append(Gap(f"A second person's check: {approval_service.label(check)}", "checks"))
         for duty in incident_service.open_duties(incident):
             if duty.what != row.next_action.label:
                 gaps.append(Gap(duty.what, duty.section))

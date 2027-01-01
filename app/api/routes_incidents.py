@@ -19,6 +19,7 @@ from ..schemas.incident import (
     IncidentFactsUpdate,
     IncidentReopenIn,
     IndividualsExemptionIn,
+    LaterFinalReportIn,
     ProfileCorrectionIn,
     ProposalRejectIn,
 )
@@ -190,6 +191,28 @@ def confirm_awareness(
     return serialize_incident(incident)
 
 
+@router.post("/{incident_id}/later-final")
+def put_off_final_report(
+    payload: LaterFinalReportIn,
+    response: Response,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
+) -> dict:
+    """The UK final report can't be sent within 30 working days: the day it
+    will be, at most 60 after it was resolved, and why (SUP 15.18.9R(2)). A
+    second person has to agree: 202, with the check in `approvals`."""
+    try:
+        held = incident_service.put_off_final_report(
+            db, incident, expected_on=payload.expected_on, actor=user, reason=payload.reason
+        )
+    except (incident_service.IncidentInputError, approval_service.ApprovalReasonError) as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return serialize_incident(incident)
+
+
 @router.get("/{incident_id}/reminders")
 def list_reminders(
     incident: Incident = Depends(get_incident_or_404),
@@ -254,6 +277,8 @@ def accept_fact_proposal(
         incident_service.accept_fact_proposal(db, incident, user)
     except incident_service.NoProposalError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except incident_service.IncidentInputError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     return serialize_incident(incident)
 
 

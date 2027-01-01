@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -20,8 +20,10 @@ from sqlalchemy.orm import Session
 
 from ..audit.content import IncidentErased
 from ..audit.service import append_event
+from ..clocks import FrameworkClock, UkClock
+from ..clocks.uk import in_words
 from ..clocks.utils import ensure_utc
-from ..laws import law_name
+from ..laws import UK_INCIDENT, law_name
 from ..models import (
     Approval,
     ClassificationRun,
@@ -32,10 +34,10 @@ from ..models import (
     User,
 )
 from ..models.customer_config import SINGLETON_ID
-from ..plain_text import one_line, readable
+from ..plain_text import one_line, readable, sentence_case
 from ..rules_engine import evaluate_all
 from ..schemas.base import CLOCK_SKEW
-from ..schemas.facts import deciding_facts
+from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, deciding_facts
 from . import (
     approval_service,
     clock_service,
@@ -47,8 +49,8 @@ from . import (
     review_service,
     rules_service,
 )
-from .approval_service import ApprovalPendingError
-from .clock_service import OpenDeadline
+from .approval_service import HELD_VALUES, ApprovalPendingError
+from .clock_service import FINAL_EXPECTED, DeadlineChange, OpenDeadline
 from .duty_service import Duty
 from .permissions import Action
 from .review_service import ProposalPendingError, ReviewOpenError
@@ -72,7 +74,7 @@ def _refuse_future(**times: datetime | None) -> None:
     deadlines later than they are."""
     for name, value in times.items():
         if value is not None and value > _now() + CLOCK_SKEW:
-            raise IncidentInputError(f"The {_TIME_NAMES[name]} is in the future")
+            raise IncidentInputError(f"The {HELD_VALUES[name]} is in the future")
 
 
 def create_incident(
@@ -451,15 +453,32 @@ def receive_webhook_incident(
     raise RuntimeError(f"webhook delivery from {source_system!r} kept colliding; gave up after retries")
 
 
-_TIME_NAMES = {"detected_at": "detection time", "awareness_at": "awareness time"}
-
-
 def _utc_iso(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat() if value else None
 
 
-def _shown(iso: str | None) -> str:
-    return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M UTC") if iso else "unset"
+def _plain(value: Any) -> Any:
+    """One of approval_service.HELD_VALUES as JSON. _from_plain undoes it."""
+    if isinstance(value, datetime):
+        return _utc_iso(value)
+    return value.isoformat() if isinstance(value, date) else value
+
+
+def _from_plain(name: str, value: Any) -> Any:
+    if value is None or name in DEADLINE_FACTS:
+        return value  # facts are kept as JSON
+    return date.fromisoformat(value) if name == FINAL_EXPECTED else datetime.fromisoformat(value)
+
+
+def _shown(name: str, value: Any) -> str:
+    """The same for a person: '2026-03-10 08:15 UTC', 'not affected'."""
+    if value is None:
+        return "unset"
+    if name == PAYMENTS_AFFECTED:
+        return "affected" if value else "not affected"
+    if name == FINAL_EXPECTED:
+        return in_words(date.fromisoformat(value))
+    return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M UTC")
 
 
 def facts_version(incident: Incident) -> str:
@@ -485,7 +504,8 @@ def update_facts(
     On a confirmed incident, a time change that would make a deadline still
     to meet fall later or disappear is held for a second person's check
     (brief item C6) and returned; it needs a reason, without which nothing
-    is saved. The facts themselves apply at once.
+    is saved. So is such a change to a fact that UK deadlines run from
+    (DEADLINE_FACTS). The other facts apply at once.
     """
     permissions.require(actor, Action.EDIT_FACTS)
     incident_lock.hold_open(db, incident)
@@ -502,9 +522,14 @@ def update_facts(
             at="facts",
         )
     _refuse_future(**changed_times)
-    moves, reason = _time_moves(incident, changed_times, reason)
-
     before = dict(incident.facts)
+    changed_facts = {name: facts.get(name) for name in DEADLINE_FACTS if facts.get(name) != before.get(name)}
+    change = _sorted_out(incident, [changed_times, *({n: v} for n, v in changed_facts.items())], reason)
+    for name in change.held.keys() & changed_facts.keys():
+        facts = {k: v for k, v in facts.items() if k != name}
+        if name in before:
+            facts[name] = before[name]
+
     incident.facts = facts
     append_event(
         db,
@@ -515,17 +540,23 @@ def update_facts(
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
-    # A repeat alert's proposed facts that the edit now matches are settled.
-    if incident.fact_proposal:
-        remaining = {k: v for k, v in incident.fact_proposal["facts"].items() if facts.get(k) != v}
-        incident.fact_proposal = {**incident.fact_proposal, "facts": remaining} if remaining else None
+    _drop_settled_proposal(incident)
     _recheck(
         db, incident, trigger="an edit to the facts", actor_id=actor.id, actor_label=actor.display_label()
     )
-    check = _hold_or_set_times(db, incident, changed_times, moves, actor=actor, reason=reason)
+    check = _set_or_hold(db, incident, change, actor=actor)
+    if changed_facts.keys() - change.held.keys():
+        deadline_service.record(db, incident, trigger="a change to the facts", actor=actor)
     db.commit()
     db.refresh(incident)
     return check
+
+
+def _drop_settled_proposal(incident: Incident) -> None:
+    """A repeat alert's proposed facts that the incident now has are settled."""
+    if incident.fact_proposal:
+        remaining = {k: v for k, v in incident.fact_proposal["facts"].items() if incident.facts.get(k) != v}
+        incident.fact_proposal = {**incident.fact_proposal, "facts": remaining} if remaining else None
 
 
 def confirm_awareness(
@@ -551,9 +582,8 @@ def confirm_awareness(
         raise IncidentInputError("Give the time the organisation became aware of the incident")
     _refuse_future(awareness_at=target)
     if target != incident.awareness_at:
-        changed = {"awareness_at": target}
-        moves, reason = _time_moves(incident, changed, reason)
-        check = _hold_or_set_times(db, incident, changed, moves, actor=actor, reason=reason)
+        change = _sorted_out(incident, [{"awareness_at": target}], reason)
+        check = _set_or_hold(db, incident, change, actor=actor)
     else:
         check = None
         incident.awareness_confirmed_by_id = actor.id
@@ -561,7 +591,8 @@ def confirm_awareness(
         append_event(
             db,
             event_type="incident.awareness_confirmed",
-            summary=f"{actor.display_label()} confirmed the awareness time {_shown(_utc_iso(target))}",
+            summary=f"{actor.display_label()} confirmed the awareness time "
+            f"{_shown('awareness_at', _utc_iso(target))}",
             payload={
                 "awareness_at": _utc_iso(target),
                 "received_at": _utc_iso(incident.received_at),
@@ -576,88 +607,99 @@ def confirm_awareness(
     return check
 
 
-def _time_moves(
-    incident: Incident, changed_times: dict[str, datetime], reason: str | None
-) -> tuple[list, str | None]:
-    """The deadline moves a change of time makes on a confirmed incident,
-    and the reason, required (ApprovalReasonError) when one moves later."""
-    moves = []
-    if changed_times and (run := latest_confirmed_run(incident)) is not None:
-        moves = clock_service.deadline_changes(incident, run, times=changed_times)
-    looser = [m for m in moves if m.looser]
-    if looser:
+@dataclass(frozen=True)
+class _Change:
+    """New values of what deadlines run from, sorted by what they do."""
+
+    at_once: dict[str, Any]
+    # These would move a deadline still to meet later, or end it.
+    held: dict[str, Any]
+    moves: list[DeadlineChange]
+    reason: str
+
+
+def _sorted_out(incident: Incident, changes: Iterable[dict[str, Any]], reason: str | None) -> _Change:
+    """On a confirmed incident, each of `changes` that would move a deadline
+    later is held, and then the reason is required (ApprovalReasonError)."""
+    run = latest_confirmed_run(incident)
+    at_once: dict[str, Any] = {}
+    held: dict[str, Any] = {}
+    moves: list[DeadlineChange] = []
+    for values in changes:
+        found = clock_service.deadline_changes(incident, run, values=values) if values and run else []
+        if any(m.looser for m in found):
+            held |= values
+            moves += found
+        else:
+            at_once |= values
+    if held:
+        first = next(m for m in moves if m.looser)
         reason = approval_service.required_reason(
-            {"times": f"This would move a deadline later: {looser[0].text}"}, reason, held=True
+            {"times": f"This would move a deadline later: {first.text}"}, reason, held=True
         )
-    return moves, reason
+    return _Change(at_once, held, moves, reason or "")
 
 
-def _hold_or_set_times(
-    db: Session,
-    incident: Incident,
-    changed_times: dict[str, datetime],
-    moves: list,
-    *,
-    actor: User,
-    reason: str | None,
-) -> Approval | None:
-    """Set the new times, or hold them for a second person when one would
-    move a deadline later; the held check is returned."""
-    looser = [m for m in moves if m.looser]
-    if not looser:
-        if changed_times:
-            _set_times(db, incident, changed_times, actor=actor)
+def _set_or_hold(db: Session, incident: Incident, change: _Change, *, actor: User) -> Approval | None:
+    """Set the new values, and hold those that would move a deadline later
+    for a second person; the held check is returned."""
+    if change.at_once:
+        _set_values(db, incident, change.at_once, actor=actor)
+    if not change.held:
         return None
-    before_times = {name: _utc_iso(getattr(incident, name)) for name in changed_times}
-    after_times = {name: _utc_iso(value) for name, value in changed_times.items()}
+    current = clock_service.runs_from(incident)
+    before = {name: _plain(current[name]) for name in change.held}
+    after = {name: _plain(value) for name, value in change.held.items()}
     return approval_service.request_change(
         db,
         incident,
         kind=approval_service.KIND_TIMESTAMPS,
         subject_id=incident.id,
         summary="; ".join(
-            f"{_TIME_NAMES[name].capitalize()} {_shown(before_times[name])} to {_shown(iso)}"
-            for name, iso in after_times.items()
+            f"{sentence_case(HELD_VALUES[name])} {_shown(name, before[name])} to {_shown(name, value)}"
+            for name, value in after.items()
         ),
-        before=before_times,
-        after=after_times,
-        effects=[m.text for m in moves],
-        frameworks=list(dict.fromkeys(m.framework for m in looser)),
+        before=before,
+        after=after,
+        effects=[m.text for m in change.moves],
+        frameworks=list(dict.fromkeys(m.framework for m in change.moves if m.looser)),
         actor=actor,
-        reason=reason or "",
+        reason=change.reason,
         now=datetime.now(UTC),
     )
 
 
-def _set_times(
-    db: Session, incident: Incident, values: Mapping[str, datetime | None], *, actor: User, how: str = ""
+def _set_values(
+    db: Session, incident: Incident, values: Mapping[str, Any], *, actor: User, how: str = ""
 ) -> None:
-    """Detection and awareness times anchor the statutory clocks, so a change
-    to either is audited with both values, separately from the facts, and
-    records a new deadline version."""
+    """Statutory clocks run from these values, so a change to one is audited
+    with both values, separately from the facts, and records a new deadline
+    version. None stands for "not known"."""
     profile = profile_service.governing(db, incident)
     rules_before = rules_service.rulesets_for(incident, profile)
-    timestamp_changes: dict[str, dict[str, str | None]] = {}
+    current = clock_service.runs_from(incident)
+    changes: dict[str, dict[str, Any]] = {}
     for name, new_value in values.items():
-        old_value = getattr(incident, name)
-        if old_value != new_value:
-            timestamp_changes[name] = {
-                "from": old_value.isoformat() if old_value else None,
-                # None only when undoing a held change that set an unset time.
-                "to": new_value.isoformat() if new_value else None,
-            }
+        if current[name] == new_value:
+            continue
+        changes[name] = {"from": _plain(current[name]), "to": _plain(new_value)}
+        if name in DEADLINE_FACTS:
+            known = {k: v for k, v in incident.facts.items() if k != name}
+            incident.facts = known if new_value is None else {**known, name: new_value}
+        else:
             setattr(incident, name, new_value)
-    if not timestamp_changes:
+    if not changes:
         return
-    if "awareness_at" in timestamp_changes:
+    if "awareness_at" in changes:
         # Whoever sets the awareness time has confirmed it (brief item H2);
         # undoing a held change back to no time leaves nothing confirmed.
         confirmed = incident.awareness_at is not None
         incident.awareness_confirmed_by_id = actor.id if confirmed else None
         incident.awareness_confirmed_at = datetime.now(UTC) if confirmed else None
+    _drop_settled_proposal(incident)
     described = "; ".join(
-        f"the {_TIME_NAMES[name]} from {_shown(change['from'])} to {_shown(change['to'])}"
-        for name, change in timestamp_changes.items()
+        f"the {HELD_VALUES[name]} from {_shown(name, change['from'])} to {_shown(name, change['to'])}"
+        for name, change in changes.items()
     )
     append_event(
         db,
@@ -666,7 +708,7 @@ def _set_times(
             f"{actor.display_label()} changed {described} (the deadlines move with it)"
             + (f", {how}" if how else "")
         ),
-        payload=timestamp_changes,
+        payload=changes,
         incident_id=incident.id,
         actor_id=actor.id,
         actor_label=actor.display_label(),
@@ -685,21 +727,69 @@ def _set_times(
                 actor_label=label,
                 summary=f"Classification re-run after {trigger}",
             )
-    deadline_service.record(db, incident, trigger="a change to the detection or awareness time", actor=actor)
+    trigger = f"a change to the {approval_service.value_names(changes)}"
+    deadline_service.record(db, incident, trigger=trigger, actor=actor)
 
 
-def _held_times(db: Session, check: Approval) -> dict[str, str | None]:
-    return {name: _utc_iso(getattr(check.incident, name)) for name in check.payload["from"]}
+def _held_now(db: Session, check: Approval) -> dict[str, Any]:
+    current = clock_service.runs_from(check.about())
+    return {name: _plain(current[name]) for name in check.payload["from"]}
 
 
-def _apply_held_times(db: Session, check: Approval, values: dict, actor: User, how: str) -> None:
-    times: dict[str, datetime | None] = {
-        name: datetime.fromisoformat(iso) if iso else None for name, iso in values.items()
-    }
-    _set_times(db, check.about(), times, actor=actor, how=how)
+def _apply_held(db: Session, check: Approval, values: dict, actor: User, how: str) -> None:
+    changed = {name: _from_plain(name, value) for name, value in values.items()}
+    _set_values(db, check.about(), changed, actor=actor, how=how)
 
 
-approval_service.register(approval_service.KIND_TIMESTAMPS, current=_held_times, apply=_apply_held_times)
+approval_service.register(approval_service.KIND_TIMESTAMPS, current=_held_now, apply=_apply_held)
+
+
+def final_report_to_put_off(incident: Incident, clock: FrameworkClock | None) -> tuple[date, date] | None:
+    """(due, at most) of a UK final report that is still to be sent, and that
+    nobody has asked to put off yet."""
+    sent = (UK_INCIDENT, clock_service.STAGE_LABEL[clock_service.UK_FINAL]) in clock_service.met_at(incident)
+    asked = any(
+        FINAL_EXPECTED in check.payload["from"]
+        for check in incident.approvals
+        if check.is_open and check.kind == approval_service.KIND_TIMESTAMPS
+    )
+    if sent or asked or not isinstance(clock, UkClock) or not clock.final_due or not clock.final_at_most:
+        return None
+    return clock.final_due, clock.final_at_most
+
+
+def put_off_final_report(
+    db: Session, incident: Incident, *, expected_on: date, actor: User, reason: str | None
+) -> Approval | None:
+    """The UK final report can't be sent within 30 working days: give the day
+    it will be, at most 60 after it was resolved (SUP 15.18.9R(2), Regulatory
+    Reporting 25.4(2)). It moves a deadline later, so a second person has to
+    agree; the check is returned. An earlier day than the one agreed before
+    applies at once."""
+    permissions.require(actor, Action.EDIT_FACTS)
+    incident_lock.hold_open(db, incident)
+    clock = clock_service.compute_incident_clocks(incident, latest_confirmed_run(incident)).get(UK_INCIDENT)
+    if not isinstance(clock, UkClock) or clock.final_due is None or clock.final_at_most is None:
+        raise IncidentInputError(
+            "Only the final report of a detailed FCA/PRA report has this, once the incident is confirmed as "
+            "reportable and resolved"
+        )
+    if (UK_INCIDENT, clock_service.STAGE_LABEL[clock_service.UK_FINAL]) in clock_service.met_at(incident):
+        raise IncidentInputError("The final report was already sent")
+    if expected_on <= clock.final_due:
+        raise IncidentInputError(
+            f"Choose a day after {in_words(clock.final_due)}: until then the final report is not late"
+        )
+    if expected_on > clock.final_at_most:
+        raise IncidentInputError(
+            f"The final report is due on {in_words(clock.final_at_most)} at the latest, 60 working days "
+            "after the incident was resolved"
+        )
+    values = {} if expected_on == incident.uk_final_expected_on else {FINAL_EXPECTED: expected_on}
+    check = _set_or_hold(db, incident, _sorted_out(incident, [values], reason), actor=actor)
+    db.commit()
+    db.refresh(incident)
+    return check
 
 
 @dataclass(frozen=True)
@@ -870,7 +960,8 @@ def _proposal_described(proposal: dict) -> str:
 
 def accept_fact_proposal(db: Session, incident: Incident, actor: User) -> Incident:
     """Make the facts a repeat alert sent a new version of the incident's
-    facts. The review stays open until someone confirms a run."""
+    facts. The review stays open until someone confirms a run. An alert can't
+    move a deadline later: that takes a person's reason, and a second person."""
     permissions.require(actor, Action.EDIT_FACTS)
     incident_lock.hold_open(db, incident)
     proposal = incident.fact_proposal
@@ -878,6 +969,15 @@ def accept_fact_proposal(db: Session, incident: Incident, actor: User) -> Incide
         raise NoProposalError("No facts from a repeat alert are waiting on this incident")
     before = dict(incident.facts)
     after = {**before, **proposal["facts"]}
+    for name in DEADLINE_FACTS:
+        moves = clock_service.deadline_changes(
+            incident, latest_confirmed_run(incident), values={name: after.get(name)}
+        )
+        if later := next((m for m in moves if m.looser), None):
+            raise IncidentInputError(
+                f"The {HELD_VALUES[name]} would move a deadline later ({later.text}). Enter these facts "
+                "yourself, under Edit facts and times, and give a reason"
+            )
     incident.facts = after
     incident.fact_proposal = None
     append_event(
@@ -896,6 +996,8 @@ def accept_fact_proposal(db: Session, incident: Incident, actor: User) -> Incide
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
+    if proposal["facts"].keys() & set(DEADLINE_FACTS):
+        deadline_service.record(db, incident, trigger="accepting facts from a repeat alert", actor=actor)
     db.commit()
     db.refresh(incident)
     return incident
@@ -1139,12 +1241,13 @@ def open_duties(incident: Incident) -> list[Duty]:
 
 
 def deadlines_unknown(incident: Incident) -> bool:
-    """Confirmed as reportable, with no awareness time to count from."""
+    """Confirmed as reportable, with no awareness time to count from. The
+    UK's incident rules don't count from it."""
     run = latest_confirmed_run(incident)
     return (
         incident.awareness_at is None
         and run is not None
-        and any(r.get("result") == "reportable" for r in run.results.values())
+        and any(r.get("result") == "reportable" for law, r in run.results.items() if law != UK_INCIDENT)
     )
 
 

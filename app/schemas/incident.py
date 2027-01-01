@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any, Literal
 
 from pydantic import Field
@@ -40,6 +41,11 @@ class AwarenessIn(RequestBody):
     # Omitted: confirm the awareness time as it stands (brief item H2).
     awareness_at: Time | None = None
     reason: str | None = Field(default=None, max_length=5000)
+
+
+class LaterFinalReportIn(RequestBody):
+    expected_on: date
+    reason: str = Field(max_length=5000)
 
 
 class ClassificationConfirmIn(RequestBody):

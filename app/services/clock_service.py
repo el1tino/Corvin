@@ -19,31 +19,38 @@ earliest each first deadline can fall if the incident is reportable (brief
 item C8). They are labelled as provisional and never start a clock. A
 confirmed "not reportable" decision that waits for a second person's check
 (brief item C6) keeps them for the regimes in question.
+
+The UK's rules for operational incidents (clocks/uk.py) are the only ones
+that count neither from awareness nor from an earlier report. So their clock
+runs without an awareness time too, and never leaves the page without a
+deadline because a time was not filled in.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from typing import Any, Literal
 
+from .. import laws
 from ..clocks import (
     Deadline,
-    DoraClock,
-    GdprClock,
-    Nis2Clock,
+    FrameworkClock,
+    UkClock,
     compute_dora_clock,
     compute_gdpr_clock,
     compute_nis2_clock,
+    compute_uk_clock,
 )
 from ..clocks import dora as dora_clocks
+from ..clocks import uk as uk_clocks
 from ..clocks.utils import ensure_utc
-from ..laws import law_name
+from ..laws import UK_INCIDENT, law_name
 from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
+from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, RESOLVED_AT, stored_time
 from . import applicability_service, approval_service
-from .working_day_service import weekend_rule
-
-FrameworkClock = DoraClock | Nis2Clock | GdprClock
+from .working_day_service import uk_working_day, weekend_rule
 
 # The recorded event each clock runs from.
 ANCHOR_LABELS = {
@@ -52,13 +59,17 @@ ANCHOR_LABELS = {
     "detection": "detection",
     "earliest": "the earlier of detection and awareness",
     "repeat_check": "the check that found these incidents",
+    "found_reportable": "the decision that it is reportable",
+    "recorded": "when it was recorded in Corvin",
 }
 
 FRAMEWORK_STAGES = {
     "dora": ["dora_initial", "dora_intermediate", "dora_final"],
     "nis2": ["nis2_early_warning", "nis2_notification", "nis2_final"],
     "gdpr": ["gdpr_article_33"],
+    UK_INCIDENT: ["uk_initial", "uk_intermediate", "uk_final"],
 }
+UK_FIRST, UK_UPDATE, UK_FINAL = FRAMEWORK_STAGES[UK_INCIDENT]
 
 # Messages with no number of hours, so no clock (duty_service.py).
 CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE = "dora_clients", "dora_withdrawal", "dora_delay"
@@ -77,6 +88,9 @@ STAGE_LABEL = {
     "nis2_notification": "Incident notification",
     "nis2_final": "Final report",
     "gdpr_article_33": "Supervisory authority notification",
+    UK_FIRST: uk_clocks.FIRST,
+    UK_UPDATE: uk_clocks.UPDATE,
+    UK_FINAL: uk_clocks.FINAL,
     CLIENT_NOTICE: "Notice to clients",
     WITHDRAWAL: "Notice that it is not major",
     DELAY_NOTICE: "Notice of a delay",
@@ -128,22 +142,59 @@ def latest_submission(incident: Incident, stage: str) -> datetime | None:
     return max(times) if times else None
 
 
-def dora_classified_as_major_at(incident: Incident) -> datetime | None:
+def _first_found_reportable(
+    incident: Incident, framework: str, *, after: datetime | None = None
+) -> datetime | None:
     """When a person first confirmed a classification that found the
-    incident a major ICT-related incident under DORA. The initial
-    notification runs from this moment (2025/301 Article 5(1)(a)), not from
-    the first confirmation of any kind: an incident first judged not
-    reportable and later found major gets its 4 hours from the later call.
-    If it was found major, then not, then major again, the earliest call
-    counts, which is the earlier and safer deadline."""
+    incident reportable, not the first confirmation of any kind: an incident
+    first judged not reportable and later found reportable gets its hours
+    from the later call. If it was found reportable, then not, then
+    reportable again, the earliest call counts, which is the earlier and
+    safer deadline."""
     times = [
         run.confirmed_at
         for run in incident.classification_runs
         if run.is_confirmed
         and run.confirmed_at is not None
-        and run.results.get("dora", {}).get("result") == "reportable"
+        and run.results.get(framework, {}).get("result") == "reportable"
+        and (after is None or run.confirmed_at > after)
     ]
     return min(times) if times else None
+
+
+def dora_classified_as_major_at(incident: Incident) -> datetime | None:
+    """DORA's initial notification runs from the first classification as a
+    major ICT-related incident (2025/301 Article 5(1)(a))."""
+    return _first_found_reportable(incident, "dora")
+
+
+def uk_withdrawn_at(incident: Incident) -> datetime | None:
+    """When a detailed UK report was last withdrawn: its final report was
+    sent while the decision was that the incident is not reportable. What
+    was sent until then no longer counts if it is reportable after all."""
+    times = [
+        sent_at
+        for sent_at in _submissions(incident, UK_FINAL)
+        if (run := decision_at(incident, sent_at)) is not None
+        and run.results.get(UK_INCIDENT, {}).get("result") == "not_reportable"
+    ]
+    return max(times) if times else None
+
+
+def uk_decided_at(incident: Incident) -> datetime | None:
+    """When a person first found it reportable under the UK's rules, which
+    the 24 hours run from. After a withdrawal, the next time they did."""
+    return _first_found_reportable(incident, UK_INCIDENT, after=uk_withdrawn_at(incident))
+
+
+def decision_at(incident: Incident, moment: datetime) -> ClassificationRun | None:
+    """The confirmed decision that stood at `moment`."""
+    stood = [
+        run
+        for run in incident.classification_runs
+        if run.is_confirmed and run.confirmed_at is not None and run.confirmed_at <= moment
+    ]
+    return stood[-1] if stood else None
 
 
 def clock_profile(incident: Incident, confirmed_run: ClassificationRun) -> dict:
@@ -158,21 +209,90 @@ def compute_incident_clocks(
     confirmed_run: ClassificationRun | None,
     *,
     profile: dict | None = None,
-    times: dict[str, datetime] | None = None,
+    values: Mapping[str, Any] | None = None,
 ) -> dict[str, FrameworkClock]:
     """The deadline clocks of the confirmed classification. `profile` and
-    `times` (detected_at, awareness_at) stand in for the incident's own, to
-    see what a change would do before it is made (brief item C6)."""
-    times = times or {}
-    awareness_at = times.get("awareness_at", incident.awareness_at)
-    detected_at = times.get("detected_at", incident.detected_at)
-    if confirmed_run is None or awareness_at is None:
+    `values` (of `runs_from`) stand in for the incident's own, to see what a
+    change would do before it is made (brief item C6)."""
+    if confirmed_run is None:
         return {}
+    profile = profile if profile is not None else clock_profile(incident, confirmed_run)
+    now = {**runs_from(incident), **(values or {})}
+    clocks: dict[str, FrameworkClock] = {}
+    if now["awareness_at"] is not None:
+        clocks = _clocks_from_awareness(
+            incident, confirmed_run, profile, now["awareness_at"], now["detected_at"]
+        )
+    if confirmed_run.results.get(UK_INCIDENT, {}).get("result") == "reportable":
+        clocks[UK_INCIDENT] = _uk_clock(incident, confirmed_run, profile, now)
+    for framework, clock in clocks.items():
+        version = (confirmed_run.ruleset_versions or {}).get(framework)
+        clock.rule_version = f"{framework}_v{version}" if version is not None else None
+        clock.profile_version = profile.get("version")
+    return clocks
+
+
+# The columns of an incident that deadlines run from. Two facts do as well
+# (DEADLINE_FACTS): no classification decides on them, so unlike the other
+# facts they count as they are now, not as they were when it was confirmed.
+FINAL_EXPECTED = "uk_final_expected_on"
+TIME_COLUMNS = ("detected_at", "awareness_at", FINAL_EXPECTED)
+
+
+def runs_from(incident: Incident) -> dict[str, Any]:
+    """What the deadlines run from, besides decisions and sent reports."""
+    return {
+        **{name: getattr(incident, name) for name in TIME_COLUMNS},
+        **{name: incident.facts.get(name) for name in DEADLINE_FACTS},
+    }
+
+
+def _uk_detected(
+    incident: Incident, detected_at: datetime | None, awareness_at: datetime | None
+) -> tuple[str, datetime]:
+    """(event, time) of first detecting it, which starts the 4 hours for
+    payment services. Nobody knows of an incident before it is detected, so
+    the earlier of the two times counts. With neither, when it was recorded:
+    the latest it can have been."""
+    known = [(e, t) for e, t in (("detection", detected_at), ("awareness", awareness_at)) if t is not None]
+    return min(known, key=lambda k: k[1]) if known else ("recorded", ensure_utc(incident.created_at))
+
+
+def _uk_clock(
+    incident: Incident, confirmed_run: ClassificationRun, profile: dict, now: Mapping[str, Any]
+) -> UkClock:
+    event, detected_at = _uk_detected(incident, now["detected_at"], now["awareness_at"])
+    decided_at = uk_decided_at(incident) or confirmed_run.confirmed_at
+    assert decided_at is not None  # a confirmed run has it
+    # While nobody has said that payments are not affected, the earlier limit stands.
+    payments = laws.provides_payment_services(profile) and now[PAYMENTS_AFFECTED] is not False
+    clock = compute_uk_clock(
+        decided_at,
+        detected_at,
+        payment_services=payments,
+        phased=laws.report_kind(profile) == "detailed",
+        is_working_day=uk_working_day,
+        resolved_at=stored_time(now[RESOLVED_AT]),
+        final_expected_on=now[FINAL_EXPECTED],
+    )
+    clock.anchor_event, clock.anchor_at = (
+        (event, detected_at) if payments else ("found_reportable", decided_at)
+    )
+    return clock
+
+
+def _clocks_from_awareness(
+    incident: Incident,
+    confirmed_run: ClassificationRun,
+    profile: dict,
+    awareness_at: datetime,
+    detected_at: datetime | None,
+) -> dict[str, FrameworkClock]:
+    """The clocks of the EU's laws and the UK GDPR."""
 
     def reportable(framework: str) -> bool:
         return confirmed_run.results.get(framework, {}).get("result") == "reportable"
 
-    profile = profile if profile is not None else clock_profile(incident, confirmed_run)
     member_state = profile.get("member_state")
     clocks: dict[str, FrameworkClock] = {}
     anchors: dict[str, tuple[str, datetime]] = {}
@@ -217,9 +337,6 @@ def compute_incident_clocks(
     for framework, clock in clocks.items():
         if framework in anchors:
             clock.anchor_event, clock.anchor_at = anchors[framework]
-        version = (confirmed_run.ruleset_versions or {}).get(framework)
-        clock.rule_version = f"{framework}_v{version}" if version is not None else None
-        clock.profile_version = profile.get("version")
     return clocks
 
 
@@ -237,11 +354,14 @@ def met_at(incident: Incident) -> dict[tuple[str, str], datetime]:
     """(framework, label) of every milestone a submitted draft has met, and
     when it was first sent: a submission a second person checked, or settled
     alone on the emergency path, or recorded before checks existed (brief
-    item C6), and that the authority did not reject (H1)."""
+    item C6), and that the authority did not reject (H1). Nothing of a UK
+    report that was withdrawn counts."""
     found: dict[tuple[str, str], datetime] = {}
+    withdrawn_at = uk_withdrawn_at(incident)
     for draft in incident.drafts:
         if (
             draft.submitted_at is not None
+            and not (draft.framework == UK_INCIDENT and withdrawn_at and draft.submitted_at <= withdrawn_at)
             and not answered_no(draft)
             and approval_service.submission_state(incident, draft) in (None, "settled")
         ):
@@ -318,13 +438,14 @@ def deadline_changes(
     confirmed_run: ClassificationRun | None,
     *,
     profile: dict | None = None,
-    times: dict[str, datetime] | None = None,
+    values: Mapping[str, Any] | None = None,
 ) -> list[DeadlineChange]:
-    """What a new profile or new detection and awareness times would do to
-    the deadlines still to meet: 'DORA initial notification: due 2026-03-14
-    13:00 UTC, would be 2026-03-16 11:00 UTC'. Overdue ones count too."""
+    """What a new profile, or new values of what the deadlines run from
+    (runs_from), would do to the deadlines still to meet: 'DORA initial
+    notification: due 2026-03-14 13:00 UTC, would be 2026-03-16 11:00 UTC'.
+    Overdue ones count too."""
     current = outstanding_deadlines(incident, compute_incident_clocks(incident, confirmed_run))
-    proposed = compute_incident_clocks(incident, confirmed_run, profile=profile, times=times)
+    proposed = compute_incident_clocks(incident, confirmed_run, profile=profile, values=values)
     new_due = {(fw, d.label): d.due_at for fw, clock in proposed.items() for d in clock.deadlines}
     changes = []
     for item in current:
@@ -350,6 +471,11 @@ def deadline_changes(
 
 NO_AWARENESS_NOTE = (
     "The awareness time is not recorded, so these run from detection, the earliest awareness can be."
+)
+DECIDE_NOTE = (
+    "{regime} has no deadline until someone decides whether the incident is reportable, so decide as soon as "
+    "you can. Once it is found reportable, the first report is expected as soon as practicable, and within "
+    "{hours} hours of that decision."
 )
 PROVISIONAL_NOTE = (
     "No one has confirmed the classification yet, so no deadline clock runs. These are the earliest the "
@@ -380,6 +506,24 @@ def provisional_note(incident: Incident) -> str:
     return " ".join(notes)
 
 
+def waits_for_awareness(incident: Incident, profile: dict) -> Literal["every", "gdpr"] | None:
+    """Which deadlines a missing awareness time holds up. The UK's incident
+    rules do without it, so for a UK firm it is the GDPR's, until a decision
+    has settled that the GDPR wants no report."""
+    profile = incident.regulatory_profile or profile
+    if not laws.is_uk(profile.get("entity_type")):
+        return "every"
+    decisions = [run.results for run in incident.classification_runs if run.is_confirmed]
+    reportable = bool(decisions) and (decisions[-1].get("gdpr") or {}).get("result") == "reportable"
+    return "gdpr" if reportable or _unsettled(incident, profile)("gdpr") else None
+
+
+def no_awareness_note(incident: Incident, provisional: Sequence[ProvisionalDeadline]) -> str | None:
+    """Only the UK's incident rules can do without an awareness time."""
+    counted = any(p.framework != UK_INCIDENT for p in provisional)
+    return NO_AWARENESS_NOTE if incident.awareness_at is None and counted else None
+
+
 @dataclass(frozen=True)
 class ProvisionalDeadline:
     """The earliest a deadline can fall while no classification is confirmed."""
@@ -407,6 +551,48 @@ def _dora_provisional_basis(limits: dora_clocks.DoraLimits, *, repeats: bool) ->
     )
 
 
+def _unsettled(incident: Incident, profile: dict) -> Callable[[str], bool]:
+    """Whether a regime may still turn out reportable: one that applies while
+    nobody has confirmed the classification, and after that one the decision
+    left undecided, or found not reportable without a second person's check."""
+    if incident.classification_confirmed_at is None:
+        return applicability_service.assess(
+            profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
+        ).applies
+    return {
+        *approval_service.contested_regimes(incident),
+        *approval_service.undecided_regimes(incident),
+    }.__contains__
+
+
+def uk_undecided_since(incident: Incident, profile: dict) -> datetime | None:
+    """When an incident was detected that nobody has settled under the UK's
+    rules, for a firm that has no deadline before the decision."""
+    profile = incident.regulatory_profile or profile
+    if (
+        incident.status is IncidentStatus.CLOSED
+        or not _unsettled(incident, profile)(UK_INCIDENT)
+        or _uk_pays(incident, profile)
+    ):
+        return None
+    return _uk_detected(incident, incident.detected_at, incident.awareness_at)[1]
+
+
+def decide_note(incident: Incident, profile: dict) -> str | None:
+    """What a firm is told that has no deadline before the decision."""
+    since = uk_undecided_since(incident, profile)
+    if since is None:
+        return None
+    hours = uk_clocks.limits_for(since).after_decision_hours
+    return DECIDE_NOTE.format(regime=law_name(UK_INCIDENT), hours=hours)
+
+
+def _uk_pays(incident: Incident, profile: dict) -> bool:
+    """Its 4 hours run. While nobody has said that payment services are not
+    affected, the earlier limit stands."""
+    return laws.provides_payment_services(profile) and incident.facts.get(PAYMENTS_AFFECTED) is not False
+
+
 def provisional_deadlines(incident: Incident, profile: dict) -> list[ProvisionalDeadline]:
     """Provisional deadlines for an open incident with no confirmed
     classification, soonest first, for every regime the profile says
@@ -420,32 +606,36 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     later ones run from a report being sent. DORA's initial notification
     runs from classification as major, which has not happened, so its outer
     limit for an incident classified in time is shown: 24 hours from
-    awareness. Without an awareness time they run from detection. Repeat
+    awareness. Without an awareness time they run from detection. Under the
+    UK's rules only payment services have one before the decision. Repeat
     incidents (repeat_service) only count together since the check found
     them, so theirs is as if someone had confirmed them right then.
     """
     if incident.status is IncidentStatus.CLOSED:
         return []
-    anchor_at = incident.awareness_at or incident.detected_at
-    if anchor_at is None:
-        return []
-    anchor_event = "awareness" if incident.awareness_at else "detection"
     # Frozen at the first confirmation, or set on repeat incidents from the start.
     profile = incident.regulatory_profile or profile
-    member_state = profile.get("member_state")
-    if incident.classification_confirmed_at is not None:
-        unsettled = {
-            *approval_service.contested_regimes(incident),
-            *approval_service.undecided_regimes(incident),
-        }
-        if not unsettled:
-            return []
-        applies: Callable[[str], bool] = unsettled.__contains__
-    else:
-        applies = applicability_service.assess(
-            profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
-        ).applies
+    applies = _unsettled(incident, profile)
+    found: list[ProvisionalDeadline] = []
+    if applies(UK_INCIDENT) and _uk_pays(incident, profile):
+        event, detected_at = _uk_detected(incident, incident.detected_at, incident.awareness_at)
+        first = uk_clocks.first_report_for_payment_services(detected_at)
+        law = uk_clocks.limits_for(detected_at).law
+        found.append(ProvisionalDeadline(UK_INCIDENT, first, event, detected_at, law))
+    if incident.awareness_at or incident.detected_at:
+        found += _provisional_from_awareness(incident, profile, applies)
+    found = [replace(p, deadline=replace(p.deadline, provisional=True)) for p in found]
+    return sorted(found, key=lambda p: p.deadline.due_at)
 
+
+def _provisional_from_awareness(
+    incident: Incident, profile: dict, applies: Callable[[str], bool]
+) -> list[ProvisionalDeadline]:
+    """Those of the EU's laws and the UK GDPR."""
+    anchor_at = incident.awareness_at or incident.detected_at
+    assert anchor_at is not None  # the caller looked
+    anchor_event = "awareness" if incident.awareness_at else "detection"
+    member_state = profile.get("member_state")
     found: list[ProvisionalDeadline] = []
     if applies("dora") and incident.combines is not None:
         found_at = ensure_utc(incident.created_at)
@@ -474,8 +664,7 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
         found.extend(
             ProvisionalDeadline("gdpr", d, anchor_event, anchor_at, gdpr.method or "") for d in gdpr.deadlines
         )
-    found = [replace(p, deadline=replace(p.deadline, provisional=True)) for p in found]
-    return sorted(found, key=lambda p: p.deadline.due_at)
+    return found
 
 
 def first_reports_due(provisional: list[ProvisionalDeadline]) -> list[ProvisionalDeadline]:

@@ -1,4 +1,4 @@
-"""What DORA and GDPR ask for besides the reports with a time limit.
+"""What DORA, GDPR and the UK's rules ask for besides the reports with a time limit.
 
 These messages have no number of hours of their own, so the deadline clocks
 do not know them. Under DORA:
@@ -18,6 +18,15 @@ Under GDPR:
   (individuals_service);
 - what the notification to the authority left out follows (Article 33(4)).
 
+Under the UK's rules for operational incidents, a firm that sends the
+detailed report:
+
+- updates it after a significant change, and once the incident is resolved
+  (FCA SUP 15.18.8R, PRA Regulatory Reporting 25.3). Corvin sees two of
+  those changes for itself: it is resolved, or it meets another threshold;
+- finishes it, which also withdraws it (FCA PS26/2, chapter 2), so Corvin
+  asks when the incident was resolved.
+
 All but the delay are owed as soon as the incident's own records say so, and
 keep it from being closed like an open deadline does. The delay is only
 offered: nobody but the entity knows that it can't send a report in time.
@@ -31,8 +40,9 @@ from datetime import date, datetime
 
 from ..clocks.models import Deadline
 from ..clocks.start_dates import in_force, legal_day
+from ..laws import UK_INCIDENT, report_kind
 from ..models import ClassificationRun, Draft, Incident
-from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, stored_time
+from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, RESOLVED_AT, stored_time
 from . import approval_service, clock_service, individuals_service
 from .clock_service import (
     CLIENT_NOTICE,
@@ -40,6 +50,9 @@ from .clock_service import (
     FRAMEWORK_STAGES,
     INDIVIDUALS,
     STAGE_LABEL,
+    UK_FINAL,
+    UK_FIRST,
+    UK_UPDATE,
     WITHDRAWAL,
 )
 
@@ -51,6 +64,10 @@ NOTIFICATION = "gdpr_article_33"
 # What the GDPR notification says where something is not known yet. While the
 # last one sent still says it, the rest is owed.
 TO_FOLLOW = "Not known yet. It will follow without undue further delay (Article 33(4))."
+
+# What a UK report says of an incident that is not resolved. A sent report
+# that says it did not tell the regulator that it is.
+STILL_OPEN = "open when this report was written"
 
 
 @dataclass(frozen=True)
@@ -110,6 +127,15 @@ RULES = (
         "GDPR Article 33(4)",
         "What the notification left out follows without undue further delay",
         "gdpr",
+    ),
+    NoticeRule(
+        1,
+        date(2027, 3, 18),
+        UK_UPDATE,
+        "SUP 15.18.8R, Regulatory Reporting 25.3",
+        "A detailed report is updated, as soon as practicable, after a significant change and once the "
+        "incident is resolved",
+        UK_INCIDENT,
     ),
 )
 
@@ -181,7 +207,11 @@ def _recovery_untold(incident: Incident) -> bool:
 
 def owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
     """What is owed now under the confirmed decision `run`."""
-    return [*_owed_under_dora(incident, run), *_owed_under_gdpr(incident, run)]
+    return [
+        *_owed_under_dora(incident, run),
+        *_owed_under_gdpr(incident, run),
+        *_owed_under_uk(incident, run),
+    ]
 
 
 def _owed_under_dora(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
@@ -291,6 +321,97 @@ def _owed_under_gdpr(incident: Incident, run: ClassificationRun | None) -> list[
     return found
 
 
+# --- the UK's rules for operational incidents ----------------------------------------
+
+
+def sends_detailed_report(incident: Incident, run: ClassificationRun) -> bool:
+    return report_kind(clock_service.clock_profile(incident, run)) == "detailed"
+
+
+def _uk_reports(incident: Incident, *stages: str) -> list[Draft]:
+    """The reports the regulator has, earliest first. What was withdrawn no
+    longer counts."""
+    withdrawn_at = clock_service.uk_withdrawn_at(incident)
+    return [d for d in _delivered(incident, *stages) if withdrawn_at is None or _sent_at(d) > withdrawn_at]
+
+
+def _thresholds(run: ClassificationRun | None) -> set[str]:
+    return set((run.results.get(UK_INCIDENT) or {}).get("fired_rules", [])) if run else set()
+
+
+def _changes_untold(incident: Incident, run: ClassificationRun) -> list[str]:
+    """The significant changes Corvin can see since the last report."""
+    sent = _uk_reports(incident, UK_FIRST, UK_UPDATE)
+    if not sent or _uk_reports(incident, UK_FINAL):
+        return []
+    last = sent[-1]
+    found = []
+    resolved_at = stored_time(incident.facts.get(RESOLVED_AT))
+    if resolved_at is not None and (_sent_at(last) < resolved_at or STILL_OPEN in last.content):
+        found.append("the incident is resolved")
+    if _thresholds(run) - _thresholds(clock_service.decision_at(incident, _sent_at(last))):
+        found.append("it meets a threshold that it did not meet before")
+    return found
+
+
+def _uk_withdrawal_owed(incident: Incident, run: ClassificationRun | None) -> bool:
+    """Reported to the regulator, and a settled decision says that it is not
+    reportable after all."""
+    return (
+        _result(run, UK_INCIDENT) == "not_reportable"
+        and UK_INCIDENT not in approval_service.contested_regimes(incident)
+        and bool(_uk_reports(incident, UK_FIRST, UK_UPDATE))
+        and not _uk_reports(incident, UK_FINAL)
+    )
+
+
+def uk_withdrawal_note(incident: Incident, run: ClassificationRun | None) -> str | None:
+    """The short report has no final phase, so it is not withdrawn by a
+    report. PS26/2 says whom to ask, not that it must be done."""
+    if run is None or sends_detailed_report(incident, run) or not _uk_withdrawal_owed(incident, run):
+        return None
+    return (
+        "This incident was reported to the FCA and is now found not reportable. To withdraw the report, "
+        "contact your supervisor or the FCA's contact centre (PS26/2, chapter 2)."
+    )
+
+
+def _owed_under_uk(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
+    if run is None or not sends_detailed_report(incident, run):
+        return []
+    if _uk_withdrawal_owed(incident, run):
+        return [
+            Duty(
+                "Withdraw the FCA/PRA report: send the final report",
+                "The incident was reported and is found not reportable after all. A detailed report is "
+                "withdrawn by finalising it (FCA PS26/2, chapter 2)",
+                UK_FINAL,
+            )
+        ]
+    if _result(run, UK_INCIDENT) != "reportable":
+        return []
+    found = []
+    law = rule_for(UK_UPDATE, incident).law
+    if changes := _changes_untold(incident, run):
+        found.append(
+            Duty(
+                f"Send the FCA/PRA an update: {' and '.join(changes)}",
+                f"As soon as practicable ({law})",
+                UK_UPDATE,
+            )
+        )
+    if incident.facts.get(RESOLVED_AT) is None and incident.erased_at is None:
+        found.append(
+            Duty(
+                "Say when the incident was resolved, once it is",
+                "The update and the final report depend on it (SUP 15.18.8R and 15.18.9R, Regulatory "
+                "Reporting 25.3 and 25.4)",
+                section="facts",
+            )
+        )
+    return found
+
+
 # --- a report that will be late ------------------------------------------------------
 
 
@@ -336,4 +457,21 @@ def available_stages(incident: Incident, run: ClassificationRun | None) -> dict[
         found = {"dora": [WITHDRAWAL], **found}
     if individuals_service.at_high_risk(run):
         found["gdpr"].append(INDIVIDUALS)
+    if run is not None and UK_INCIDENT in found:
+        found[UK_INCIDENT] = [s for s in found[UK_INCIDENT] if uk_not_yet(incident, run, s) is None]
+    elif run is not None and sends_detailed_report(incident, run) and _uk_withdrawal_owed(incident, run):
+        found[UK_INCIDENT] = [UK_FINAL]
     return found
+
+
+def uk_not_yet(incident: Incident, run: ClassificationRun, stage: str) -> str | None:
+    """Why a report on a reportable incident makes no sense now, if it does not."""
+    if stage == UK_FIRST:
+        return None
+    if not sends_detailed_report(incident, run):
+        return "This firm sends one short report, once (SUP 15.18.4G and 15.18.6R(3))"
+    if stage == UK_UPDATE and not _uk_reports(incident, UK_FIRST):
+        return "An update follows the first report. Record the first report as sent first"
+    if stage == UK_FINAL and incident.facts.get(RESOLVED_AT) is None:
+        return "The final report comes once the incident is resolved. Say under Facts when it was"
+    return None

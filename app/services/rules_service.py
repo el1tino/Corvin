@@ -29,7 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..clocks import dora, gdpr, nis2
+from ..clocks import dora, gdpr, nis2, uk
 from ..clocks.start_dates import Version, in_force, legal_day
 from ..clocks.utils import add_calendar_month, ensure_utc
 from ..laws import UK_INCIDENT, law_name
@@ -198,7 +198,7 @@ def _versions(regime: str, member_state: str, today: date) -> list[LawVersion]:
         "dora": dora.LIMITS,
         "nis2": nis2.limits_in(member_state),
         "gdpr": gdpr.LIMITS,
-        UK_INCIDENT: (),
+        UK_INCIDENT: uk.LIMITS,
     }[regime]
     rows = [
         LawVersion(

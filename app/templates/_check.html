@@ -1,5 +1,5 @@
 {# One second-person check (brief items C6 and H5). Needs item, action_base, tz,
-   check_kind_labels, check_status_text, min_reason_length, held_kinds and erasure_kinds. #}
+   check_label, check_status_text, min_reason_length, held_kinds and erasure_kinds. #}
 {% set c = item.check %}
 {% set regimes = c.payload.get('frameworks', [])|map('law')|join(' and ') %}
 {% set submission = c.kind == 'submission' %}
@@ -7,7 +7,7 @@
 {% set erasure = c.kind in erasure_kinds %}
 {% set not_told = c.kind == 'individuals_not_told' %}
 <article class="check check-{{ item.state }}">
-  <h3>{{ check_kind_labels.get(c.kind, c.kind) }}{% if submission %}: {{ c.payload.get('milestone') }}{% elif regimes and not not_told %}: {{ regimes }}{% endif %}
+  <h3>{{ check_label(c) }}{% if submission %}: {{ c.payload.get('milestone') }}{% elif regimes and not not_told %}: {{ regimes }}{% endif %}
     <span class="badge badge-check-{{ item.state }}">{{ check_status_text[item.state] }}</span></h3>
   <p>{{ c.summary }}.</p>
   <dl class="check-facts">

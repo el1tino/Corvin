@@ -4,7 +4,7 @@ from typing import Any
 
 from sqlalchemy.orm import object_session
 
-from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock
+from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock, UkClock
 from ..drafting import dora_form
 from ..models import (
     Approval,
@@ -67,6 +67,9 @@ def serialize_clocks(incident: Incident, clocks: dict[str, clock_service.Framewo
             entry["jurisdiction"] = clock.jurisdiction
             entry["authority"] = clock.authority
             entry["notice"] = clock.notice
+        if isinstance(clock, UkClock):
+            entry["final_due"] = clock.final_due.isoformat() if clock.final_due else None
+            entry["final_at_most"] = clock.final_at_most.isoformat() if clock.final_at_most else None
         frameworks[framework] = entry
     nearest = clock_service.nearest_deadline(incident, clocks)
     return {
@@ -87,8 +90,8 @@ def serialize_provisional(incident: Incident, profile: dict) -> dict[str, Any] |
     latest = incident_service.latest_classification_run(incident)
     results = latest.results if latest else {}
     note = clock_service.provisional_note(incident)
-    if incident.awareness_at is None:
-        note = f"{note} {clock_service.NO_AWARENESS_NOTE}"
+    if missing := clock_service.no_awareness_note(incident, provisional):
+        note = f"{note} {missing}"
     return {
         "note": note,
         "deadlines": [
@@ -246,6 +249,10 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "closure_exception": incident.closure_exception,
         "closure_justification": incident.closure_justification,
         "root_cause": incident.root_cause,
+        # The later day agreed for the UK final report (SUP 15.18.9R(2)).
+        "uk_final_expected_on": (
+            incident.uk_final_expected_on.isoformat() if incident.uk_final_expected_on else None
+        ),
         # On a combined incident from the repeat check: the incidents it counts together.
         "combines": incident.combines,
         "review": (
