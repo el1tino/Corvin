@@ -101,6 +101,26 @@ person reading it would be worse than one that is a few days late. The Rules
 page asks a person to compare the rules with the law every three months, and
 lets them warn everyone until the new version is in.
 
+## 6. Another country is one more law, not a second Corvin
+
+*1 January 2027.*
+
+**Problem.** The UK's rules for financial firms work differently from
+DORA's: no figures, a deadline that runs from a decision, a final report
+counted in working days, and another form. More countries may follow.
+
+**Decision.** The UK's incident rules are a fourth law beside DORA, NIS2 and
+GDPR, in the same rule files, clocks, reminders, approvals and audit trail.
+The firm type in Settings decides which laws apply, and a UK firm never sees
+DORA or NIS2. Each country's own form is its own list of fields behind one
+shared form page.
+
+**What it costs.** One deployment is under EU or UK law, not both, which
+follows from one legal entity per deployment. Some places name the laws one
+by one and get one more name for each country. Rebuilding Corvin around
+"country packs" was left until a second country outside the EU shows what
+they would need.
+
 ## What the owner decided
 
 The numbers are the ones the code refers to.
@@ -128,6 +148,7 @@ The numbers are the ones the code refers to.
 | | Who says Corvin's rules match the law, and who warns when they don't? | A compliance user, on the Rules page. Admins can too, as for everything else compliance does. The audit trail keeps every check and every warning |
 | | Should Corvin keep a GDPR breach register? | Yes, because Article 33(5) requires one. It is read from the incidents, with two short texts added; everyone signed in sees it, and compliance and admins can export it, as with the other exports (this last part was chosen for the owner) |
 | | Who decides that people at high risk need not be told of a breach one by one? | A compliance user or an admin names the condition of GDPR Article 34(3) and writes why, and a second one agrees; the emergency path applies as for the other checks |
+| | May Corvin show a UK payment firm the 4 hours when payments may not be affected? | Yes, unless a person answers that payment services are not affected (SUP 15.14.18DD does not say that they must be) |
 | | Which timestamp authority? | Sectigo as the documented example; off until a deployment sets one |
 | | May production run on SQLite? | No: only Postgres refuses changes to the audit trail |
 

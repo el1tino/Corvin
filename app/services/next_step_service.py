@@ -56,6 +56,9 @@ class NextStep:
     due_at: datetime | None = None
     state: str | None = None  # OVERDUE, STATUTORY or PROVISIONAL
     basis: str | None = None
+    # What it counts from. No event when that is not its law's first one: a
+    # later report counts from an earlier report, or from the day it was
+    # resolved, and the basis says which.
     anchor_event: str | None = None
     anchor_at: datetime | None = None
 
@@ -149,6 +152,7 @@ def for_incident(
         clock = clock_service.compute_incident_clocks(
             incident, incident_service.latest_confirmed_run(incident)
         )[nearest.framework]
+        starts_at = nearest.deadline.starts_at or clock.anchor_at
         return NextStep(
             action=row.next_action,
             missing=gaps,
@@ -157,8 +161,8 @@ def for_incident(
             due_at=nearest.deadline.due_at,
             state=OVERDUE if row.is_overdue else STATUTORY,
             basis=nearest.deadline.basis,
-            anchor_event=clock.anchor_event,
-            anchor_at=clock.anchor_at,
+            anchor_event=clock.anchor_event if starts_at == clock.anchor_at else None,
+            anchor_at=starts_at,
         )
     if provisional:
         return NextStep(

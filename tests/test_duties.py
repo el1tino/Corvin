@@ -82,6 +82,18 @@ def _next(incident, now):
     return next_step_service.for_incident(incident, now, incident.regulatory_profile or {})
 
 
+def test_the_next_deadline_says_what_it_counts_from_itself(db_session, monkeypatch):
+    """A later report counts from the one before it, not from the classification."""
+    user, incident = _confirmed(db_session, monkeypatch, TOLD)
+    step = _next(incident, hour(3))
+    assert (step.anchor_event, step.anchor_at) == ("classified_as_major", hour(2))
+    _send(db_session, incident, "dora_initial", user, hour(4))
+    _agree(db_session, incident)
+    step = _next(incident, hour(5))
+    assert step.milestone == "DORA intermediate report" and "initial notification actually sent" in step.basis
+    assert (step.anchor_event, step.anchor_at) == (None, hour(4))
+
+
 # --- telling clients (2022/2554 Article 19(3)) ---------------------------------------
 
 

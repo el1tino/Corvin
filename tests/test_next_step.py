@@ -5,7 +5,7 @@ import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import PASSWORD, USERS, bearer, classify_and_confirm
+from conftest import PASSWORD, USERS, approve_checks, bearer, classify_and_confirm, send_draft
 
 from app.api.incident_view import fact_value
 from app.services.dora_form_service import DoraForm
@@ -126,6 +126,25 @@ def test_a_passed_deadline_is_called_overdue(client):
         step = next_step_service.for_incident(incident, datetime.now(UTC) + timedelta(hours=5), profile)
     assert step.state == next_step_service.OVERDUE
     assert step.milestone == "DORA initial notification" and step.action.tone == "urgent"
+
+
+def test_a_later_report_is_not_said_to_run_from_the_classification(client):
+    compliance = bearer(client, "compliance")
+    incident_id = _create(client, facts=MAJOR)
+    classify_and_confirm(client, incident_id, compliance)
+    _, text = _panel(client, incident_id)
+    assert "Runs from classified as major at" in text
+    draft = client.post(
+        f"/api/incidents/{incident_id}/drafts",
+        json={"framework": "dora", "stage": "dora_initial"},
+        headers=compliance,
+    ).json()
+    assert send_draft(client, incident_id, draft["id"], compliance).status_code == 200
+    approve_checks(client, incident_id)
+    _, text = _panel(client, incident_id)
+    assert re.search(
+        r"Runs from 20\d\d-\S+ \S+ \S+\. 72 hours from the initial notification actually sent", text
+    )
 
 
 def test_nothing_to_notify_leads_to_closing_the_incident(client):

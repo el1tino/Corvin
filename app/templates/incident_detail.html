@@ -27,8 +27,8 @@
       {% if next.action.section %}<a class="btn" href="#{{ next.action.section }}">{{ next.action.label }}</a>{% else %}{{ next.action.label }}{% endif %}</h2>
     {% if next.why %}<p class="muted">{{ next.why }}.</p>{% endif %}
     {% if next.milestone %}
-    <p class="muted next-basis">Runs from {{ anchor_labels.get(next.anchor_event, next.anchor_event) }} at
-      {{ next.anchor_at|localtime(tz) }}. {{ next.basis[:1]|upper }}{{ next.basis[1:].rstrip('.') }}.
+    <p class="muted next-basis">Runs from {% if next.anchor_event %}{{ anchor_labels.get(next.anchor_event, next.anchor_event) }} at
+      {% endif %}{{ next.anchor_at|localtime(tz) }}. {{ next.basis[:1]|upper }}{{ next.basis[1:].rstrip('.') }}.
       <a href="#deadlines">All deadlines</a></p>
     {% else %}
     <p class="muted next-basis">{{ "Its deadlines can't be worked out yet." if deadlines_unknown else "No deadline is open." }}</p>

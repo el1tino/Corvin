@@ -300,6 +300,19 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     breach register shows when the people were told, or why not and who
     agreed.
 
+28. **UK firms.** An admin picks a UK firm type in Settings, and Corvin
+    follows the FCA's and the PRA's rules that start on 18 March 2027 in the
+    place of DORA and NIS2. They have no figures, so Corvin asks a person
+    whether the incident risks intolerable harm to consumers, or the firm's
+    soundness or the market. A reportable incident has its first report due 24 hours after
+    that decision, as the regulators expect, or 4 hours after detection for
+    payment services. When it is resolved, or meets another threshold, an
+    update is owed. The final report is due 30 working days after the day it was
+    resolved; a later day takes a reason and a second person. A small firm
+    sends one short report. Each report is the regulators' own form, asked
+    once and filled in as far as Corvin knows, and the page says which of
+    the two regulators gets it.
+
 ## More screenshots
 
 <p align="center"><img src="screenshots/classification.png" width="80%" alt="Classification reasoning per framework"><br>

@@ -1,7 +1,7 @@
 # Plan: Corvin for UK firms
 
-Status: a proposal, written 31 December 2026. Nothing in it is built. It
-waits for the owner's approval.
+Status: approved by the owner on 31 December 2026 and built, except for the
+UK GDPR, whose text has to be read first.
 
 ## Why
 

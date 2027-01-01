@@ -8,10 +8,11 @@
 # Corvin
 
 **The compliance system of record beside your security operations.** Corvin
-takes incidents from a SIEM, EDR or a manual form, works out whether DORA, NIS2
-or GDPR reporting applies, runs the legal deadline clocks, drafts the
-notifications, and keeps a tamper-evident record of decisions and actions. It
-does not contain or fix incidents: your incident-response tools keep doing that.
+takes incidents from a SIEM, EDR or a manual form, works out whether they must
+be reported under DORA, NIS2, GDPR or the UK's rules for financial firms, runs
+the legal deadline clocks, drafts the notifications, and
+keeps a tamper-evident record of decisions and actions. It does not contain or
+fix incidents: your incident-response tools keep doing that.
 
 > Corvin is decision support. A named person confirms every classification
 > before any clock or draft counts, and the shipped rules need sign-off from
@@ -19,7 +20,7 @@ does not contain or fix incidents: your incident-response tools keep doing that.
 
 [![CI](https://github.com/el1tino/Corvin/actions/workflows/ci.yml/badge.svg)](https://github.com/el1tino/Corvin/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.169-009688)
 ![Ruff](https://img.shields.io/badge/lint-ruff-261230)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
@@ -27,17 +28,19 @@ does not contain or fix incidents: your incident-response tools keep doing that.
 
 ## At a glance
 
-- **Rules as data.** DORA (Delegated Regulation 2024/1772), NIS2 and GDPR rules
-  live in versioned YAML, each citing its article and the day it applies from.
+- **Rules as data.** The rules of DORA (Delegated Regulation 2024/1772), NIS2,
+  GDPR and the UK's FCA and PRA live in versioned YAML, each citing its article
+  and the day it applies from.
   Every result says which rules fired and which facts are still missing. A
   Rules page asks a person to compare them with the law every three months.
 - **Deadline clocks that hold up.** Each clock runs from the right legal event,
   keeps the rules in force when it started, is marked provisional until a
   person signs off, and applies the DORA weekend and bank holiday rule and the
   Finnish NIS2 law.
-- **DORA reports on the official form.** Each report is the law's own numbered
-  fields (Implementing Regulation 2025/302), in its order and wording. Corvin
-  fills in what it knows, asks for the rest once and says what is missing.
+- **Reports on the official form.** A DORA report is the law's own numbered
+  fields (Implementing Regulation 2025/302), a UK report the fields of the FCA's
+  and the PRA's online form, in their order and wording. Corvin fills in what
+  it knows, asks for the rest once and says what is missing.
 - **A second person for the risky calls.** A borderline "not reportable", a
   recorded submission, a clock override and an erasure each need someone else
   to agree.
@@ -59,7 +62,10 @@ does not contain or fix incidents: your incident-response tools keep doing that.
 - **Ready for a bad day.** Blank report forms and the authority contacts can
   be printed beforehand, and a dead alert channel or a stopped signer shows on
   the page.
-- **Tested.** Over 1,000 tests on SQLite and Postgres with 97% coverage, plus a
+- **For UK firms too.** Banks, insurers, payment firms and every other firm the
+  FCA authorises get the rules that start on 18 March 2027, with their own
+  questions, deadlines and form.
+- **Tested.** Over 1,600 tests on SQLite and Postgres with 97% coverage, plus a
   JavaScript cross-check of the hash format, all in CI. A table ties
   [each legal rule to its article and its test](docs/rules.md).
 
@@ -126,10 +132,19 @@ disagree on what counts, who to tell, and when the clock started:
 | **NIS2** (Dir. 2022/2555) | Severe operational/financial disruption, or considerable damage to others | Early warning **24h** · Notification **72h** · Final **1 month** (Art. 23(4)) | Awareness by the Directive; detection in Finland (Act 124/2025 s. 11(2)). The final report runs from the notification actually submitted |
 | **GDPR** (Art. 33 and 34) | Personal data breach not unlikely to risk individuals | Supervisory authority **72h** · Data subjects *without undue delay* if high risk | Awareness |
 
+A UK firm has its regulators' rules in the place of DORA and NIS2, from 18
+March 2027:
+
+| Rules | Reportable when... | Clocks | Runs from |
+|---|---|---|---|
+| **FCA and PRA** (SUP 15.18, Regulatory Reporting 25) | A service to someone outside the firm, or their data, is affected AND there is a risk of intolerable harm to consumers, or to the firm's soundness or the market. No figures: a person judges | First *as soon as practicable*: **24h** expected, **4h** for payment services · Update after a significant change · Final **30 working days** | The decision that it is reportable, detection for payment services; the final report from the day it was resolved |
+
 One incident can be reportable under more than one regime at the same time:
 a DORA major incident can also be a GDPR personal data breach. For financial
 entities covered by DORA, NIS2 incident reporting gives way to DORA (NIS2
-Art. 4(1)), so which regimes apply depends on the entity. Existing GRC tools are registers someone types into after the fact. Corvin is
+Art. 4(1)), so which regimes apply depends on the entity.
+
+Existing GRC tools are registers someone types into after the fact. Corvin is
 the bridge from the SOC: intake, classification, and deadline math happen
 automatically; a **named human** confirms before anything becomes authoritative;
 the tool drafts and exports, and a person submits.
