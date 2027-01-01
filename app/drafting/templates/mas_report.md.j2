@@ -1,0 +1,21 @@
+# Incident Report to MAS: {{ mas.report }}
+
+**Report to:** the Monetary Authority of Singapore (MAS), through MAS-Tx
+{% if mas.review_officer %}
+**Review officer:** {{ mas.review_officer }}
+{% endif %}
+**Form:** the fields of MAS's Incident Reporting Template, {{ mas.version }}. Times are in Singapore time.
+
+{{ form }}
+
+## Time Limit
+- Due: {{ mas.due | ph('when this report is due') }}
+{% if deadline_basis %}
+- Basis: {{ deadline_basis }}
+{% endif %}
+
+## Confirmation
+This report was reviewed and confirmed by: {{ confirmed_by | ph('name and role of the confirming person') }}
+
+---
+*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an authorized representative of {{ customer.entity_name or 'the firm' }}. Corvin does not submit reports to any authority on the firm's behalf.*

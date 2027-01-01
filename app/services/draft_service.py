@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
 from ..clocks.utils import ensure_utc
-from ..drafting import generate_draft
+from ..drafting import generate_draft, mas_form
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders, quoted
 from ..laws import MAS_INCIDENT, UK_INCIDENT, law_name, regulators
@@ -261,6 +261,14 @@ def _build_context(
         }
         if framework == UK_INCIDENT
         else None,
+        "mas": {
+            "report": STAGE_LABEL[stage],
+            "review_officer": quoted(customer.sg_review_officer),
+            "version": mas_form.VERSION,
+            "due": mas_form.time_text(deadline.due_at) if deadline else None,
+        }
+        if framework == MAS_INCIDENT
+        else None,
         "confirmed_by": confirmed_by,
     }
 
@@ -305,7 +313,7 @@ def generate_incident_draft(
         if reportable and (why := duty_service.uk_not_yet(incident, confirmed_run, stage)):
             raise DraftNotAllowedError(why)
         if reportable and framework == MAS_INCIDENT:
-            raise DraftNotAllowedError("Corvin can't write this report yet: use the template on MAS-Tx")
+            raise DraftNotAllowedError("MAS expects an initial report since 1 February 2026, not before")
         raise DraftNotAllowedError(
             f"Incident is not confirmed as reportable under {law_name(framework)}; nothing to notify"
         )

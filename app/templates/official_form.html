@@ -16,6 +16,7 @@
     {% if entry.source == 'Settings' and can('change_settings') %}<a class="muted" href="/settings#report-form">Settings</a>
     {% elif entry.source == 'Settings' %}<span class="muted">Settings</span>
     {% elif entry.source == 'Facts' %}<a class="muted" href="/incidents/{{ incident.id }}#facts">Facts</a>
+    {% elif entry.source == 'Phone call' %}<a class="muted" href="/incidents/{{ incident.id }}#mas-call">Phone call to MAS</a>
     {% elif entry.source == 'Field 4.2' %}<span class="muted">Follows from field 4.2</span>{% endif %}</dd>
 </div>
 {% endmacro %}
@@ -103,7 +104,7 @@
     <p class="breadcrumb"><a href="/incidents/{{ incident.id }}#drafts">{{ incident.title }}</a></p>
     <h1>{{ form.name }}</h1>
     <p class="muted">{{ form.about }} Corvin fills in what it knows; answer the rest here once and
-      {{ form.used_by }} uses it.</p>
+      {{ form.used_by }} it.</p>
   </div>
 </div>
 {% endblock %}
@@ -125,6 +126,7 @@
       {% elif entry.source == 'Settings' and can('change_settings') %}<a href="/settings#report-form">{{ name }}</a> <span class="muted">in Settings</span>
       {% elif entry.source == 'Settings' %}{{ name }} <span class="muted">in Settings: ask an admin</span>
       {% elif entry.source == 'Facts' %}<a href="/incidents/{{ incident.id }}#facts">{{ name }}</a> <span class="muted">in the facts</span>
+      {% elif entry.source == 'Phone call' %}<a href="/incidents/{{ incident.id }}#mas-call">{{ name }}</a> <span class="muted">once the phone call is recorded</span>
       {% else %}{{ name }}{% endif %}</li>
     {% endfor %}
   </ul>
@@ -143,7 +145,7 @@
   {% set now_due = section.fields|selectattr('field.key', 'in', due)|list|length > 0 %}
   <section class="card" aria-labelledby="section-{{ loop.index }}">
     <h2 id="section-{{ loop.index }}">{{ section.title }}</h2>
-    {% if not now_due %}<p class="muted">Not part of the {{ report|lower }}. Answers given early wait for their own report.</p>{% endif %}
+    {% if section.questions and not now_due %}<p class="muted">{{ form.early.format(report=report|lower) }}</p>{% endif %}
     {% if section.ready %}
     <details{{ ' open' if section.ready|selectattr('missing')|list and now_due }}>
       <summary>Filled in by Corvin ({{ counted(section.ready) }})</summary>
@@ -157,10 +159,10 @@
     {% if section.questions %}
     {% if not now_due %}<details{{ ' open' if section.questions|selectattr('field.key', 'in', errors)|list }}><summary>Answer early ({{ counted(section.questions) }})</summary>{% endif %}
     {% for block in section.blocks %}
-    {% if block.title and block.shown %}<h3>{{ block.title }}</h3>{% endif %}
+    {% if block.title and (block.shown or not now_due) %}<h3>{{ block.title }}</h3>{% endif %}
     {% for entry in block.shown %}{{ asked(entry) }}{% endfor %}
     {% if block.early %}
-    {% if now_due %}<details><summary>{% if block.title and not block.shown %}Add another affected business service{% else %}Answer early: for a later report ({{ counted(block.early) }}){% endif %}</summary>{% endif %}
+    {% if now_due %}<details><summary>{% if block.title and not block.shown and not block.title.endswith(' 1') %}Add another {{ block.title.rstrip('0123456789 ')|lower }}{% else %}{{ block.title ~ '. ' if block.title and not block.shown }}Answer early: {{ form.early_rest }} ({{ counted(block.early) }}){% endif %}</summary>{% endif %}
       {% for entry in block.early %}{{ asked(entry) }}{% endfor %}
     {% if now_due %}</details>{% endif %}
     {% endif %}

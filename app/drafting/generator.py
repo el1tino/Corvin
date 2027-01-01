@@ -32,6 +32,8 @@ TEMPLATE_BY_STAGE = {
     "uk_initial": "uk_report.md.j2",
     "uk_intermediate": "uk_report.md.j2",
     "uk_final": "uk_report.md.j2",
+    "mas_initial": "mas_report.md.j2",
+    "mas_final": "mas_report.md.j2",
     "dora_clients": "dora_clients.md.j2",
     "dora_withdrawal": "dora_withdrawal.md.j2",
     "dora_delay": "dora_delay.md.j2",

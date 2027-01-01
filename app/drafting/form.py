@@ -1,22 +1,24 @@
 """What the official report forms have in common: the fields, what a person
 may type in them, and a filled-in form as text.
 
-The forms are dora_form.py (DORA) and uk_form.py (the FCA and the PRA). Each
-is one list of fields, which drives the page where people fill it in, the
-check of what they typed, the reports and the blank forms on paper.
+The forms are dora_form.py (DORA), uk_form.py (the FCA and the PRA) and
+mas_form.py (MAS). Each is one list of fields, which drives the page where
+people fill it in, the check of what they typed, the reports and the blank
+forms on paper.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
-from ..plain_text import readable
+from ..plain_text import readable, sentence_case
 from ..schemas.base import CLOCK_SKEW, Time
 
 YES, NO = "Yes", "No"
@@ -34,6 +36,7 @@ class FormField:
     only_if: str = ""
     choices: tuple[str, ...] = ()
     help: str = ""
+    part: str = ""  # of the form, as its page shows it
 
     @property
     def title(self) -> str:
@@ -80,6 +83,24 @@ class Entry:
     @property
     def missing(self) -> bool:
         return self.text is None and self.needed is True
+
+
+def rows_shown(answers: Iterable[str], name: str, most: int) -> tuple[list[int], int]:
+    """A part of the form that is filled in once for each system or service,
+    with fields called "name1.x", "name2.x": which rows have an answer, and
+    the next empty one (0 when there is no room for another)."""
+    answers = list(answers)
+    used = [n for n in range(1, most + 1) if any(key.startswith(f"{name}{n}.") for key in answers)]
+    return used, next((n for n in range(1, most + 1) if n not in used), 0)
+
+
+def grouped(choices: tuple[str, ...], separator: str) -> list[tuple[str, list[tuple[str, str]]]]:
+    """A long list by the first part of its answers: (heading, [(answer, label)])."""
+    groups: dict[str, list[tuple[str, str]]] = {}
+    for choice in choices:
+        kind, found, label = choice.partition(separator)
+        groups.setdefault(kind if found else "", []).append((choice, label if found else choice))
+    return list(groups.items())
 
 
 # --- what a person typed -------------------------------------------------------------
@@ -143,6 +164,33 @@ def amount(_field: FormField, value: Any) -> int | float:
     return float(found.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
+def percent(field: FormField, value: Any) -> int:
+    share = whole_number(field, value)
+    if share > 100:
+        raise AnswerError("give a whole number from 0 to 100")
+    return share
+
+
+_DATED = re.compile(r"(\d{4}-\d{2}-\d{2})[\s:,.-]+(\S.*)")
+
+
+def actions(_field: FormField, value: Any) -> str | None:
+    """What will be done, one on a line, each with its date."""
+    done = []
+    for line in (written(value, MAX_LENGTH["text"]) or "").splitlines():
+        if not line.strip():
+            continue
+        found = _DATED.fullmatch(line.strip())
+        try:
+            when = date.fromisoformat(found[1]) if found else None
+        except ValueError:
+            when = None
+        if found is None or when is None:
+            raise AnswerError("start each line with the date it will be done, e.g. 2027-05-01 Add a server")
+        done.append(f"{when}: {found[2]}")
+    return "\n".join(done) or None
+
+
 def any_time(_field: FormField, value: Any) -> str:
     try:
         return _TIME.validate_python(value).astimezone(UTC).isoformat(timespec="seconds")
@@ -175,8 +223,9 @@ def several(field: FormField, value: Any) -> list[str]:
     chosen = [value] if isinstance(value, str) else value
     if not isinstance(chosen, list) or any(c not in field.choices for c in chosen):
         raise AnswerError(f"choose from: {'; '.join(field.choices)}")
-    if "None" in chosen and len(set(chosen)) > 1:
-        raise AnswerError("'None' goes with no other answer")
+    for alone in ("None", "Not Applicable"):
+        if alone in chosen and len(set(chosen)) > 1:
+            raise AnswerError(f"'{alone}' goes with no other answer")
     return [c for c in field.choices if c in chosen]
 
 
@@ -215,6 +264,20 @@ def body(entries: list[Entry]) -> list[str]:
         else:
             out.append(f"- **{field.lead}** {entry.text}")
     return out
+
+
+def report(entries: list[Entry]) -> str:
+    """The form as text. What is empty for a reason is named at the end, so
+    the reader can check it."""
+    out = body(entries)
+    empty: dict[str, list[str]] = {}
+    for entry in entries:
+        if entry.text is None and not entry.missing:
+            empty.setdefault(entry.why, []).append(entry.field.label)
+    if empty:
+        out += ["", "## Fields left empty"]
+        out += [f"- {sentence_case(why)}: {'; '.join(names)}" for why, names in empty.items()]
+    return "\n".join(out)
 
 
 def on_paper(field: FormField, known: str | None, how: str) -> list[str]:

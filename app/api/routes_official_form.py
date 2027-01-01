@@ -36,7 +36,7 @@ _YES_NO = {True: "yes", False: "no"}
 @dataclass
 class Block:
     """Questions that belong together: a whole part of the form, or one
-    affected business service in it."""
+    row of it, such as an affected service."""
 
     title: str
     shown: list[Entry] = field(default_factory=list)
@@ -142,6 +142,7 @@ def _page(
 
 @router.get("/incidents/{incident_id}/dora-form")
 @router.get("/incidents/{incident_id}/uk-form")
+@router.get("/incidents/{incident_id}/mas-form")
 def form_page(
     incident_id: str,
     request: Request,
@@ -161,6 +162,7 @@ def form_page(
 
 @router.post("/incidents/{incident_id}/dora-form")
 @router.post("/incidents/{incident_id}/uk-form")
+@router.post("/incidents/{incident_id}/mas-form")
 def form_submit(
     incident_id: str,
     request: Request,
