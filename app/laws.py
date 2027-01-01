@@ -23,6 +23,9 @@ UK_INCIDENT = "uk_incident"
 MAS_INCIDENT = "mas_incident"
 PDPA = "pdpa"
 EU_LAWS = ("dora", "nis2", "gdpr")
+# Their deadlines do without an awareness time: they count from detecting or
+# discovering the incident, or from a decision.
+WITHOUT_AWARENESS = (UK_INCIDENT, MAS_INCIDENT, PDPA)
 
 _NAMES = {UK_INCIDENT: "FCA/PRA", MAS_INCIDENT: "MAS"}
 
@@ -163,6 +166,12 @@ def mismatch(entity_type: str | None, member_state: str | None) -> str | None:
                 "EU law does not apply there"
             )
     return None
+
+
+def mas_notice(profile: Mapping[str, Any]) -> str | None:
+    """The MAS notice a firm is under, by its number."""
+    firm = SG_FIRMS.get(profile.get("entity_type") or "")
+    return firm.notice if firm else None
 
 
 # --- the UK's rules for operational incidents --------------------------------------

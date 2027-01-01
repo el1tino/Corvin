@@ -1,0 +1,42 @@
+version: 1
+framework: mas_incident
+applies_from: 2024-05-10  # the effective date of MAS's notices
+title: "Relevant incident under MAS's Notices on Technology Risk Management (banks: FSM-N05, paragraph 2)"
+disclaimer: >
+  The notices set no figures. A relevant incident is a system malfunction or
+  an IT security incident that has a severe and widespread impact on the
+  firm's operations or materially impacts its service to customers, so each
+  answer is a person's judgement. The examples next to the questions are from
+  MAS's own FAQ on the notices.
+combinator: all  # not used: `decision` below combines the rules
+rules:
+  - id: mas_incident.malfunction_or_security_incident
+    description: >
+      A critical system failed, or there was a security breach: of a critical
+      system, or one that compromises customer information.
+    logic:
+      {field: mas_system_or_security, op: is_true}
+
+  - id: mas_incident.operations
+    description: >
+      It has a severe and widespread impact on the firm's operations.
+    logic:
+      {field: mas_operations_impact, op: is_true}
+
+  - id: mas_incident.customers
+    description: >
+      It materially impacts the firm's service to its customers.
+    logic:
+      {field: mas_customer_impact, op: is_true}
+
+decision:
+  all:
+    - {rule: mas_incident.malfunction_or_security_incident}
+    - any:
+        - {rule: mas_incident.operations}
+        - {rule: mas_incident.customers}
+
+outcome:
+  reportable_label: "Relevant incident to report to MAS"
+  not_reportable_label: "Not reportable to MAS on the data provided"
+  needs_human_input_label: "Cannot tell without more information"

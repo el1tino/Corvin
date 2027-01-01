@@ -150,6 +150,8 @@ The numbers are the ones the code refers to.
 | | Who decides that people at high risk need not be told of a breach one by one? | A compliance user or an admin names the condition of GDPR Article 34(3) and writes why, and a second one agrees; the emergency path applies as for the other checks |
 | | May Corvin show a UK payment firm the 4 hours when payments may not be affected? | Yes, unless a person answers that payment services are not affected (SUP 15.14.18DD does not say that they must be) |
 | | Should Corvin record the review after a major incident? | Yes, because DORA Article 13(2) requires one: short answers, or only the day and where the review is kept when the team writes it in another tool. An incident without it is closed only by compliance, with a reason. A UK firm writes it once, on the regulators' form |
+| | When does MAS's hour start? | When the incident was detected, the stricter reading of MAS's FAQ (answers 12 and 14). A later time of discovery is recorded with a reason and counts once a second person agrees |
+| | Must the phone call to MAS wait for an approval? | No. Anyone who may record a report as sent makes and records it, before any decision, and a second person checks the record afterwards. The written reports keep their approval |
 | | Which timestamp authority? | Sectigo as the documented example; off until a deployment sets one |
 | | May production run on SQLite? | No: only Postgres refuses changes to the audit trail |
 

@@ -72,6 +72,7 @@ from ..services import (
     incident_service,
     individuals_service,
     lease_service,
+    mas_call_service,
     next_step_service,
     permissions,
     post_incident_service,
@@ -796,7 +797,13 @@ def incident_detail(
         no_awareness_note=clock_service.no_awareness_note(incident, provisional),
         waits_for_awareness=clock_service.waits_for_awareness(incident, profile),
         decide_note=clock_service.decide_note(incident, profile),
-        uk=_uk_reports(incident, confirmed_run, clocks.get(UK_INCIDENT)),
+        uk=_uk_reports(incident, confirmed_run),
+        later_final=_later_final(incident, clocks),
+        mas_call=(mas_call := _mas_call(incident, profile, config, now)),
+        # When it was detected, while MAS's deadlines run from that or from later.
+        mas_discovery=clock_service.first_detected(incident)[1] if mas_call and mas_call["state"] else None,
+        # The record of a phone call is on its own card.
+        drafts=[draft for draft in incident.drafts if not draft.is_call],
         after=_review_after(incident, confirmed_run, now),
         missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
@@ -845,14 +852,37 @@ def incident_detail(
     )
 
 
-def _uk_reports(incident: Incident, run, clock) -> dict[str, Any]:
+def _uk_reports(incident: Incident, run) -> dict[str, Any]:
     """What the page says about the UK's reports besides their deadlines."""
-    window = incident_service.final_report_to_put_off(incident, clock)
     return {
         "phased": bool(run) and duty_service.sends_detailed_report(incident, run),
-        # The days that can be given for a later final report.
-        "later_final": (window[0] + timedelta(days=1), window[1]) if window else None,
         "withdrawal": duty_service.uk_withdrawal_note(incident, run),
+    }
+
+
+def _later_final(incident: Incident, clocks: dict) -> tuple[date, date] | None:
+    """The first and last day that can be given for a later final report."""
+    window = incident_service.final_report_to_put_off(incident, clocks)
+    return (window[0] + timedelta(days=1), window[1]) if window else None
+
+
+def _mas_call(
+    incident: Incident, profile: dict, config: CustomerConfig, now: datetime
+) -> dict[str, Any] | None:
+    """The phone call to MAS: what to say, or the record of it."""
+    state = mas_call_service.state(incident, profile)
+    records_of_calls = mas_call_service.calls(incident)
+    if state is None and not records_of_calls:
+        return None
+    return {
+        "state": state,
+        "notice": laws.mas_notice(incident.regulatory_profile or profile),
+        "sheet": mas_call_service.sheet(incident, config, now=now),
+        "records": [
+            {"call": call, "state": approval_service.submission_state(incident, call)}
+            for call in records_of_calls
+        ],
+        "not_serious": mas_call_service.not_serious_after_all(incident),
     }
 
 
@@ -1055,7 +1085,7 @@ def incident_later_final(
     db: Session = Depends(get_db),
     user: User = Depends(page_permission(Action.EDIT_FACTS)),
 ):
-    """Give a later day for the UK final report, for a second person to agree to."""
+    """Give a later day for the final report, for a second person to agree to."""
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
@@ -1076,6 +1106,70 @@ def incident_later_final(
         msg="A second person is asked to agree. Until then the final report is due as before",
         at="checks",
     )
+
+
+@router.post("/incidents/{incident_id}/later-discovery")
+def incident_later_discovery(
+    incident_id: str,
+    form: FormData = Depends(posted_form),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.EDIT_FACTS)),
+):
+    """Give the time the firm found out how serious the incident is, for
+    MAS's deadlines and for a second person to agree to."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    page = f"/incidents/{incident.id}"
+    try:
+        discovered_at = form_times.read(form, "discovered_at")
+        if discovered_at is None:
+            raise ValueError("Give the time")
+        held = incident_service.record_discovery(
+            db, incident, discovered_at=discovered_at, actor=user, reason=text(form, "reason")
+        )
+    except (ValueError, approval_service.ApprovalReasonError) as exc:
+        return redirect(page, err=f"Nothing saved. {exc}", at="times")
+    if held is None:
+        return redirect(page, msg="Saved. MAS's deadlines run from this time", at="deadlines")
+    return redirect(
+        page,
+        msg=(
+            "A second person is asked to agree to the time of discovery. "
+            "Until then the earlier deadlines stand"
+        ),
+        at="checks",
+    )
+
+
+@router.post("/incidents/{incident_id}/mas-call")
+def incident_mas_call(
+    incident_id: str,
+    form: FormData = Depends(posted_form),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.RECORD_SUBMISSION)),
+):
+    """Record the phone call to MAS."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    page = f"/incidents/{incident.id}"
+    try:
+        called_at = form_times.read(form, "called_at") or datetime.now(UTC)
+        mas_call_service.record(
+            db,
+            incident,
+            called_at=called_at,
+            caller=text(form, "caller"),
+            answered_by=text(form, "answered_by"),
+            note=text(form, "note"),
+            actor=user,
+        )
+    except draft_service.AlreadySubmittedError as exc:
+        return redirect(page, msg=f"{exc}: nothing more was recorded", at="mas-call")
+    except (form_times.FormTimeError, draft_service.DraftNotAllowedError) as exc:
+        return redirect(page, err=f"Nothing recorded. {exc}", at="mas-call")
+    return redirect(page, msg="Call recorded. A second person is asked to check it", at="mas-call")
 
 
 @router.post("/incidents/{incident_id}/post-incident-review")

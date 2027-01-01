@@ -23,7 +23,7 @@ from ..clocks.utils import ensure_utc
 from ..drafting import generate_draft
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders, quoted
-from ..laws import UK_INCIDENT, law_name, regulators
+from ..laws import MAS_INCIDENT, UK_INCIDENT, law_name, regulators
 from ..models import (
     AuditEvent,
     ClassificationRun,
@@ -53,6 +53,7 @@ from .clock_service import (
     DELAY_NOTICE,
     FRAMEWORK_STAGES,
     INDIVIDUALS,
+    MAS_CALL,
     NOTICES,
     STAGE_LABEL,
     WITHDRAWAL,
@@ -125,6 +126,14 @@ def _require_confirmed(confirmed_run: ClassificationRun | None) -> Classificatio
     if confirmed_run is None:
         raise DraftNotAllowedError("Classification must be confirmed by a named human first")
     return confirmed_run
+
+
+def _refuse_call(draft: Draft) -> None:
+    if draft.is_call:
+        raise DraftNotAllowedError(
+            "This is the record of a phone call, not a text that was sent. If it is wrong, the second person "
+            "who checks it disagrees, and the call is recorded again"
+        )
 
 
 def _next_version(incident: Incident, stage: str) -> int:
@@ -287,12 +296,16 @@ def generate_incident_draft(
     notice = stage in NOTICES and stage.startswith(framework)
     if not notice and stage not in FRAMEWORK_STAGES.get(framework, ()):
         raise DraftNotAllowedError(f"Unknown framework/stage combination: {framework}/{stage}")
+    if stage == MAS_CALL:
+        raise DraftNotAllowedError("The phone call is not drafted: make it, and then record it")
     if stage not in duty_service.available_stages(incident, confirmed_run).get(framework, ()):
         if notice:
             raise DraftNotAllowedError(NOTICE_NOT_NEEDED[stage])
         reportable = confirmed_run.results.get(framework, {}).get("result") == "reportable"
         if reportable and (why := duty_service.uk_not_yet(incident, confirmed_run, stage)):
             raise DraftNotAllowedError(why)
+        if reportable and framework == MAS_INCIDENT:
+            raise DraftNotAllowedError("Corvin can't write this report yet: use the template on MAS-Tx")
         raise DraftNotAllowedError(
             f"Incident is not confirmed as reportable under {law_name(framework)}; nothing to notify"
         )
@@ -465,6 +478,7 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
     edit. The submitted version stays exactly as it was sent."""
     permissions.require(actor, Action.START_CORRECTION)
     incident_lock.hold(db, draft.incident_id)
+    _refuse_call(draft)
     if draft.submitted_at is None:
         raise DraftNotAllowedError("Only a submitted draft needs a correction; edit this one directly")
     correction = Draft(
@@ -519,6 +533,7 @@ def export_draft(
 ) -> bytes:
     permissions.require(actor, Action.EXPORT_DRAFT)
     incident_lock.hold(db, incident.id)
+    _refuse_call(draft)
     _require_confirmed(_confirmed_run(incident))
     _refuse_unaccepted_ai_text(draft)
     if fmt not in MEDIA_TYPES:
@@ -740,6 +755,7 @@ def record_authority_answer(
     if outcome not in ANSWERS:
         raise ValueError(f"outcome must be one of {', '.join(ANSWERS)}")
     incident_lock.hold(db, draft.incident_id)
+    _refuse_call(draft)
     if not draft.to_authority and outcome != "receipt":
         raise DraftNotAllowedError(f"This went to {draft.receiver}, not to the authority")
     if draft.status is not DraftStatus.SUBMITTED:

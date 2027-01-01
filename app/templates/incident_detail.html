@@ -74,6 +74,23 @@
           </select>
         </div>
 {% endmacro %}
+{% macro later_final_form(when, why, summary) %}
+  {% if later_final and can('edit_facts') and not locked %}
+  <details id="expected-final">
+    <summary>{{ summary }}</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/later-final">
+      <label for="expected-on">{{ when }}</label>
+      <input id="expected-on" type="date" name="expected_on" required min="{{ later_final[0] }}" max="{{ later_final[1] }}">
+      <label for="later-final-reason">{{ why }}</label>
+      <textarea id="later-final-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}"
+                maxlength="5000" aria-describedby="later-final-help"></textarea>
+      <p class="field-msg" id="later-final-help">At least {{ min_reason_length }} characters. A second person has to
+        agree; until then the final report is due as before.</p>
+      <button class="btn secondary" type="submit">Ask for the later day</button>
+    </form>
+  </details>
+  {% endif %}
+{% endmacro %}
 {% macro in_utc(at) %}{% if tz != 'UTC' %}
           <span class="deadline-note">{{ at|localtime('UTC') }}</span>{% endif %}{% endmacro %}
 
@@ -93,12 +110,13 @@
 <div class="case">
 <nav class="section-links" aria-label="On this page">
   <a href="#times">Times</a>
+  {% if mas_call %}<a href="#mas-call">Phone call to MAS</a>{% endif %}
   {% if incident.review_opened_at %}<a href="#review">Review</a>{% endif %}
   <a href="#facts">Facts</a>
   <a href="#classification">Classification</a>
   {% if checks %}<a href="#checks">Second-person checks</a>{% endif %}
   {% if provisional or decide_note or (confirmed_run and clocks) %}<a href="#deadlines">Deadlines</a>{% endif %}
-  {% if available_stages or incident.drafts %}<a href="#drafts">Drafts</a>{% endif %}
+  {% if available_stages or drafts %}<a href="#drafts">Drafts</a>{% endif %}
   {% if after %}<a href="#post-incident">Review after the incident</a>{% endif %}
   {% if reminders %}<a href="#reminders">Reminders</a>{% endif %}
   <a href="#profile">Regulatory profile</a>
@@ -121,6 +139,10 @@
     <dd>{{ incident.received_at|localtime(tz) }} <span class="muted">from {{ incident.source_system }}</span></dd>
     <dt>The sender's claims</dt>
     <dd>detected {{ incident.claimed_detected_at|localtime(tz) }}, aware {{ incident.claimed_awareness_at|localtime(tz) }}</dd>
+    {% endif %}
+    {% if incident.mas_discovered_at %}
+    <dt>Found to be serious</dt>
+    <dd>{{ incident.mas_discovered_at|localtime(tz) }} <span class="muted">(MAS's deadlines run from this)</span></dd>
     {% endif %}
     <dt>First classification confirmed</dt>
     <dd>{{ incident.classification_confirmed_at|localtime(tz) }}</dd>
@@ -164,7 +186,7 @@
         {{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="awareness-at") }}
         {{ zone_choice(tz, id="awareness-zone") }}
       </div>
-      {% if incident.classification_confirmed_at %}
+      {% if incident.classification_confirmed_at or mas_discovery %}
       <label for="awareness-reason">Reason, if the new time moves a deadline later</label>
       <textarea id="awareness-reason" name="change_reason" rows="2" maxlength="5000"></textarea>
       {% endif %}
@@ -178,6 +200,24 @@
     </form>
   </details>
   {% endif %}
+  {% if mas_discovery and can('edit_facts') and not locked %}
+  <details class="awareness-form">
+    <summary>It only became clear later how serious it is</summary>
+    <p>MAS's deadlines run from discovering the incident, which Corvin takes as detecting it: {{ mas_discovery|localtime(tz) }}.
+      MAS's FAQ on its notices (answer 12) lets you notify once you have ascertained that the incident meets the
+      criteria. Give that time if it was later. A second person has to agree; until then the earlier deadlines stand.</p>
+    <form method="post" action="/incidents/{{ incident.id }}/later-discovery">
+      <div class="time-row">
+        {{ time_box("discovered_at", "Found to be serious", tz, incident.mas_discovered_at, id="discovered-at") }}
+        {{ zone_choice(tz, id="discovered-zone") }}
+      </div>
+      <label for="discovery-reason">Why was it not clear before?</label>
+      <textarea id="discovery-reason" name="reason" rows="2" maxlength="5000" aria-describedby="discovery-help"></textarea>
+      <p class="field-msg" id="discovery-help">At least {{ min_reason_length }} characters. Not needed to go back to an earlier time.</p>
+      <button class="btn secondary" type="submit">Save this time</button>
+    </form>
+  </details>
+  {% endif %}
   <p class="muted mb-0">These times are kept apart because each deadline runs from a different one. Every
     deadline below says which.</p>
   {% if incident.closure_exception and open_obligations %}
@@ -185,6 +225,8 @@
     apply and reminders keep running until each submission is recorded.</p>
   {% endif %}
 </section>
+
+{% if mas_call %}{% include "_mas_call.html" %}{% endif %}
 
 {% if combined_from %}
 <section class="card" id="repeats" aria-labelledby="repeats-heading">
@@ -300,7 +342,7 @@
         {{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="edit-awareness_at") }}
         {{ zone_choice(tz, id="edit-zone") }}
       </div>
-      {% if incident.classification_confirmed_at %}
+      {% if incident.classification_confirmed_at or mas_discovery %}
       <div class="field">
         <label for="edit-change_reason">Reason for a new {{ 'time, or a new answer on payment services' if 'uk_incident' in clocks else 'detection or awareness time' }}</label>
         <textarea id="edit-change_reason" name="change_reason" rows="2" maxlength="5000"
@@ -427,7 +469,8 @@
       {% for p in provisional %}
       {% set result = latest_run.results.get(p.framework, {}).get('result') if latest_run else None %}
       <tr>
-        <th scope="row">{{ p.framework|law }} {{ p.deadline.label|lower }} <em class="muted">(provisional)</em></th>
+        <th scope="row">{{ p.framework|law }} {{ p.deadline.label|lower }} <em class="muted">(provisional)</em>
+          {% if (p.framework, p.deadline.label) in unchecked %}<br><span class="badge badge-check-waiting">recorded, not checked</span>{% endif %}</th>
         <td class="deadline" data-label="Earliest due ({{ tz }})">{{ p.deadline.due_at|localtime(tz) }}{{ in_utc(p.deadline.due_at) }}</td>
         <td class="deadline{{ ' passed' if p.deadline.due_at < now }}" data-label="Remaining">{{ provisional_due(p.deadline.due_at, now) }}</td>
         <td data-label="{{ result_label }}">{% if result %}<span class="badge badge-{{ result }}">{{ result.replace('_',' ') }}</span>{% else %}<span class="muted">not classified</span>{% endif %}</td>
@@ -495,21 +538,10 @@
     cause, the impact gets significantly worse, another authority's threshold is met, you start a continuity or
     recovery plan, or it is resolved (FG26/3, 7.10). The final report is due 30 working days after the day it is
     resolved.</p>
-  {% if uk.later_final and can('edit_facts') and not locked %}
-  <details id="expected-final">
-    <summary>The final report can't be ready in time</summary>
-    <form method="post" action="/incidents/{{ incident.id }}/later-final">
-      <label for="expected-on">When will it be sent?</label>
-      <input id="expected-on" type="date" name="expected_on" required min="{{ uk.later_final[0] }}" max="{{ uk.later_final[1] }}">
-      <label for="later-final-reason">Why is it impracticable sooner?</label>
-      <textarea id="later-final-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}"
-                maxlength="5000" aria-describedby="later-final-help"></textarea>
-      <p class="field-msg" id="later-final-help">At least {{ min_reason_length }} characters. A second person has to
-        agree; until then the final report is due as before.</p>
-      <button class="btn secondary" type="submit">Ask for the later day</button>
-    </form>
-  </details>
+  {{ later_final_form("When will it be sent?", "Why is it impracticable sooner?", "The final report can't be ready in time") }}
   {% endif %}
+  {% if fw == 'mas_incident' %}
+  {{ later_final_form("The day MAS allowed", "Who at MAS allowed it, when, and why?", "MAS allowed more time for the final report") }}
   {% endif %}
   {% if fw == 'dora' and report_to_delay %}
   <p class="muted">{% if report_to_delay.label in delays_told %}The authority was told on
@@ -529,7 +561,7 @@
 {% endif %}
 </div>
 
-{% if available_stages or incident.drafts %}
+{% if available_stages or drafts %}
 <section class="card" id="drafts" aria-labelledby="drafts-heading">
   <h2 id="drafts-heading">Draft notifications</h2>
   <p class="muted">Drafts are filled verbatim from the facts above; anything unknown is left as a visible
@@ -602,7 +634,7 @@
   {% endif %}
   {% endfor %}
 
-  {% for draft in incident.drafts|sort(attribute='created_at', reverse=True) %}
+  {% for draft in drafts|sort(attribute='created_at', reverse=True) %}
   <div class="card card-soft" id="draft-{{ draft.id }}">
     {% set life = draft.lifecycle %}
     <strong>{{ draft_name(draft) }}</strong>

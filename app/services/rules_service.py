@@ -29,17 +29,24 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..clocks import dora, gdpr, nis2, uk
+from ..clocks import dora, gdpr, mas, nis2, uk
 from ..clocks.start_dates import Version, in_force, legal_day
 from ..clocks.utils import add_calendar_month, ensure_utc
-from ..laws import UK_INCIDENT, law_name
+from ..laws import MAS_INCIDENT, UK_INCIDENT, law_name
 from ..models import AuditEvent, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line
 from ..rules_engine import load_ruleset_versions
 from ..rules_engine.models import RuleSet
 from ..schemas.config import REGIMES
-from . import applicability_service, duty_service, permissions, profile_service, uk_service
+from . import (
+    applicability_service,
+    clock_service,
+    duty_service,
+    permissions,
+    profile_service,
+    uk_service,
+)
 from .permissions import Action
 
 # Every version, those that have not started yet included.
@@ -50,6 +57,8 @@ RULESETS: dict[str, tuple[RuleSet, ...]] = load_ruleset_versions()
 
 
 def _decided_at(framework: str, incident: Incident, member_state: str) -> datetime:
+    if framework == MAS_INCIDENT:
+        return clock_service.discovered(incident)[1]
     if framework == "nis2":
         moment = nis2.decided_at(member_state, incident.awareness_at, incident.detected_at)
     else:
@@ -127,6 +136,16 @@ SOURCES: dict[str, list[tuple[str, str]]] = {
             "operational-incident-and-third-party-reporting-policy-statement",
         ),
     ],
+    MAS_INCIDENT: [
+        (
+            "Notice FSM-N05 for banks",
+            "https://www.mas.gov.sg/regulation/notices/notice-fsm-n05",
+        ),
+        (
+            "Circular MAS/TCRS/2025/08",
+            "https://www.mas.gov.sg/regulation/circulars/circular-on-financial-institution-incident-reporting",
+        ),
+    ],
 }
 NATIONAL_NIS2_SOURCES = {
     "FI": ("Finland, Act 124/2025", "https://www.finlex.fi/fi/lainsaadanto/2025/124"),
@@ -199,6 +218,7 @@ def _versions(regime: str, member_state: str, today: date) -> list[LawVersion]:
         "nis2": nis2.limits_in(member_state),
         "gdpr": gdpr.LIMITS,
         UK_INCIDENT: uk.LIMITS,
+        MAS_INCIDENT: mas.LIMITS,
     }[regime]
     rows = [
         LawVersion(
@@ -245,7 +265,8 @@ def overview(db: Session, config: CustomerConfig | None, *, now: datetime | None
 
     laws: list[Law] = []
     for regime in REGIMES:
-        if not applicability.covers(regime):
+        # Singapore's PDPA has no rules here yet (step 5 of its plan).
+        if not applicability.covers(regime) or regime not in RULESETS:
             continue
         versions = _versions(regime, member_state, today)
         check = checks.get(regime)

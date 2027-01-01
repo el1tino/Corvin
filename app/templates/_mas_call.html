@@ -1,0 +1,66 @@
+{# The phone call to MAS (services/mas_call_service.py): what to say and the
+   form to record it, or the record of it. Needs mas_call, incident, tz, can,
+   user and, from _time_fields.html, time_box and zone_choice. #}
+<section class="card" id="mas-call" aria-labelledby="mas-call-heading">
+  {% set sheet = mas_call.sheet %}
+  <h2 id="mas-call-heading">Phone call to MAS</h2>
+  {% if mas_call.state == 'call' %}
+  <p>If this looks serious, phone MAS as soon as possible, and within 1 hour of discovering it
+    (Notice {{ mas_call.notice }}, paragraph 7). The call waits for no classification and no approval.</p>
+  <h3>Who to call</h3>
+  {% if sheet.office_hours %}
+  <p>MAS is open now. Call your review officer: {% if sheet.review_officer %}<strong>{{ sheet.review_officer }}</strong>{% else %}<strong>not set in Settings</strong>{% endif %}.
+    If you can't reach them, call the duty officer: <strong>{{ sheet.duty_line }}</strong>.</p>
+  {% else %}
+  <p>MAS is closed now. Call the duty officer, day or night: <strong>{{ sheet.duty_line }}</strong>.</p>
+  {% endif %}
+  <h3>What to say</h3>
+  <dl class="kv">
+    {% for line in sheet.lines %}
+    <dt>{{ line.label }}</dt><dd>{% if line.value %}{{ line.value }}{% else %}<span class="muted">Corvin does not know this: say it yourself</span>{% endif %}</dd>
+    {% endfor %}
+  </dl>
+  {% if can('record_submission') %}
+  <details class="send-form">
+    <summary>Record the call</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/mas-call" data-unsaved>
+      <div class="grid">
+        {{ time_box("called_at", "When you called", tz, id="called-at", help="Leave empty for now.") }}
+        {{ zone_choice(tz, id="called-zone") }}
+      </div>
+      <div class="grid">
+        <div class="field">
+          <label for="call-caller">Who called</label>
+          <input type="text" id="call-caller" name="caller" required maxlength="200" value="{{ user.full_name }}">
+        </div>
+        <div class="field">
+          <label for="call-answered">Who answered at MAS</label>
+          <input type="text" id="call-answered" name="answered_by" required maxlength="200">
+        </div>
+      </div>
+      <div class="field">
+        <label for="call-note">What MAS said or asked for</label>
+        <textarea id="call-note" name="note" rows="3" maxlength="5000"></textarea>
+      </div>
+      <button class="btn" type="submit">Record the call</button>
+      <p class="muted">A second person checks it afterwards.</p>
+    </form>
+  </details>
+  {% else %}
+  <p class="muted">A compliance user records the call here.</p>
+  {% endif %}
+  {% endif %}
+  {% if mas_call.not_serious %}
+  <p class="flash flash-warn" role="note">MAS was phoned, and the incident was then found not to be one to report. No
+    report is due. Tell your review officer that it was less serious than first thought.</p>
+  {% endif %}
+  {% for record in mas_call.records %}
+  <div class="card card-soft" id="draft-{{ record.call.id }}">
+    <strong>Called {{ record.call.submitted_at|localtime(tz) }}</strong>
+    {% if record.state == 'rejected' %}<span class="badge badge-reportable">a second person disagreed</span>
+    {% elif record.state == 'unchecked' %}<span class="badge badge-check-waiting">recorded, not checked</span>
+    {% else %}<span class="badge badge-confirmed">checked</span>{% endif %}
+    <pre class="draft-text">{{ record.call.content }}</pre>
+  </div>
+  {% endfor %}
+</section>

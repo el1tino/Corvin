@@ -18,7 +18,9 @@ from ..schemas.incident import (
     IncidentFactsUpdate,
     IncidentReopenIn,
     IndividualsExemptionIn,
+    LaterDiscoveryIn,
     LaterFinalReportIn,
+    MasCallIn,
     PostIncidentReviewIn,
     ProfileCorrectionIn,
     ProposalRejectIn,
@@ -26,9 +28,11 @@ from ..schemas.incident import (
 )
 from ..services import (
     approval_service,
+    draft_service,
     erasure_service,
     incident_service,
     individuals_service,
+    mas_call_service,
     post_incident_service,
     profile_service,
     reminder_service,
@@ -226,8 +230,10 @@ def put_off_final_report(
     user: User = Depends(api_permission(Action.EDIT_FACTS)),
 ) -> dict:
     """The UK final report can't be sent within 30 working days: the day it
-    will be, at most 60 after it was resolved, and why (SUP 15.18.9R(2)). A
-    second person has to agree: 202, with the check in `approvals`."""
+    will be, at most 60 after it was resolved, and why (SUP 15.18.9R(2)). Or
+    the later day that MAS allowed for the final report (Notice FSM-N05,
+    paragraph 8). A second person has to agree: 202, with the check in
+    `approvals`."""
     try:
         held = incident_service.put_off_final_report(
             db, incident, expected_on=payload.expected_on, actor=user, reason=payload.reason
@@ -236,6 +242,48 @@ def put_off_final_report(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     if held is not None:
         response.status_code = status.HTTP_202_ACCEPTED
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/later-discovery")
+def record_discovery(
+    payload: LaterDiscoveryIn,
+    response: Response,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
+) -> dict:
+    """A firm under MAS found out later than it detected the incident how
+    serious it is, which MAS's deadlines run from. A second person has to
+    agree: 202, with the check in `approvals`. The detection time takes it back."""
+    try:
+        held = incident_service.record_discovery(
+            db, incident, discovered_at=payload.discovered_at, actor=user, reason=payload.reason
+        )
+    except (incident_service.IncidentInputError, approval_service.ApprovalReasonError) as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if held is not None:
+        response.status_code = status.HTTP_202_ACCEPTED
+    return serialize_incident(incident)
+
+
+@router.post("/{incident_id}/mas-call", status_code=status.HTTP_201_CREATED)
+def record_mas_call(
+    payload: MasCallIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.RECORD_SUBMISSION)),
+) -> dict:
+    """Record the phone call to MAS: when, who called and who answered. It
+    needs no confirmed classification. It counts once a second person checked
+    it, and is then in `drafts` with the stage `mas_call`."""
+    try:
+        mas_call_service.record(db, incident, actor=user, **payload.model_dump())
+    except draft_service.AlreadySubmittedError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except draft_service.DraftNotAllowedError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    db.refresh(incident)
     return serialize_incident(incident)
 
 

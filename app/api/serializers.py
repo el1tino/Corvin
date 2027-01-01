@@ -252,6 +252,10 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "uk_final_expected_on": (
             incident.uk_final_expected_on.isoformat() if incident.uk_final_expected_on else None
         ),
+        # MAS: when the firm found out how serious it is, where a second person
+        # agreed to a later time than detection, and the later day MAS allowed.
+        "mas_discovered_at": iso(incident.mas_discovered_at),
+        "mas_final_allowed_on": iso(incident.mas_final_allowed_on),
         # The review after a major incident (DORA Article 13(2)).
         "post_incident_review": incident.post_incident_review,
         # On a combined incident from the repeat check: the incidents it counts together.

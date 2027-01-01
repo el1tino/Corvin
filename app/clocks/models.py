@@ -74,3 +74,9 @@ class UkClock(FrameworkClock):
     # put off to. None for the short report, or before it is resolved.
     final_due: date | None = None
     final_at_most: date | None = None
+
+
+@dataclass
+class MasClock(FrameworkClock):
+    # The day the final report is due unless MAS allows a later one.
+    final_due: date | None = None

@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, Select, func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
-from ..laws import law_name
+from ..laws import MAS_INCIDENT, law_name
 from ..models import ClassificationRun, CustomerConfig, DraftStatus, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
@@ -106,6 +106,19 @@ def _framework_badges(run: ClassificationRun | None) -> dict[str, dict]:
     return {fw: r for fw, r in run.results.items() if r["result"] not in ("not_reportable", "not_applicable")}
 
 
+PHONE_MAS = "Phone MAS and record the call"
+
+
+def _call_is_next(incident: Incident, provisional: ProvisionalDeadline | None) -> bool:
+    """The hour for MAS's phone call runs, and nobody has recorded the call."""
+    call = (MAS_INCIDENT, clock_service.STAGE_LABEL[clock_service.MAS_CALL])
+    return (
+        provisional is not None
+        and (provisional.framework, provisional.deadline.label) == call
+        and call not in clock_service.unchecked_milestones(incident)
+    )
+
+
 def next_action(
     incident: Incident,
     nearest: OpenDeadline | None,
@@ -148,6 +161,10 @@ def next_action(
     if not latest.is_confirmed and profile_service.run_is_outdated(incident, latest, settings_profile):
         return NextAction("Settings changed: re-run classification", signoff, "classification")
     if not latest.is_confirmed:
+        if latest.results.get(MAS_INCIDENT, {}).get("result") == "reportable" and _call_is_next(
+            incident, provisional
+        ):
+            return NextAction(PHONE_MAS, signoff, "mas-call")
         return NextAction("Confirm classification", signoff, "classification")
     # A "not reportable" decision waiting for a second person (brief item
     # C6), unless a statutory deadline falls before its provisional one.
@@ -181,6 +198,8 @@ def next_action(
     tone = "urgent" if nearest.deadline.due_at < now else "action"
     if (nearest.framework, nearest.deadline.label) in clock_service.unchecked_milestones(incident):
         return NextAction("Check a recorded submission", tone, "checks")
+    if nearest.stage == clock_service.MAS_CALL:
+        return NextAction(PHONE_MAS, tone, "mas-call")
     # Where the stage's drafts are on the way to the authority (brief item H1).
     statuses = {d.status for d in incident.drafts if d.stage.value == nearest.stage}
     if DraftStatus.APPROVED in statuses:

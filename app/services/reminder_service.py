@@ -85,7 +85,7 @@ from ..audit.service import append_event
 from ..clocks.utils import add_calendar_month, to_local
 from ..config import ReminderStage, Settings, get_settings, parse_reminder_stages
 from ..database import get_session_factory, rows_changed
-from ..laws import UK_INCIDENT, law_name
+from ..laws import MAS_INCIDENT, UK_INCIDENT, WITHOUT_AWARENESS, law_name
 from ..models import (
     Approval,
     ApprovalStatus,
@@ -122,7 +122,7 @@ from . import (
     review_service,
     rules_service,
 )
-from .clock_service import OpenDeadline, ProvisionalDeadline
+from .clock_service import MAS_CALL, STAGE_LABEL, OpenDeadline, ProvisionalDeadline
 from .dashboard_service import relative_due
 from .permissions import Action
 
@@ -240,7 +240,7 @@ def _signoff_reminders(
     provisional = clock_service.provisional_deadlines(incident, profile)
     if incident.awareness_at is None:
         # The reminder to enter it comes first for the laws that count from it.
-        provisional = [p for p in provisional if p.framework == UK_INCIDENT]
+        provisional = [p for p in provisional if p.framework in WITHOUT_AWARENESS]
     firsts = clock_service.first_reports_due(provisional)
     if incident.classification_confirmed_at is None:
         firsts = firsts[:1]
@@ -445,7 +445,20 @@ def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: 
         "This is a provisional deadline, not a confirmed legal deadline: it is the earliest the deadline can "
         f"fall if the incident is reportable. {until}",
     ]
+    if (first.framework, first.deadline.label) == (MAS_INCIDENT, STAGE_LABEL[MAS_CALL]):
+        lines.append(_about_the_call(reminder.incident))
     return subject, "\n".join(lines)
+
+
+def _about_the_call(incident: Incident) -> str:
+    check = clock_service.unchecked_milestones(incident).get((MAS_INCIDENT, STAGE_LABEL[MAS_CALL]))
+    if check is None:
+        return (
+            "The phone call needs no confirmed classification. If the incident looks serious, phone MAS now "
+            "and record the call."
+        )
+    who = check.requested_by.full_name if check.requested_by else "someone"
+    return f"The call was recorded by {who}, but a second person has not checked that it was made."
 
 
 def _compose_review(reminder: DueReminder, *, now: datetime, name: str, tz_name: str) -> tuple[str, str]:
