@@ -23,6 +23,7 @@ from ..clocks.utils import ensure_utc
 from ..drafting import generate_draft
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders, quoted
+from ..laws import law_name
 from ..models import (
     AuditEvent,
     ClassificationRun,
@@ -281,7 +282,7 @@ def generate_incident_draft(
         if notice:
             raise DraftNotAllowedError(NOTICE_NOT_NEEDED[stage])
         raise DraftNotAllowedError(
-            f"Incident is not confirmed as reportable under {framework.upper()}; nothing to notify"
+            f"Incident is not confirmed as reportable under {law_name(framework)}; nothing to notify"
         )
 
     if rest_to_follow and stage != duty_service.NOTIFICATION:
@@ -694,7 +695,7 @@ def mark_draft_submitted(
     )
     # It applies at once, so the clocks that run from it start; the
     # milestone stays open until a second person checks it (brief item C6).
-    milestone = f"{draft.framework.upper()} {STAGE_LABEL[draft.stage.value].lower()} v{draft.version}"
+    milestone = f"{law_name(draft.framework)} {STAGE_LABEL[draft.stage.value].lower()} v{draft.version}"
     approval_service.request_submission_check(db, incident, draft, milestone=milestone, actor=actor, now=now)
     deadline_service.record(
         db, incident, trigger=f"{draft.stage.value} v{draft.version} recorded as submitted", actor=actor

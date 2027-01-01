@@ -38,6 +38,7 @@ from ..clocks import (
 )
 from ..clocks import dora as dora_clocks
 from ..clocks.utils import ensure_utc
+from ..laws import law_name
 from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
 from . import applicability_service, approval_service
 from .working_day_service import weekend_rule
@@ -328,7 +329,7 @@ def deadline_changes(
     changes = []
     for item in current:
         key = (item.framework, item.deadline.label)
-        name = f"{item.framework.upper()} {item.deadline.label.lower()}"
+        name = f"{law_name(item.framework)} {item.deadline.label.lower()}"
         due, after = item.deadline.due_at, new_due.pop(key, None)
         if after is None:
             changes.append(
@@ -340,7 +341,7 @@ def deadline_changes(
     met = met_milestones(incident)
     for (framework, label), after in new_due.items():
         if (framework, label) not in met:
-            text = f"{framework.upper()} {label.lower()}: would be due {_utc(after)}"
+            text = f"{law_name(framework)} {label.lower()}: would be due {_utc(after)}"
             changes.append(DeadlineChange(framework, text, False))
     return changes
 
@@ -375,7 +376,7 @@ def provisional_note(incident: Incident) -> str:
     if approval_service.contested_regimes(incident):
         notes.append(CHECK_PENDING_NOTE)
     if undecided := approval_service.undecided_regimes(incident):
-        notes.append(UNDECIDED_NOTE.format(regimes=" and ".join(f.upper() for f in undecided)))
+        notes.append(UNDECIDED_NOTE.format(regimes=" and ".join(law_name(f) for f in undecided)))
     return " ".join(notes)
 
 

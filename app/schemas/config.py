@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator
 
+from .. import laws
 from ..drafting.dora_form import ENTITY_TYPES as FORM_ENTITY_TYPES
 from ..drafting.dora_form import is_lei
 from ..plain_text import one_line
@@ -28,7 +29,16 @@ ENTITY_TYPES: dict[str, tuple[str, bool]] = {
     "nis2_entity": ("Essential or important entity under NIS2, not a DORA financial entity", False),
     "other": ("Other organisation", False),
 }
-REGIMES: tuple[str, ...] = ("dora", "nis2", "gdpr")
+# Every law Corvin knows, in the order pages show them. An entity is only ever
+# under those of its own country (app/laws.py).
+REGIMES: tuple[str, ...] = ("dora", "nis2", laws.UK_INCIDENT, "gdpr")
+
+
+def open_regimes() -> tuple[str, ...]:
+    """The laws that can be named from outside so far."""
+    return REGIMES if laws.UK_OPEN else laws.EU_LAWS
+
+
 # Record types with a retention period (brief item H5, owner answer 15).
 # An incident's classification runs, drafts, checks, reminders, alert
 # deliveries and audit content are erased with it, since they share its
@@ -80,6 +90,11 @@ class CustomerConfigIn(RequestBody):
     # A microenterprise or a DORA Article 16(1) entity: no monthly check for
     # repeat incidents (2024/1772 Article 8(2)).
     repeats_exempt: bool = False
+    # UK firms only (app/laws.py): a payment service provider besides what the
+    # firm type says, and one the PRA also asks about the stability of the UK
+    # financial system (Regulatory Reporting 25.2(1)(a)).
+    uk_payment_services: bool = False
+    uk_financial_stability: bool = False
     # Per authority: may a report be sent without a reference or receipt?
     # Off, a submission recorded without one is unverified (brief item H1).
     dora_reference_optional: bool = False
@@ -134,16 +149,19 @@ class CustomerConfigIn(RequestBody):
     @classmethod
     def _known_entity_type(cls, value: str) -> str:
         value = value.strip()
-        if value and value not in ENTITY_TYPES:
-            raise ValueError(f"unknown entity type {value!r}; choose one of {', '.join(ENTITY_TYPES)}")
+        known = [*ENTITY_TYPES, *(laws.UK_FIRMS if laws.UK_OPEN else ())]
+        if value and value not in known:
+            raise ValueError(f"unknown entity type {value!r}; choose one of {', '.join(known)}")
         return value
 
     @field_validator("regimes")
     @classmethod
     def _known_regimes(cls, value: list[str]) -> list[str]:
-        unknown = sorted(set(value) - set(REGIMES))
+        unknown = sorted(set(value) - set(open_regimes()))
         if unknown:
-            raise ValueError(f"unknown regime(s) {', '.join(unknown)}; choose from {', '.join(REGIMES)}")
+            raise ValueError(
+                f"unknown regime(s) {', '.join(unknown)}; choose from {', '.join(open_regimes())}"
+            )
         return [regime for regime in REGIMES if regime in value]
 
     @field_validator("nis2_override_reason")

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..auth.deps import page_permission
 from ..database import get_db
+from ..laws import law_name
 from ..models import CustomerConfig, User
 from ..page_messages import redirect
 from ..services import rules_service
@@ -49,7 +50,7 @@ def rules_check_submit(
         rules_service.record_check(db, regime, actor=user, note=note)
     except rules_service.RulesPageError as exc:
         return redirect("/rules", err=str(exc))
-    return redirect("/rules", msg=f"{regime.upper()} rules recorded as checked")
+    return redirect("/rules", msg=f"{law_name(regime)} rules recorded as checked")
 
 
 @router.post("/rules/warning")
@@ -63,7 +64,7 @@ def rules_warning_submit(
         rules_service.post_warning(db, regime, text, actor=user)
     except rules_service.RulesPageError as exc:
         return redirect("/rules", err=str(exc))
-    return redirect("/rules", msg=f"Warning posted. Every incident under {regime.upper()} shows it")
+    return redirect("/rules", msg=f"Warning posted. Every incident under {law_name(regime)} shows it")
 
 
 @router.post("/rules/warning/remove")

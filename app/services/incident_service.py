@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from ..audit.content import IncidentErased
 from ..audit.service import append_event
 from ..clocks.utils import ensure_utc
+from ..laws import law_name
 from ..models import (
     Approval,
     ClassificationRun,
@@ -634,8 +635,8 @@ def _set_times(
     """Detection and awareness times anchor the statutory clocks, so a change
     to either is audited with both values, separately from the facts, and
     records a new deadline version."""
-    member_state = profile_service.governing(db, incident).get("member_state")
-    rules_before = rules_service.rulesets_for(incident, member_state)
+    profile = profile_service.governing(db, incident)
+    rules_before = rules_service.rulesets_for(incident, profile)
     timestamp_changes: dict[str, dict[str, str | None]] = {}
     for name, new_value in values.items():
         old_value = getattr(incident, name)
@@ -670,7 +671,7 @@ def _set_times(
         actor_id=actor.id,
         actor_label=actor.display_label(),
     )
-    if rules_service.rulesets_for(incident, member_state) != rules_before:
+    if rules_service.rulesets_for(incident, profile) != rules_before:
         trigger, label = "a change of its time, so that different rules apply", actor.display_label()
         if latest_confirmed_run(incident) is not None:
             _recheck(db, incident, trigger=trigger, actor_id=actor.id, actor_label=label)
@@ -718,7 +719,7 @@ def _evaluate(db: Session, incident: Incident, facts: dict) -> _Evaluation:
     # profile frozen on the incident (brief item C2).
     profile = profile_service.governing(db, incident)
     applicability = profile_service.applicability(profile)
-    rulesets = rules_service.rulesets_for(incident, profile.get("member_state"))
+    rulesets = rules_service.rulesets_for(incident, profile)
     applicable = {fw: rs for fw, rs in rulesets.items() if applicability.applies(fw)}
     evaluations = evaluate_all(facts, applicable)
 
@@ -1078,7 +1079,7 @@ ROOT_CAUSES: dict[str, str] = {
 def describe_deadline(open_deadline: OpenDeadline) -> str:
     """'DORA initial notification, due 2026-03-10 12:15 UTC'."""
     d = open_deadline.deadline
-    return f"{open_deadline.framework.upper()} {d.label.lower()}, due {d.due_at:%Y-%m-%d %H:%M} UTC"
+    return f"{law_name(open_deadline.framework)} {d.label.lower()}, due {d.due_at:%Y-%m-%d %H:%M} UTC"
 
 
 class ClosureBlockedError(Exception):

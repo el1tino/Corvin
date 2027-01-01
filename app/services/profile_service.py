@@ -25,10 +25,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from .. import laws
 from ..audit.service import append_event
+from ..laws import law_name
 from ..models import Approval, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
-from ..schemas.config import ENTITY_TYPES, REGIMES
+from ..schemas.config import ENTITY_TYPES, REGIMES, open_regimes
 from . import (
     applicability_service,
     approval_service,
@@ -41,6 +43,8 @@ from .applicability_service import Applicability
 from .permissions import Action
 
 PROFILE_FIELDS = ("entity_type", "member_state", "nis2_identified_entity", "regimes", "nis2_override_reason")
+# In the profile of a UK firm only (app/laws.py).
+UK_FIELDS = ("uk_payment_services", "uk_financial_stability")
 MIN_REASON_LENGTH = 20
 _MEMBER_STATE = re.compile(r"^([A-Z]{2})?$")
 
@@ -52,6 +56,15 @@ class ProfileCorrectionError(ValueError):
 def fields(profile: dict[str, Any] | None) -> dict[str, Any]:
     """Only the fields that decide applicability and deadlines, normalised."""
     profile = profile or {}
+    if laws.is_uk(profile.get("entity_type")):
+        return {
+            "entity_type": profile["entity_type"],
+            "member_state": (profile.get("member_state") or laws.UK).upper(),
+            "nis2_identified_entity": False,
+            "regimes": laws.uk_laws(profile["entity_type"]),
+            "nis2_override_reason": "",
+            **{name: bool(profile.get(name)) for name in UK_FIELDS},
+        }
     return {
         "entity_type": profile.get("entity_type") or "",
         "member_state": (profile.get("member_state") or "").upper(),
@@ -71,6 +84,7 @@ def from_config(config: CustomerConfig | None) -> dict[str, Any]:
             "nis2_identified_entity": config.nis2_identified_entity,
             "regimes": config.regimes,
             "nis2_override_reason": config.nis2_override_reason,
+            **{name: getattr(config, name) for name in UK_FIELDS},
         }
     )
 
@@ -116,10 +130,14 @@ def describe(profile: dict[str, Any] | None) -> str:
     parts = [
         applicability_service.entity_type_label(f["entity_type"]) or "no entity type",
         f["member_state"] or "no member state",
-        ", ".join(r.upper() for r in f["regimes"]) or "no regimes selected",
+        ", ".join(law_name(r) for r in f["regimes"]) or "no regimes selected",
     ]
     if f["nis2_identified_entity"]:
         parts.append("identified under NIS2")
+    if f.get("uk_payment_services"):
+        parts.append("provides payment services")
+    if f.get("uk_financial_stability"):
+        parts.append("asked about UK financial stability")
     return "; ".join(parts)
 
 
@@ -142,14 +160,19 @@ def freeze(incident: Incident, run_profile: dict[str, Any] | None, actor: User, 
 def _validated(current: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
     new = dict(current)
     for name, value in changes.items():
-        if name in PROFILE_FIELDS and value is not None:
+        if name in PROFILE_FIELDS + UK_FIELDS and value is not None:
             new[name] = value
     new = fields(new) | {"entity_type": (new.get("entity_type") or "").strip()}
-    if new["entity_type"] and new["entity_type"] not in ENTITY_TYPES:
+    known = new["entity_type"] in ENTITY_TYPES or (laws.UK_OPEN and laws.is_uk(new["entity_type"]))
+    if new["entity_type"] and not known:
         raise ProfileCorrectionError(f"Unknown entity type {new['entity_type']!r}")
     if not _MEMBER_STATE.match(new["member_state"]):
         raise ProfileCorrectionError("The member state is a two-letter country code, such as FI")
-    unknown = set(changes.get("regimes") or []) - set(REGIMES)
+    if (new["entity_type"], new["member_state"]) != (current["entity_type"], current["member_state"]) and (
+        problem := laws.mismatch(new["entity_type"], new["member_state"])
+    ):
+        raise ProfileCorrectionError(problem)
+    unknown = set(changes.get("regimes") or []) - set(open_regimes())
     if unknown:
         raise ProfileCorrectionError(f"Unknown regime(s): {', '.join(sorted(unknown))}")
     if problem := applicability_service.validate(new["entity_type"], new["regimes"]):
@@ -192,8 +215,9 @@ def correct(
     dropped = excluded(applicability(old), applicability(new_fields))
     moves = clock_service.deadline_changes(incident, _governing_run(incident), profile=new_fields)
     looser = [m for m in moves if m.looser]
-    if dropped or looser:
-        effects = [f"{fw.upper()} would no longer apply to this incident" for fw in dropped]
+    eased = laws.eased(fields(old), new_fields)
+    if dropped or looser or eased:
+        effects = [f"{law_name(fw)} would no longer apply to this incident" for fw in dropped] + eased
         check = approval_service.request_change(
             db,
             incident,
@@ -203,7 +227,9 @@ def correct(
             before=fields(old),
             after=new_fields,
             effects=effects + [m.text for m in moves],
-            frameworks=list(dict.fromkeys(dropped + [m.framework for m in looser])),
+            frameworks=list(
+                dict.fromkeys(dropped + [m.framework for m in looser] + ([laws.UK_INCIDENT] if eased else []))
+            ),
             actor=actor,
             reason=reason,
             now=datetime.now(UTC),
@@ -216,22 +242,26 @@ def correct(
     return None
 
 
+def _changed(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    """The fields that differ. A UK field an EU profile does not have is no."""
+    return [n for n in PROFILE_FIELDS + UK_FIELDS if (old.get(n) or None) != (new.get(n) or None)]
+
+
 def _changed_text(old: dict[str, Any], new: dict[str, Any]) -> str:
     """'regimes DORA, GDPR to DORA; member state NL to FI'."""
 
     def shown(name: str, value: Any) -> str:
         if name == "regimes":
-            return ", ".join(r.upper() for r in value) or "none"
+            return ", ".join(law_name(r) for r in value) or "none"
         if name == "entity_type":
             return applicability_service.entity_type_label(value) or "none"
-        if isinstance(value, bool):
+        if isinstance(value, bool) or name in UK_FIELDS:
             return "yes" if value else "no"
         return str(value) if value else "none"
 
     return "; ".join(
-        f"{name.replace('_', ' ')} {shown(name, old[name])} to {shown(name, new[name])}"
-        for name in PROFILE_FIELDS
-        if old[name] != new[name]
+        f"{name.replace('_', ' ')} {shown(name, old.get(name))} to {shown(name, new.get(name))}"
+        for name in _changed(old, new)
     )
 
 
@@ -256,7 +286,7 @@ def _apply(
         "reason": reason,
     }
     db.flush()
-    changed = [name for name in PROFILE_FIELDS if fields(old)[name] != new_fields[name]]
+    changed = _changed(fields(old), new_fields)
     append_event(
         db,
         event_type="profile.corrected",

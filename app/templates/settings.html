@@ -44,14 +44,23 @@
           {% for key, (label, financial) in entity_types.items() %}
           <option value="{{ key }}"{{ ' selected' if values.entity_type == key }}>{{ label }}</option>
           {% endfor %}
+          {% if uk_firms %}
+          <optgroup label="United Kingdom">
+            {% for key, label in uk_firms.items() %}
+            <option value="{{ key }}"{{ ' selected' if values.entity_type == key }}>{{ label }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endif %}
         </select>
         {% if 'entity_type' in errors %}
           <p class="field-msg error" id="entity_type-help">{{ errors.entity_type }}</p>
         {% else %}
-          <p class="field-msg" id="entity_type-help">The first seven are financial entities under DORA Article 2(1).</p>
+          <p class="field-msg" id="entity_type-help">{% if uk_firms %}<span class="eu-only">The first seven are financial entities under DORA Article 2(1).</span>
+            <span class="uk-only">Which laws apply follows from the type. Also set the member state below to GB.</span>
+            {% else %}The first seven are financial entities under DORA Article 2(1).{% endif %}</p>
         {% endif %}
       </div>
-      <fieldset class="field field-regimes{{ ' field-error' if 'regimes' in errors }}" aria-describedby="regimes-help">
+      <fieldset class="field field-regimes{{ ' eu-only' if uk_firms }}{{ ' field-error' if 'regimes' in errors }}" aria-describedby="regimes-help">
         <legend>Regimes</legend>
         {% for key, label in regime_labels %}
         <label class="checkbox-row"><input type="checkbox" name="regimes" value="{{ key }}"{{ ' checked' if key in values.regimes }}> {{ label }}</label>
@@ -64,7 +73,7 @@
         {% endif %}
       </fieldset>
     </div>
-    <div class="field{{ ' field-error' if 'nis2_override_reason' in errors }}">
+    <div class="field{{ ' eu-only' if uk_firms }}{{ ' field-error' if 'nis2_override_reason' in errors }}">
       <label for="nis2_override_reason">Evaluate NIS2 anyway because (DORA financial entities only)</label>
       <textarea id="nis2_override_reason" name="nis2_override_reason" maxlength="500" rows="2"
                 aria-describedby="nis2_override_reason-help">{{ values.nis2_override_reason }}</textarea>
@@ -76,7 +85,7 @@
           Recorded in the audit trail with your name.</p>
       {% endif %}
     </div>
-    <div class="field field-check">
+    <div class="field field-check{{ ' eu-only' if uk_firms }}">
       <input type="checkbox" id="nis2_identified_entity" name="nis2_identified_entity" value="true"
              aria-describedby="nis2_identified_entity-help"{{ ' checked' if values.nis2_identified_entity }}>
       <label for="nis2_identified_entity">Our member state has identified us as an essential or important entity
@@ -85,17 +94,33 @@
         and holiday relief for initial notifications and intermediate reports (2025/301 Article 5(5)). Credit
         institutions, central counterparties and trading venues never get it. Final reports always do.</p>
     </div>
-    <div class="field field-check">
+    <div class="field field-check{{ ' eu-only' if uk_firms }}">
       <input type="checkbox" id="repeats_exempt" name="repeats_exempt" value="true"
              aria-describedby="repeats_exempt-help"{{ ' checked' if values.repeats_exempt }}>
       <label for="repeats_exempt">We are a microenterprise, or under the simplified framework of DORA Article 16(1)</label>
       <p class="field-msg" id="repeats_exempt-help">Those entities do not have to look for repeat incidents every
         month (2024/1772 Article 8(2)), so Corvin stops looking. Ticking it waits for another admin's check.</p>
     </div>
+    {% if uk_firms %}
+    <div class="field field-check uk-only">
+      <input type="checkbox" id="uk_payment_services" name="uk_payment_services" value="true"
+             aria-describedby="uk_payment_services-help"{{ ' checked' if values.uk_payment_services }}>
+      <label for="uk_payment_services">We provide payment services</label>
+      <p class="field-msg" id="uk_payment_services-help">A payment service provider reports within 4 hours of first
+        detecting an incident, and always sends the detailed report (FCA SUP 15.14.18DD and 15.18.3R). A payment or
+        e-money institution is one whether this is ticked or not.</p>
+    </div>
+    <div class="field field-check uk-only">
+      <input type="checkbox" id="uk_financial_stability" name="uk_financial_stability" value="true"
+             aria-describedby="uk_financial_stability-help"{{ ' checked' if values.uk_financial_stability }}>
+      <label for="uk_financial_stability">We are an O-SII, or an insurer the PRA asks about financial stability</label>
+      <p class="field-msg" id="uk_financial_stability-help">Corvin then also asks whether an incident could put the
+        stability of the UK financial system at risk (PRA Regulatory Reporting 25.2(1)(a)).</p>
+    </div>
+    {% endif %}
     <dl class="kv" id="applicability-result">
-      {% for key, label in regime_labels %}
-      {% set a = applicability.frameworks[key] %}
-      <dt>{{ label }}</dt>
+      {% for key, a in applicability.frameworks.items() %}
+      <dt>{{ key|law }}</dt>
       <dd><span class="badge {{ 'badge-confirmed' if a.applies else 'badge-not_applicable' }}">{{ 'evaluated' if a.applies else 'not applicable' }}</span>
         {{ a.reason }}</dd>
       {% endfor %}
@@ -115,7 +140,7 @@
   </fieldset>
 
   {% for title, fields in sections %}
-  <fieldset class="card"{% if title == "DORA report form" %} id="dora-form"{% endif %}>
+  <fieldset class="card{{ ' eu-only' if uk_firms and title in eu_sections }}"{% if title == "DORA report form" %} id="dora-form"{% endif %}>
     <legend>{{ title }}</legend>
     {% if title == "DORA report form" %}
     <p class="muted">The part of the official form (Implementing Regulation 2025/302, Annex I) that is the same in
@@ -154,7 +179,7 @@
       Tick an authority that does not give one for every report: there, a report recorded within 15 minutes of
       the time given counts as verified without one.</p>
     {% for name, label in reference_flags.items() %}
-    <div class="field field-check">
+    <div class="field field-check{{ ' eu-only' if uk_firms and label != 'GDPR' }}">
       <input type="checkbox" id="{{ name }}" name="{{ name }}" value="true"{{ ' checked' if values[name] }}>
       <label for="{{ name }}">The {{ label }} authority does not always give a reference or receipt</label>
     </div>

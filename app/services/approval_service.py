@@ -68,6 +68,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
+from ..laws import law_name
 from ..models import Approval, ApprovalStatus, ClassificationRun, Incident, IncidentStatus, User
 from . import incident_lock, permissions, review_service
 from .permissions import Action
@@ -165,7 +166,7 @@ def _governing_run(incident: Incident) -> ClassificationRun | None:
 
 
 def _names(frameworks: list[str]) -> str:
-    return " and ".join(f.upper() for f in frameworks)
+    return " and ".join(law_name(f) for f in frameworks)
 
 
 def what(check: Approval) -> str:
@@ -197,7 +198,7 @@ def contested_frameworks(results: dict, previous: dict | None) -> dict[str, str]
     (`previous`) found it reportable and this one does not."""
     contested: dict[str, str] = {}
     for framework, result in results.items():
-        name = framework.upper()
+        name = law_name(framework)
         before = (previous or {}).get(framework, {}).get("result")
         if result["result"] == "not_reportable" and result.get("fired_rules"):
             contested[framework] = f"{name} is found not reportable although one of its criteria is met"
@@ -614,7 +615,9 @@ def confirm_needs_check(incident: Incident, run: ClassificationRun) -> dict[str,
         if check.status == ApprovalStatus.REJECTED:
             for framework in check.payload.get("frameworks", []):
                 if run.results.get(framework, {}).get("result") in ("not_reportable", "not_applicable"):
-                    contested.setdefault(framework, f"{framework.upper()}: a second person disagreed before")
+                    contested.setdefault(
+                        framework, f"{law_name(framework)}: a second person disagreed before"
+                    )
     return contested
 
 
@@ -743,7 +746,7 @@ def reject(db: Session, check: Approval, *, actor: User, note: str) -> Approval:
     run = next((r for r in incident.classification_runs if r.id == check.subject_id), None)
     if check.kind == KIND_NOT_REPORTABLE and run is not None:
         reasons = [
-            f"{f.upper()}: a second person disagreed that it is not reportable: {note}" for f in frameworks
+            f"{law_name(f)}: a second person disagreed that it is not reportable: {note}" for f in frameworks
         ]
         review_service.open_or_update(
             db,

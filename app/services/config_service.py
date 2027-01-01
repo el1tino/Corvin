@@ -9,10 +9,12 @@ from typing import Any, NamedTuple
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import laws
 from ..audit.service import append_event
+from ..laws import law_name
 from ..models import Approval, ApprovalStatus, CustomerConfig, User
 from ..schemas.config import REGIMES
-from . import applicability_service, approval_service, incident_lock, permissions
+from . import applicability_service, approval_service, incident_lock, permissions, profile_service
 from .permissions import Action
 
 
@@ -27,6 +29,9 @@ class ConfigValidationError(ValueError):
 
 # The fields that decide which regimes apply, and whether repeats are checked.
 APPLICABILITY_FIELDS = ("entity_type", "regimes", "nis2_override_reason", "repeats_exempt")
+# Held with them when the entity is or becomes a UK firm: half of such a change
+# would leave it under one country's law and another country's time.
+UK_FIELDS = ("member_state", "uk_payment_services", "uk_financial_stability")
 
 
 class ConfigUpdate(NamedTuple):
@@ -35,6 +40,27 @@ class ConfigUpdate(NamedTuple):
 
     changes: dict
     held: Approval | None = None
+
+
+def _filled_in(config: CustomerConfig, values: dict[str, Any]) -> dict[str, Any]:
+    """`values` with what a UK firm type settles by itself: its laws and, if
+    none is set, its country."""
+    entity_type = values.get("entity_type", config.entity_type)
+    if laws.is_uk(entity_type):
+        regimes = laws.uk_laws(entity_type)
+        if values.get("regimes") not in (None, [], regimes):
+            raise ConfigValidationError(
+                "regimes", "The laws of a UK firm follow from the firm type: leave them out"
+            )
+        values = {**values, "regimes": regimes}
+        if not values.get("member_state", config.member_state):
+            values["member_state"] = laws.UK
+    member_state = values.get("member_state", config.member_state)
+    if (entity_type, member_state) != (config.entity_type, config.member_state) and (
+        problem := laws.mismatch(entity_type, member_state)
+    ):
+        raise ConfigValidationError("member_state", problem)
+    return values
 
 
 def update_customer_config(
@@ -51,6 +77,7 @@ def update_customer_config(
     """
     permissions.require(actor, Action.CHANGE_SETTINGS)
     incident_lock.hold_settings(db)
+    values = _filled_in(config, values)
     error = applicability_service.validate(
         values.get("entity_type", config.entity_type), values.get("regimes", config.regimes or [])
     )
@@ -72,20 +99,27 @@ def update_customer_config(
     )
     dropped = [fw for fw in REGIMES if before.configured and before.applies(fw) and not after.applies(fw)]
     effects = [
-        f"{fw.upper()} would stop applying: new incidents, and incidents not yet confirmed, would no "
+        f"{law_name(fw)} would stop applying: new incidents, and incidents not yet confirmed, would no "
         "longer be assessed under it. Confirmed incidents keep their frozen profile."
         for fw in dropped
     ]
-    stops = " and ".join(fw.upper() for fw in dropped)
+    stops = " and ".join(law_name(fw) for fw in dropped)
     if before.configured and before.applies("dora") and changes.get("repeats_exempt", {}).get("to"):
         effects.append("DORA's monthly check for repeat incidents (2024/1772 Article 8(2)) would stop.")
         stops = stops or "DORA's repeat-incident check"
+    profile_before = profile_service.from_config(config)
+    eased = laws.eased(profile_before, {**profile_before, **values})
+    if eased:
+        effects += eased
+        stops = stops or "part of FCA and PRA incident reporting"
     held_values = {}
     if effects:
         reason = approval_service.required_reason(
             {"settings": f"This would stop {stops} applying"}, reason, held=True
         )
-        held_values = {field: changes.pop(field) for field in APPLICABILITY_FIELDS if field in changes}
+        uk = laws.is_uk(config.entity_type) or laws.is_uk(values.get("entity_type"))
+        held_fields = APPLICABILITY_FIELDS + (UK_FIELDS if uk else ())
+        held_values = {field: changes.pop(field) for field in held_fields if field in changes}
 
     if changes:
         _set(db, config, {field: change["to"] for field, change in changes.items()}, actor=actor)
@@ -104,7 +138,7 @@ def update_customer_config(
             before={field: _plain(change["from"]) for field, change in held_values.items()},
             after={field: _plain(change["to"]) for field, change in held_values.items()},
             effects=effects,
-            frameworks=dropped or ["dora"],
+            frameworks=dropped or ([laws.UK_INCIDENT] if eased else ["dora"]),
             actor=actor,
             reason=reason or "",
             now=datetime.now(UTC),
@@ -125,7 +159,7 @@ def _shown(field: str, value: Any) -> str:
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, list | tuple):
-        return ", ".join(str(v).upper() for v in value) or "none"
+        return ", ".join(law_name(v) for v in value) or "none"
     return str(value) if value else "none"
 
 

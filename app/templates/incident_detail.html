@@ -83,7 +83,7 @@
   keeps the erasure, its legal basis, the deadlines and who did what.</p>
 {% endif %}
 {% for w in rule_warnings %}
-<p class="flash flash-warn" role="note"><strong>Warning about the {{ w.regime|upper }} rules:</strong> {{ w.text }}
+<p class="flash flash-warn" role="note"><strong>Warning about the {{ w.regime|law }} rules:</strong> {{ w.text }}
   <span class="warned-by">Posted by {{ w.posted_by }}, {{ w.posted_at|from_iso|localtime(tz) }}.</span></p>
 {% endfor %}
 <div class="case">
@@ -337,7 +337,7 @@
     <div class="grid mt-16">
       {% for fw, result in latest_run.results.items() %}
       <div class="card mb-0">
-        <strong>{{ fw.upper() }}</strong>
+        <strong>{{ fw|law }}</strong>
         <span class="badge badge-{{ result.result }}">{{ result.result.replace('_',' ') }}</span>
         <p class="text-small">{{ result.label }}
           {% if fw in latest_run.ruleset_versions %}<span class="muted">(ruleset v{{ latest_run.ruleset_versions[fw] }})</span>{% endif %}</p>
@@ -416,7 +416,7 @@
       {% for p in provisional %}
       {% set result = latest_run.results.get(p.framework, {}).get('result') if latest_run else None %}
       <tr>
-        <th scope="row">{{ p.framework.upper() }} {{ p.deadline.label|lower }} <em class="muted">(provisional)</em></th>
+        <th scope="row">{{ p.framework|law }} {{ p.deadline.label|lower }} <em class="muted">(provisional)</em></th>
         <td class="deadline" data-label="Earliest due ({{ tz }})">{{ p.deadline.due_at|localtime(tz) }}{{ in_utc(p.deadline.due_at) }}</td>
         <td class="deadline{{ ' passed' if p.deadline.due_at < now }}" data-label="Remaining">{{ provisional_due(p.deadline.due_at, now) }}</td>
         <td data-label="{{ result_label }}">{% if result %}<span class="badge badge-{{ result }}">{{ result.replace('_',' ') }}</span>{% else %}<span class="muted">not classified</span>{% endif %}</td>
@@ -434,7 +434,7 @@
   <h3>Facts that could change the outcome</h3>
   <ul class="missing-facts">
     {% for fw, labels in missing_facts.items() %}
-    <li><strong>{{ fw.upper() }}</strong>: {{ labels|join(', ') }}</li>
+    <li><strong>{{ fw|law }}</strong>: {{ labels|join(', ') }}</li>
     {% endfor %}
   </ul>
   {% elif not latest_run %}
@@ -447,7 +447,7 @@
 <section class="card" aria-labelledby="clocks-heading">
   <h2 id="clocks-heading">Deadline clocks</h2>
   {% for fw, clock in clocks.items() %}
-  <h3>{{ fw.upper() }}{% if clock.capped_by_24h_rule is defined and clock.capped_by_24h_rule %}
+  <h3>{{ fw|law }}{% if clock.capped_by_24h_rule is defined and clock.capped_by_24h_rule %}
     <span class="badge badge-needs_human_input">24h cap applied</span>{% endif %}
     {% if clock.classified_after_24h is defined and clock.classified_after_24h %}
     <span class="badge badge-needs_human_input">Classified after 24h: initial due 4h from classification</span>{% endif %}</h3>
@@ -522,7 +522,7 @@
   </div>
   {% endif %}
   {% for fw, stages in available_stages.items() if can('generate_draft') %}
-  <h3>{{ fw.upper() }}</h3>
+  <h3>{{ fw|law }}</h3>
   <div class="btn-row mb-16">
     {% for stage in stages %}
     <form method="post" action="/incidents/{{ incident.id }}/drafts">
@@ -748,7 +748,7 @@
     {% for r in reminders %}
     <li>
       <div class="reminder-head">
-        <strong>{{ r.subject.removeprefix('Corvin: ') if r.subject else (r.framework|upper ~ ' ' ~ r.milestone|lower) }}</strong>
+        <strong>{{ r.subject.removeprefix('Corvin: ') if r.subject else (r.framework|law ~ ' ' ~ r.milestone|lower) }}</strong>
         <span class="muted">raised {{ r.created_at|localtime(tz) }}</span>
       </div>
       <div class="reminder-state">
@@ -801,6 +801,13 @@
             {% for key, (label, financial) in entity_types.items() %}
             <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
             {% endfor %}
+            {% if uk_firms %}
+            <optgroup label="United Kingdom">
+              {% for key, label in uk_firms.items() %}
+              <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
+              {% endfor %}
+            </optgroup>
+            {% endif %}
           </select>
         </div>
         <div class="field">
@@ -808,17 +815,27 @@
           <input id="profile-member-state" name="member_state" value="{{ profile.member_state }}" maxlength="2"
                  pattern="[A-Za-z]{2}" autocomplete="off">
         </div>
-        <fieldset class="field">
+        <fieldset class="field{{ ' eu-only' if uk_firms }}">
           <legend>Regimes</legend>
           {% for key, label in regime_labels %}
           <label class="checkbox-row"><input type="checkbox" name="regimes" value="{{ key }}"{{ ' checked' if key in profile.regimes }}> {{ label }}</label>
           {% endfor %}
         </fieldset>
-        <div class="field field-check">
+        {% if uk_firms %}
+        <div class="field field-check uk-only">
+          <input type="checkbox" id="profile-uk-payments" name="uk_payment_services" value="true"{{ ' checked' if profile.uk_payment_services }}>
+          <label for="profile-uk-payments">Provides payment services</label>
+        </div>
+        <div class="field field-check uk-only">
+          <input type="checkbox" id="profile-uk-stability" name="uk_financial_stability" value="true"{{ ' checked' if profile.uk_financial_stability }}>
+          <label for="profile-uk-stability">An O-SII, or an insurer the PRA asks about financial stability</label>
+        </div>
+        {% endif %}
+        <div class="field field-check{{ ' eu-only' if uk_firms }}">
           <input type="checkbox" id="profile-nis2-identified" name="nis2_identified_entity" value="true"{{ ' checked' if profile.nis2_identified_entity }}>
           <label for="profile-nis2-identified">Identified as an essential or important entity under NIS2 Article 3</label>
         </div>
-        <div class="field">
+        <div class="field{{ ' eu-only' if uk_firms }}">
           <label for="profile-nis2-override">Why NIS2 is evaluated although DORA applies (optional)</label>
           <input id="profile-nis2-override" name="nis2_override_reason" value="{{ profile.nis2_override_reason }}" maxlength="500">
         </div>
@@ -851,7 +868,7 @@
       {% if v["items"] %}
       <ul>
         {% for fw, label, due, provisional in v["items"] %}
-        <li>{{ fw|upper }} {{ label|lower }}: {{ due|localtime(tz) }}{% if provisional %} <em class="muted">(provisional)</em>{% endif %}</li>
+        <li>{{ fw|law }} {{ label|lower }}: {{ due|localtime(tz) }}{% if provisional %} <em class="muted">(provisional)</em>{% endif %}</li>
         {% endfor %}
       </ul>
       {% else %}
@@ -877,7 +894,7 @@
     {% endif %}
     <ul>
       {% for o in open_obligations %}
-      <li>{{ o.framework|upper }} {{ o.deadline.label|lower }}, due {{ o.deadline.due_at|localtime(tz) }}
+      <li>{{ o.framework|law }} {{ o.deadline.label|lower }}, due {{ o.deadline.due_at|localtime(tz) }}
         {% if o.deadline.due_at < now %}<strong>(overdue)</strong>{% endif %}</li>
       {% endfor %}
       {% for duty in open_duties %}

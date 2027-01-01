@@ -68,6 +68,10 @@ class CustomerConfig(Base):
     # asks for no monthly check for repeat incidents.
     repeats_exempt: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
+    # UK firms only (app/laws.py).
+    uk_payment_services: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    uk_financial_stability: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
     # Whether the authority may leave a report without a reference or receipt
     # (brief item H1). Off: a submission recorded without one is unverified.
     # On: it is verified when recorded within a few minutes of the time given.

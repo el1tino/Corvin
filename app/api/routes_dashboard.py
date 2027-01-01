@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import FormData
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from .. import page_messages
+from .. import laws, page_messages
 from ..audit import records
 from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
@@ -32,6 +32,7 @@ from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
 from ..drafting import dora_form
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL
+from ..laws import law_name
 from ..models import (
     Approval,
     CustomerConfig,
@@ -45,7 +46,7 @@ from ..models import (
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..page_messages import redirect
-from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, REGIMES, RETENTION_TYPES, CustomerConfigIn
+from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, RETENTION_TYPES, CustomerConfigIn
 from ..schemas.facts import (
     FACT_FIELDS,
     TEXT_FACTS,
@@ -99,13 +100,14 @@ def _localtime(dt: datetime | None, tz_name: str, fmt: str = "%Y-%m-%d %H:%M %Z"
 def _draft_name(draft: Draft) -> str:
     """'DORA initial notification, version 2'."""
     label = clock_service.STAGE_LABEL[draft.stage.value].lower()
-    return f"{draft.framework.upper()} {label}, version {draft.version}"
+    return f"{law_name(draft.framework)} {label}, version {draft.version}"
 
 
 templates.env.filters["localtime"] = _localtime
 templates.env.filters["from_iso"] = datetime.fromisoformat
 templates.env.filters["in_box"] = form_times.in_box
 templates.env.filters["stored_time"] = stored_time
+templates.env.filters["law"] = law_name
 templates.env.filters["explained"] = incident_view.explained
 templates.env.filters["placeholder_name"] = next_step_service.placeholder_name
 templates.env.globals["stage_labels"] = clock_service.STAGE_LABEL
@@ -412,7 +414,9 @@ SETTINGS_SECTIONS = [
     ),
 ]
 _SETTINGS_FIELDS = [field for _, fields in SETTINGS_SECTIONS for field, _, _ in fields]
-_REGIME_LABELS = {"dora": "DORA", "nis2": "NIS2", "gdpr": "GDPR"}
+# The sections about EU law, which a UK firm does not see.
+EU_SECTIONS = ("DORA competent authority", "DORA report form", "NIS2 CSIRT or competent authority")
+_REGIME_LABELS = {regime: law_name(regime) for regime in laws.EU_LAWS}
 # Per authority: may a report go without a reference or receipt (brief item H1)?
 REFERENCE_FLAGS = {f"{key}_reference_optional": label for key, label in _REGIME_LABELS.items()}
 
@@ -424,10 +428,16 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
     values["repeats_exempt"] = bool(config.repeats_exempt)
+    for field in profile_service.UK_FIELDS:
+        values[field] = bool(getattr(config, field))
     for field in REFERENCE_FLAGS:
         values[field] = bool(getattr(config, field))
     values["retention_days"] = dict(config.retention_days or {})
     return values
+
+
+def _uk_firms() -> dict[str, str]:
+    return {key: firm.label for key, firm in laws.UK_FIRMS.items()} if laws.UK_OPEN else {}
 
 
 def _render_settings(request, db, user, config, values, errors, status_code=200):
@@ -445,7 +455,9 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         values=values,
         errors=errors,
         entity_types=ENTITY_TYPES,
-        regime_labels=[(regime, _REGIME_LABELS[regime]) for regime in REGIMES],
+        uk_firms=_uk_firms(),
+        eu_sections=EU_SECTIONS,
+        regime_labels=list(_REGIME_LABELS.items()),
         reference_flags=REFERENCE_FLAGS,
         retention_types=RETENTION_TYPES,
         max_retention_days=MAX_RETENTION_DAYS,
@@ -497,6 +509,11 @@ def settings_submit(
     # An unticked checkbox is simply absent from the form.
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
     values["repeats_exempt"] = form.get("repeats_exempt") == "true"
+    for field in profile_service.UK_FIELDS:
+        values[field] = form.get(field) == "true"
+    if laws.is_uk(values["entity_type"]):
+        # The boxes for EU law are out of sight then, and may still be ticked.
+        values["regimes"] = []
     for field in REFERENCE_FLAGS:
         values[field] = form.get(field) == "true"
     # An empty box means no period (brief item H5).
@@ -692,7 +709,8 @@ def incident_detail(
         profile_text=profile_service.describe(profile),
         profile_stale=profile_service.run_is_behind(incident, confirmed_run),
         entity_types=ENTITY_TYPES,
-        regime_labels=[(r, r.upper()) for r in REGIMES],
+        uk_firms=_uk_firms(),
+        regime_labels=list(_REGIME_LABELS.items()),
         deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
         anchor_labels=clock_service.ANCHOR_LABELS,
         closure_exceptions=incident_service.CLOSURE_EXCEPTIONS,
@@ -770,7 +788,7 @@ def _review_comparison(confirmed_run, latest_run) -> list[tuple[str, str, str]]:
     if confirmed_run is None or latest_run is None:
         return []
     return [
-        (fw.upper(), before["result"], latest_run.results.get(fw, {}).get("result", before["result"]))
+        (law_name(fw), before["result"], latest_run.results.get(fw, {}).get("result", before["result"]))
         for fw, before in confirmed_run.results.items()
         if before["result"] != "not_applicable"
     ]
@@ -821,6 +839,7 @@ def incident_profile_submit(
         "regimes": form.getlist("regimes"),
         "nis2_identified_entity": form.get("nis2_identified_entity") == "true",
         "nis2_override_reason": text(form, "nis2_override_reason").strip(),
+        **{field: form.get(field) == "true" for field in profile_service.UK_FIELDS},
     }
     try:
         held = profile_service.correct(db, incident, actor=user, changes=changes, reason=text(form, "reason"))
