@@ -9,7 +9,9 @@ do not know them. Under DORA:
   (Implementing Regulation 2025/302 Article 5);
 - the intermediate report is sent again once regular activities are back
   (Delegated Regulation 2025/301 Article 5(1)(b));
-- the authority is told when a report will be late (2025/301 Article 5(3)).
+- the authority is told when a report will be late (2025/301 Article 5(3));
+- an incident that disrupted core activities is reviewed afterwards
+  (Regulation 2022/2554 Article 13(2); post_incident_service).
 
 Under GDPR:
 
@@ -25,7 +27,8 @@ detailed report:
   (FCA SUP 15.18.8R, PRA Regulatory Reporting 25.3). Corvin sees two of
   those changes for itself: it is resolved, or it meets another threshold;
 - finishes it, which also withdraws it (FCA PS26/2, chapter 2), so Corvin
-  asks when the incident was resolved.
+  asks when the incident was resolved. That last report says what the review
+  after the incident found (SUP 15 Annex 15.1R), so the review comes first.
 
 All but the delay are owed as soon as the incident's own records say so, and
 keep it from being closed like an open deadline does. The delay is only
@@ -44,7 +47,7 @@ from ..drafting import uk_form
 from ..laws import UK_INCIDENT, report_kind
 from ..models import ClassificationRun, Draft, Incident
 from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, RESOLVED_AT, stored_time
-from . import approval_service, clock_service, individuals_service
+from . import approval_service, clock_service, individuals_service, post_incident_service
 from .clock_service import (
     CLIENT_NOTICE,
     DELAY_NOTICE,
@@ -62,6 +65,10 @@ INTERMEDIATE = "dora_intermediate"
 # report that still says it did not tell the authority about the recovery.
 NOT_RECOVERED = "not yet when this report was written"
 NOTIFICATION = "gdpr_article_33"
+# Not a text to send: the review after a major incident.
+REVIEW = "dora_review"
+# What the UK form says of it: when it was done, what it found, what is done about it.
+UK_REVIEW = ("closed", "lessons", "remedial")
 # What the GDPR notification says where something is not known yet. While the
 # last one sent still says it, the rest is owed.
 TO_FOLLOW = "Not known yet. It will follow without undue further delay (Article 33(4))."
@@ -78,6 +85,7 @@ class NoticeRule:
     law: str
     in_words: str
     regime: str = "dora"
+    about: str = "Who else to tell"  # its heading on the Rules page
 
 
 RULES = (
@@ -108,6 +116,15 @@ RULES = (
         WITHDRAWAL,
         "Implementing Regulation 2025/302, Article 5",
         "The authority is told when an incident reported as major never met the criteria",
+    ),
+    NoticeRule(
+        1,
+        date(2025, 1, 17),
+        REVIEW,
+        "Regulation 2022/2554, Article 13(2)",
+        "A major incident that disrupted core activities is reviewed: what caused it, whether what was done "
+        "worked, and what has to improve",
+        about="After the incident",
     ),
     NoticeRule(
         1,
@@ -208,6 +225,7 @@ def owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
         *_owed_under_dora(incident, run),
         *_owed_under_gdpr(incident, run),
         *_owed_under_uk(incident, run),
+        *_review_owed(incident, run),  # last: everything else is more urgent
     ]
 
 
@@ -407,6 +425,53 @@ def _owed_under_uk(incident: Incident, run: ClassificationRun | None) -> list[Du
             )
         )
     return found
+
+
+# --- the review after the incident ----------------------------------------------------
+
+
+def has_review(incident: Incident, run: ClassificationRun | None) -> bool:
+    """Whether a review after the incident belongs to it: a major one under
+    DORA, or one that a UK firm sends the detailed report about."""
+    if post_incident_service.is_major(run):
+        return True
+    return (
+        run is not None and _result(run, UK_INCIDENT) == "reportable" and sends_detailed_report(incident, run)
+    )
+
+
+def review_due(incident: Incident, run: ClassificationRun | None) -> bool:
+    """Whether it is time for it: not while people are still dealing with
+    the incident."""
+    if incident.erased_at is not None or not has_review(incident, run):
+        return False
+    if post_incident_service.is_major(run):
+        recovered = stored_time(incident.facts.get(RECOVERED_AT)) is not None
+        return recovered or bool(_delivered(incident, "dora_final"))
+    return stored_time(incident.facts.get(RESOLVED_AT)) is not None and not uk_reports(incident, UK_FINAL)
+
+
+def _review_owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
+    if not review_due(incident, run):
+        return []
+    law = rule_for(REVIEW, incident).law
+    if not post_incident_service.is_major(run):
+        if all(key in (incident.uk_form or {}) for key in UK_REVIEW):
+            return []
+        what = "Review the incident and put what came out on the FCA/PRA form"
+        why = (
+            "The final report says what the review found and what is done about it (SUP 15.18.9R, "
+            "Regulatory Reporting 25.4)"
+        )
+    elif not post_incident_service.missing(incident):
+        return []
+    elif "disrupted" not in post_incident_service.answers(incident):
+        what = "Say whether the incident disrupted core activities"
+        why = f"If it did, it has to be reviewed ({law})"
+    else:
+        what = "Review the incident and record what came out"
+        why = f"A major incident that disrupted core activities is reviewed afterwards ({law})"
+    return [Duty(what, why, section=post_incident_service.SECTION)]
 
 
 # --- a report that will be late ------------------------------------------------------

@@ -52,7 +52,9 @@ def _utc(moment: datetime) -> str:
 
 
 def _owed(incident) -> list[str | None]:
-    return [duty.stage for duty in incident_service.open_duties(incident)]
+    """Without the review after the incident, which test_post_incident_review.py covers."""
+    duties = incident_service.open_duties(incident)
+    return [duty.stage for duty in duties if duty.section != "post-incident"]
 
 
 def _draft(db, incident, stage, user):
@@ -374,6 +376,8 @@ def _login(client, role="compliance"):
 def test_an_incident_is_not_closed_before_its_clients_are_told(app_client, answer):
     incident_id = _reported_everything(app_client, **{CLIENTS: answer})
     headers = bearer(app_client, "compliance")
+    review = f"/api/incidents/{incident_id}/post-incident-review"
+    assert app_client.put(review, json={"disrupted": "no"}, headers=headers).status_code == 200
     close = f"/api/incidents/{incident_id}/close"
     refused = app_client.post(close, json={"root_cause": "software_fault"}, headers=headers)
     assert refused.status_code == 409
@@ -461,11 +465,11 @@ def test_a_new_incident_form_keeps_the_recovery_time_someone_typed(app_client):
     assert page.status_code == 422 and 'value="2026-03-10T14:30"' in page.text
 
 
-def test_the_rules_page_lists_the_four_with_their_start(db_session):
+def test_the_rules_page_lists_what_must_be_sent_with_its_start(db_session):
     _world(db_session, MAJOR, member_state="FI", entity_type="credit_institution", regimes=["dora"])
     config = db_session.get(CustomerConfig, SINGLETON_ID)
     (dora,) = [law for law in rules_service.overview(db_session, config) if law.regime == "dora"]
     rows = [v for v in dora.versions if v.what == "Who else to tell"]
-    under_dora = [rule for rule in duty_service.RULES if rule.regime == "dora"]
+    under_dora = [r for r in duty_service.RULES if r.regime == "dora" and r.stage != duty_service.REVIEW]
     assert len(rows) == len(under_dora) == 4 and all(v.current for v in rows)
     assert {v.applies_from.isoformat() for v in rows} == {"2025-01-17", "2025-03-12"}

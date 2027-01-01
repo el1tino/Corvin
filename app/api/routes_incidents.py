@@ -19,6 +19,7 @@ from ..schemas.incident import (
     IncidentReopenIn,
     IndividualsExemptionIn,
     LaterFinalReportIn,
+    PostIncidentReviewIn,
     ProfileCorrectionIn,
     ProposalRejectIn,
     ReportFormIn,
@@ -28,6 +29,7 @@ from ..services import (
     erasure_service,
     incident_service,
     individuals_service,
+    post_incident_service,
     profile_service,
     reminder_service,
 )
@@ -171,6 +173,25 @@ def save_form(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except AnswersRefused as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+
+@router.put("/{incident_id}/post-incident-review")
+def save_post_incident_review(
+    payload: PostIncidentReviewIn,
+    incident: Incident = Depends(get_incident_or_404),
+    db: Session = Depends(get_db),
+    user: User = Depends(api_permission(Action.EDIT_FACTS)),
+) -> dict:
+    """Record the review after a major incident. While it lacks something it
+    stays in `duties`."""
+    run = incident_service.latest_confirmed_run(incident)
+    try:
+        post_incident_service.save(db, incident, run, payload.model_dump(mode="json"), actor=user)
+    except post_incident_service.NotNeeded as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except post_incident_service.ReviewError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    return serialize_incident(incident)
 
 
 @router.post("/{incident_id}/awareness")

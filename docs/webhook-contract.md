@@ -110,7 +110,7 @@ Corvin what else must be sent. None of the six changes a result.
 An incident lists what DORA and GDPR ask for besides the reports with a time
 limit in `duties`, each with `what`, `why` and the `stage` to draft
 (`dora_clients`, `dora_withdrawal`, `dora_intermediate`, `gdpr_individuals` or
-`gdpr_article_33`; `null` when a fact has to be filled in first). While any is open, closing answers `409` with them in
+`gdpr_article_33`; `null` when a question has to be answered first). While any is open, closing answers `409` with them in
 `open_duties`, like `open_deadlines`.
 
 A GDPR notification may leave out what is not known yet: make the draft with
@@ -129,6 +129,13 @@ answer back). One wrong answer answers `422` and saves nothing; an incident
 that is not major answers `409`. The form of the FCA and the PRA is at
 `/api/incidents/{id}/uk-form` and works the same way, with a `key` such as
 `severity` or `service1.name` where DORA has a number.
+
+`PUT /api/incidents/{id}/post-incident-review` records the review after a
+major DORA incident, in full each time: `disrupted` (`yes`, `no` or `exempt`),
+`reviewed_on`, and either `kept_at` or `alerts`, `forensics` (optional),
+`escalation`, `communication` and `changes`. Without a `yes` only `disrupted`
+is kept. While something is missing the
+review stays in `duties`.
 
 `PATCH /api/incidents/{id}/facts` replaces all the facts with the ones you
 send. If people may be working on the incident too, send the `facts_version` you

@@ -125,7 +125,9 @@ def _second_person(db):
 
 
 def _owed(incident) -> list[str | None]:
-    return [duty.stage for duty in incident_service.open_duties(incident)]
+    """Without the review after the incident, which test_post_incident_review.py covers."""
+    duties = incident_service.open_duties(incident)
+    return [duty.stage for duty in duties if duty.section != "post-incident"]
 
 
 def _provisional(db, incident):

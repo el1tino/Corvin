@@ -93,7 +93,7 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     lock itself out, and a production deployment gets its first admin from
     `scripts/create_admin.py`.
 11. **Closing never drops a live deadline.** An incident with open statutory
-    deadlines, or something else the law still asks for (items 25 and 27), can't be closed
+    deadlines, or something else the law still asks for (items 25, 27 and 29), can't be closed
     (the API answers 409 with the list). A compliance
     user can close it anyway with a reason from a fixed list and a written
     justification; it then appears under "Closed with exceptions" and its
@@ -312,6 +312,16 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     sends one short report. Each report is the regulators' own form, asked
     once and filled in as far as Corvin knows, and the page says which of
     the two regulators gets it.
+
+29. **The review after the incident.** DORA has a major incident reviewed
+    afterwards when it disrupted core activities (Article 13(2)). Once
+    regular activities are back, Corvin asks whether it did. If so, it takes
+    short answers on how alerts, forensics, escalation and communication
+    went, and what was changed. A team that writes its reviews in another
+    tool gives only the day and where the review is. Until then the incident
+    can't be closed without a compliance user's reason. A UK firm that sends
+    the detailed report writes the same on the regulators' form, and Corvin
+    reminds it once the incident is resolved.
 
 ## More screenshots
 

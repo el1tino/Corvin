@@ -562,7 +562,7 @@ FIELDS: tuple[FormField, ...] = (
         "Incident resolution summary",
         "text",
         help="What was done to end it for good and by whom, which procedures and controls changed or will "
-        "and by when, how that answers the root cause, and the lessons learnt.",
+        "and by when, how that answers the root cause, and what the review after the incident found.",
     ),
     FormField("4.7", "Date and time when the incident root cause was addressed", "time"),
     FormField("4.8", "Date and time when the incident was resolved", "time"),

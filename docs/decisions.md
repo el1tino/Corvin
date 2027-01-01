@@ -149,6 +149,7 @@ The numbers are the ones the code refers to.
 | | Should Corvin keep a GDPR breach register? | Yes, because Article 33(5) requires one. It is read from the incidents, with two short texts added; everyone signed in sees it, and compliance and admins can export it, as with the other exports (this last part was chosen for the owner) |
 | | Who decides that people at high risk need not be told of a breach one by one? | A compliance user or an admin names the condition of GDPR Article 34(3) and writes why, and a second one agrees; the emergency path applies as for the other checks |
 | | May Corvin show a UK payment firm the 4 hours when payments may not be affected? | Yes, unless a person answers that payment services are not affected (SUP 15.14.18DD does not say that they must be) |
+| | Should Corvin record the review after a major incident? | Yes, because DORA Article 13(2) requires one: short answers, or only the day and where the review is kept when the team writes it in another tool. An incident without it is closed only by compliance, with a reason. A UK firm writes it once, on the regulators' form |
 | | Which timestamp authority? | Sectigo as the documented example; off until a deployment sets one |
 | | May production run on SQLite? | No: only Postgres refuses changes to the audit trail |
 

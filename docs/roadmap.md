@@ -75,6 +75,11 @@ to the cut line is done. Nearly every item is a legal rule, so each one
 needs its source article checked against the official text, an effective
 date, a test and often an owner decision.
 
+On 1 January 2027 the owner dropped five of them, because they go beyond what
+Corvin is for: fact provenance (M7), links, merge and split of related
+incidents (the rest of M10), an exercise mode, a regulator inquiry pack and an
+impact simulator.
+
 **Phase 4, complete the law**
 
 - **H6, rest.** One obligation record per regime, each with its own anchor,
@@ -87,18 +92,14 @@ date, a test and often an owner decision.
   - structured DORA template fields: done, as the DORA form page;
   - combined submissions.
 - **Remaining Medium items:**
-  - M7: fact provenance;
   - M9: resumable multi-step operations;
-  - M10: links, merge and split of related incidents;
   - M12: early-warning drafts limited to facts and marked suspicions.
 
 **Phase 5, what sets it apart**
 
-1. **Exercise mode:** synthetic incidents on a fast clock.
-2. **DORA template checker.** Done with the DORA form page, which names what
+1. **DORA template checker.** Done with the DORA form page, which names what
    the next report still lacks.
-3. **Regulator inquiry pack.**
-4. **Impact simulator.**
-5. **Rule freshness check.** Done as the Rules page: a person does the
+2. **Rule freshness check.** Done as the Rules page: a person does the
    checking.
-6. **Post-incident review.**
+3. **Post-incident review.** Done as a section of the incident page: what DORA
+   Article 13(2) asks for, or only where the review is kept.
