@@ -27,3 +27,8 @@ def readable(text: str) -> str:
 def number_text(value: int | float) -> str:
     """A number as people write it: 150000, not 150000.0."""
     return str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+
+
+def sentence_case(text: str) -> str:
+    """A capital first letter, the rest as it was: "FCA/PRA" stays."""
+    return text[:1].upper() + text[1:]

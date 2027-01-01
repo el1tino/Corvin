@@ -34,9 +34,9 @@ Clock overrides and applicability exclusions (HELD_KINDS) work the other
 way round: the change is held and applies only once a second person checks
 it, because holding it keeps the earlier deadlines running. Only changes
 that would make a deadline still to meet fall later or disappear, or stop a
-regime applying, are held; those are a profile correction, a detection or
-awareness time edit on a confirmed incident, and a Settings change that
-stops a regime applying. The emergency path applies the change at once,
+regime applying, are held; those are a profile correction, a change on a
+confirmed incident to what its deadlines run from (HELD_VALUES), and a
+Settings change that stops a regime applying. The emergency path applies the change at once,
 flagged; a disagreement after that undoes it, which only brings deadlines
 back, so it needs no check of its own. A held change whose starting values
 changed meanwhile lapses instead of applying.
@@ -60,7 +60,7 @@ values in HOLDERS, and erasures in ERASERS.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -70,6 +70,7 @@ from sqlalchemy.orm import Session
 from ..audit.service import append_event
 from ..laws import law_name
 from ..models import Approval, ApprovalStatus, ClassificationRun, Incident, IncidentStatus, User
+from ..plain_text import sentence_case
 from . import incident_lock, permissions, review_service
 from .permissions import Action
 
@@ -105,6 +106,14 @@ KIND_LABELS = {
     KIND_ERASURE: "Erasure of this incident",
     KIND_PAYLOAD_ERASURE: "Erasure of quarantined webhook payloads",
     KIND_NOT_TOLD: "Not telling the people affected one by one",
+}
+# What deadlines run from that a person enters (clock_service.runs_from).
+HELD_VALUES = {
+    "detected_at": "detection time",
+    "awareness_at": "awareness time",
+    "uk_final_expected_on": "expected day of the final report",
+    "uk_resolved_at": "time it was resolved",
+    "uk_payments_affected": "answer on payment services",
 }
 MIN_REASON_LENGTH = 20
 
@@ -169,6 +178,24 @@ def _names(frameworks: list[str]) -> str:
     return " and ".join(law_name(f) for f in frameworks)
 
 
+def value_names(names: Iterable[str]) -> str:
+    """'detection or awareness time', 'answer on payment services'."""
+    times = {"detected_at", "awareness_at"}
+    listed = ["detection or awareness time"] if times & set(names) else []
+    return " and the ".join(listed + [HELD_VALUES[name] for name in names if name not in times])
+
+
+def changed_values(check: Approval) -> str | None:
+    """Which of HELD_VALUES a check is about, for one that is about them."""
+    return value_names(check.payload["from"]) if check.kind == KIND_TIMESTAMPS else None
+
+
+def label(check: Approval) -> str:
+    """What the check is called in a heading or a list."""
+    values = changed_values(check)
+    return sentence_case(values) if values else KIND_LABELS.get(check.kind, check.kind)
+
+
 def what(check: Approval) -> str:
     """What the check is about, for sentences: 'the decision that DORA is
     not reportable', 'the recorded submission of DORA initial notification v1'."""
@@ -176,8 +203,8 @@ def what(check: Approval) -> str:
         return f"the recorded submission of {check.payload.get('milestone', 'a notification')}"
     if check.kind == KIND_PROFILE:
         return "the correction of the regulatory profile"
-    if check.kind == KIND_TIMESTAMPS:
-        return "the change to the detection or awareness time"
+    if values := changed_values(check):
+        return f"the change to the {values}"
     if check.kind == KIND_SETTINGS:
         return f"the change to Settings that stops {_names(check.payload.get('frameworks', []))} applying"
     if check.kind == KIND_ERASURE:
@@ -319,6 +346,12 @@ def _lapse(
     )
 
 
+def _same_values(one: dict, other: dict) -> bool:
+    """Detection and awareness are entered together, so they count as one."""
+    both = {"detected_at": "times", "awareness_at": "times"}
+    return bool({both.get(n, n) for n in one} & {both.get(n, n) for n in other})
+
+
 def request_change(
     db: Session,
     incident: Incident | None,
@@ -335,7 +368,8 @@ def request_change(
     now: datetime,
 ) -> Approval:
     """Hold a change until a second person checks it. A newer request for
-    the same thing replaces one still waiting."""
+    the same thing replaces one still waiting; one for another value of the
+    same incident leaves it."""
     open_ = (
         incident.approvals
         if incident is not None
@@ -349,6 +383,7 @@ def request_change(
             and older.subject_id == subject_id
             and older.is_open
             and older.emergency_at is None
+            and (kind != KIND_TIMESTAMPS or _same_values(older.payload["from"], before))
         ):
             _lapse(db, older, actor=actor, now=now, why="a newer request replaced it")
     check = _create(
@@ -774,7 +809,7 @@ def _undo(db: Session, check: Approval, *, actor: User, note: str) -> None:
             db,
             event_type="approval.not_undone",
             summary=(
-                f"{what(check)[0].upper()}{what(check)[1:]} was not undone: the values changed again since. "
+                f"{sentence_case(what(check))} was not undone: the values changed again since. "
                 "Check them by hand"
             ),
             payload={"approval_id": check.id},

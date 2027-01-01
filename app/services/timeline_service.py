@@ -30,6 +30,8 @@ _ANCHOR_LABEL = {
     "detection": "Detected",
     "earliest": "Detected or became aware",
     "repeat_check": "Repeat check",
+    "found_reportable": "Found reportable",
+    "recorded": "Recorded in Corvin",
 }
 
 

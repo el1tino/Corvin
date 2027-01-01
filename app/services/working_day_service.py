@@ -49,6 +49,23 @@ def holiday_name(member_state: str, day: date) -> str | None:
     return "; ".join(name for name in names if not _HALF_DAY.search(name)) or None
 
 
+_UK_PARTS = ("ENG", "NIR", "SCT", "WLS")
+
+
+@lru_cache(maxsize=64)
+def _uk_holidays(year: int) -> frozenset[date]:
+    return frozenset(
+        day for part in _UK_PARTS for day in holidays.country_holidays("GB", subdiv=part, years=year)
+    )
+
+
+def uk_working_day(day: date) -> bool:
+    """FCA Handbook Glossary, "working day" (3): not a Saturday, a Sunday,
+    Christmas Day, Good Friday or a bank holiday in any part of the United
+    Kingdom. The PRA's rules use the words without saying what they mean."""
+    return day.weekday() < 5 and day not in _uk_holidays(day.year)
+
+
 def _excluded_because(entity_type: str, nis2_identified_entity: bool) -> str | None:
     if entity_type in _EXCLUDED_TYPES:
         return _EXCLUDED_TYPES[entity_type]

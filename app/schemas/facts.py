@@ -24,6 +24,9 @@ from .base import CLOCK_SKEW, Time
 CLIENTS_AFFECTED = "clients_financial_interests_affected"
 RECOVERED_AT = "regular_activities_recovered_at"
 RESOLVED_AT = "uk_resolved_at"
+PAYMENTS_AFFECTED = "uk_payments_affected"
+# They decide no classification, but UK deadlines run from them.
+DEADLINE_FACTS = (RESOLVED_AT, PAYMENTS_AFFECTED)
 _TIME = TypeAdapter(Time)
 
 
@@ -318,10 +321,11 @@ FACT_FIELDS: tuple[FactField, ...] = (
         advice="Example: a supplier loses critical data and you cannot pay insurance claims.",
     ),
     FactField(
-        "uk_payments_affected",
+        PAYMENTS_AFFECTED,
         "Your payment services are affected",
         "yesno",
         _UK,
+        decides=False,
         advice="If so, or while this is unknown, the first report is due within 4 hours of detecting the "
         "incident.",
     ),

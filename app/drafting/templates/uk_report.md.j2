@@ -1,0 +1,41 @@
+# Operational Incident Report: {{ uk.report }}
+
+**Firm:** {{ customer.entity_name | ph('firm legal name') }}
+**Report to:** {{ uk.regulators }}
+
+## Incident Reference
+- Internal incident ID: {{ incident.id }}
+- Incident title: {{ incident.title }}
+
+## Status
+- Status: {{ uk.status }}
+{% if uk.resolved_at %}
+- Resolved at (UTC): {{ uk.resolved_at }}
+{% endif %}
+{% if uk.withdrawn %}
+- This report withdraws the incident: it was found not reportable after all.
+{% endif %}
+
+## Timeline
+- Detected at (UTC): {{ timestamps.detected_at | ph('detection time') }}
+- Found reportable at (UTC): {{ uk.decided_at | ph('time of the decision') }}
+
+## Description
+{{ incident.description | ph('what happened') }}
+
+## Basis for the Decision
+{% for reason in classification.explanations %}
+- {{ reason }}
+{% endfor %}
+
+## Time Limit
+- Due (UTC): {{ deadline_due_at or 'as soon as practicable after the change' }}
+{% if deadline_basis %}
+- Basis: {{ deadline_basis }}
+{% endif %}
+
+## Confirmation
+This report was reviewed and confirmed by: {{ confirmed_by | ph('name and role of the confirming person') }}
+
+---
+*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an authorized representative of {{ customer.entity_name | ph('firm legal name') }}. Corvin does not submit reports to any authority on the firm's behalf.*

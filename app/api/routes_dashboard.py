@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlencode
 
@@ -32,7 +32,7 @@ from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
 from ..drafting import dora_form
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL
-from ..laws import law_name
+from ..laws import UK_INCIDENT, law_name
 from ..models import (
     Approval,
     CustomerConfig,
@@ -138,7 +138,7 @@ _BOOL_FACTS = {
 }
 # For _check.html, on the incident and settings pages (brief item C6).
 templates.env.globals["check_status_text"] = approval_service.STATUS_TEXT
-templates.env.globals["check_kind_labels"] = approval_service.KIND_LABELS
+templates.env.globals["check_label"] = approval_service.label
 templates.env.globals["min_reason_length"] = approval_service.MIN_REASON_LENGTH
 templates.env.globals["held_kinds"] = approval_service.HELD_KINDS
 templates.env.globals["erasure_kinds"] = approval_service.ERASURE_KINDS
@@ -697,7 +697,10 @@ def incident_detail(
         provisional=provisional,
         timeline=timeline_service.for_incident(incident, clocks, provisional, now),
         provisional_note=clock_service.provisional_note(incident),
-        no_awareness_note=clock_service.NO_AWARENESS_NOTE,
+        no_awareness_note=clock_service.no_awareness_note(incident, provisional),
+        waits_for_awareness=clock_service.waits_for_awareness(incident, profile),
+        decide_note=clock_service.decide_note(incident, profile),
+        uk=_uk_reports(incident, confirmed_run, clocks.get(UK_INCIDENT)),
         missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
         deadlines_unknown=incident_service.deadlines_unknown(incident),
@@ -743,6 +746,17 @@ def incident_detail(
         escalation_steps=reminder_service.escalation_steps(get_settings()),
         now=now,
     )
+
+
+def _uk_reports(incident: Incident, run, clock) -> dict[str, Any]:
+    """What the page says about the UK's reports besides their deadlines."""
+    window = incident_service.final_report_to_put_off(incident, clock)
+    return {
+        "phased": bool(run) and duty_service.sends_detailed_report(incident, run),
+        # The days that can be given for a later final report.
+        "later_final": (window[0] + timedelta(days=1), window[1]) if window else None,
+        "withdrawal": duty_service.uk_withdrawal_note(incident, run),
+    }
 
 
 def _people(incident: Incident, run) -> dict[str, Any]:
@@ -892,8 +906,8 @@ def incident_facts_submit(
     if held is not None:
         return redirect(
             f"/incidents/{incident.id}",
-            msg="Facts updated. The new time would move a deadline later, so it is held for a second "
-            "person's check",
+            msg=f"Facts updated. The new {approval_service.changed_values(held)} would move a deadline "
+            "later, so it is held for a second person's check",
             at="classification",
         )
     if incident.review_opened_at is not None:
@@ -902,8 +916,42 @@ def incident_facts_submit(
             msg="Facts updated. They change the classification: review it below",
             at="classification",
         )
+    latest = incident_service.latest_classification_run(incident)
+    if latest and deciding_facts(latest.facts_snapshot) == deciding_facts(incident.facts):
+        return redirect(f"/incidents/{incident.id}", msg="Facts updated", at="facts")
     return redirect(
         f"/incidents/{incident.id}", msg="Facts updated. Re-run classification", at="classification"
+    )
+
+
+@router.post("/incidents/{incident_id}/later-final")
+def incident_later_final(
+    incident_id: str,
+    expected_on: str = Form(""),
+    reason: str = Form(""),
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.EDIT_FACTS)),
+):
+    """Give a later day for the UK final report, for a second person to agree to."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    try:
+        day = date.fromisoformat(expected_on)
+    except ValueError:
+        return redirect(f"/incidents/{incident.id}", err="Nothing saved. Choose the day", at="deadlines")
+    try:
+        held = incident_service.put_off_final_report(db, incident, expected_on=day, actor=user, reason=reason)
+    except (incident_service.IncidentInputError, approval_service.ApprovalReasonError) as exc:
+        return redirect(f"/incidents/{incident.id}", err=f"Nothing saved. {exc}", at="deadlines")
+    if held is None:
+        return redirect(
+            f"/incidents/{incident.id}", msg="The final report is due on the new day", at="deadlines"
+        )
+    return redirect(
+        f"/incidents/{incident.id}",
+        msg="A second person is asked to agree. Until then the final report is due as before",
+        at="checks",
     )
 
 
@@ -1200,7 +1248,7 @@ def incident_proposal_accept(
         return incident
     try:
         incident_service.accept_fact_proposal(db, incident, user)
-    except incident_service.NoProposalError as exc:
+    except (incident_service.NoProposalError, incident_service.IncidentInputError) as exc:
         return redirect(f"/incidents/{incident.id}", err=str(exc), at="review")
     return redirect(
         f"/incidents/{incident.id}",

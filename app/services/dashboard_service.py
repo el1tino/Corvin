@@ -163,7 +163,7 @@ def next_action(
         return NextAction(f"Decide {regimes}: facts are missing", signoff, "facts")
 
     reportable = any(r["result"] == "reportable" for r in latest.results.values())
-    if reportable and nearest is None and incident.awareness_at is None:
+    if incident_service.deadlines_unknown(incident):
         return NextAction("Set the awareness time to start the clocks", "action", "times")
     # Owed without undue delay: before everything but a deadline within a day.
     if (texts := [d for d in duties if d.stage]) and (

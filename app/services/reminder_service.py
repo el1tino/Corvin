@@ -19,6 +19,9 @@ confirmed classification can leave a regime unsettled: undecided because a
 fact is missing, or found not reportable by a decision a second person has
 not agreed with. Each of those keeps these reminders, saying which of the
 two it is. An open incident with no awareness time is reminded about once.
+Under the UK's incident rules most firms have no deadline before the
+decision, so one reminder a day after detection says that it is still to be
+made; it is Corvin's own and says so.
 While a confirmed decision is under review after a material change to the
 facts (brief item C3), one alert goes out at once, naming the person who
 confirmed the decision, and another when the review's own clock passes.
@@ -82,7 +85,7 @@ from ..audit.service import append_event
 from ..clocks.utils import add_calendar_month, to_local
 from ..config import ReminderStage, Settings, get_settings, parse_reminder_stages
 from ..database import get_session_factory, rows_changed
-from ..laws import law_name
+from ..laws import UK_INCIDENT, law_name
 from ..models import (
     Approval,
     ApprovalStatus,
@@ -106,7 +109,7 @@ from ..notifications import (
     check_heartbeat_url,
     ping_heartbeat,
 )
-from ..plain_text import one_line
+from ..plain_text import one_line, sentence_case
 from . import (
     approval_service,
     clock_service,
@@ -136,6 +139,7 @@ SIGNOFF_HALFWAY = "signoff_halfway"
 SIGNOFF_DUE_SOON = "signoff_due_soon"
 SIGNOFF_PASSED = "signoff_passed"
 NO_AWARENESS = "no_awareness"
+DECISION_WAITING = "decision_waiting"
 # A confirmed decision under review (brief item C3).
 REVIEW_OPENED = "review_opened"
 REVIEW_OVERDUE = "review_overdue"
@@ -147,6 +151,9 @@ SIGNOFF_MILESTONE = "Earliest provisional deadline"
 INCIDENT = "incident"
 AWARENESS_MILESTONE = "Awareness time"
 SIGNOFF_HALFWAY_LEAD = timedelta(hours=12)
+DECISION_MILESTONE = "FCA/PRA decision"
+# No law sets this: Corvin's own reminder to decide.
+DECIDE_WITHIN = timedelta(hours=24)
 REVIEW = "review"
 REVIEW_MILESTONE = "Classification review"
 # A decision waiting for a second person (brief item C6); the milestone is the check's id.
@@ -174,6 +181,7 @@ class DueReminder:
     due_at: datetime
     open_deadline: OpenDeadline | None = None  # set for statutory deadline reminders only
     provisional: ProvisionalDeadline | None = None  # set for sign-off reminders only
+    only_gdpr_waits: bool = False  # for NO_AWARENESS: the other deadlines run without it
 
     @property
     def key(self) -> tuple[str, str, str, str, datetime]:
@@ -229,7 +237,11 @@ def _signoff_reminders(
     """The stage reached by the earliest provisional deadline: of the
     incident while nobody has confirmed it, which settles every regime at
     once, and after that of each regime the decision left unsettled."""
-    firsts = clock_service.first_reports_due(clock_service.provisional_deadlines(incident, profile))
+    provisional = clock_service.provisional_deadlines(incident, profile)
+    if incident.awareness_at is None:
+        # The reminder to enter it comes first for the laws that count from it.
+        provisional = [p for p in provisional if p.framework == UK_INCIDENT]
+    firsts = clock_service.first_reports_due(provisional)
     if incident.classification_confirmed_at is None:
         firsts = firsts[:1]
     due = []
@@ -245,6 +257,15 @@ def _signoff_reminders(
             continue
         due.append(DueReminder(incident, kind, SIGNOFF, SIGNOFF_MILESTONE, mark, provisional=first))
     return due
+
+
+def _decision_reminders(incident: Incident, now: datetime, profile: dict) -> list[DueReminder]:
+    """One, when nobody has settled within a day whether the UK's rules want
+    a report, and no deadline says so."""
+    since = clock_service.uk_undecided_since(incident, profile)
+    if since is None or now < since + DECIDE_WITHIN:
+        return []
+    return [DueReminder(incident, DECISION_WAITING, SIGNOFF, DECISION_MILESTONE, since + DECIDE_WITHIN)]
 
 
 def _review_reminders(incident: Incident, now: datetime) -> list[DueReminder]:
@@ -343,14 +364,24 @@ def _due_for(
 ) -> list[DueReminder]:
     if incident.status is IncidentStatus.CLOSED:
         candidates = _deadline_reminders(incident, now, stages) if incident.closure_exception else []
-    elif incident.awareness_at is None:
-        candidates = [DueReminder(incident, NO_AWARENESS, INCIDENT, AWARENESS_MILESTONE, incident.created_at)]
     else:
         # Statutory ones once a classification is confirmed, and the
         # provisional ones of every regime that still leaves open.
         candidates = _signoff_reminders(incident, now, signoff_lead, settings_profile)
+        candidates += _decision_reminders(incident, now, settings_profile)
         if incident.classification_confirmed_at is not None:
             candidates = _deadline_reminders(incident, now, stages) + candidates
+        waits = clock_service.waits_for_awareness(incident, settings_profile)
+        if incident.awareness_at is None and waits:
+            missing = DueReminder(
+                incident,
+                NO_AWARENESS,
+                INCIDENT,
+                AWARENESS_MILESTONE,
+                incident.created_at,
+                only_gdpr_waits=waits == "gdpr",
+            )
+            candidates = [missing, *candidates]
     if incident.review_opened_at is not None and incident.status is not IncidentStatus.CLOSED:
         candidates = candidates + _review_reminders(incident, now)
     return candidates + _check_reminders(incident)
@@ -502,9 +533,24 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
 
     if reminder.kind == NO_AWARENESS:
         subject = f"Corvin: incident {name} has no awareness time"
+        stops = (
+            "its GDPR deadline can't be worked out"
+            if reminder.only_gdpr_waits
+            else "no deadline clocks can run"
+        )
         text = (
-            f"Incident {name} is open but has no awareness time, so no deadline clocks can run. "
+            f"Incident {name} is open but has no awareness time, so {stops}. "
             "Set the awareness time on the incident page."
+        )
+        return subject, f"{text}\n{link}"
+    if reminder.kind == DECISION_WAITING:
+        rules = law_name(UK_INCIDENT)
+        subject = f"Corvin: {rules} report for incident {name} not decided yet"
+        text = (
+            f"A day after incident {name} was detected, nobody has settled whether the {rules} rules want a "
+            "report on it.\n"
+            "This is Corvin's own reminder: no time limit runs before the decision. Once it is found "
+            "reportable, the report is expected as soon as practicable, and within 24 hours."
         )
         return subject, f"{text}\n{link}"
     if reminder.kind in (REVIEW_OPENED, REVIEW_OVERDUE):
@@ -526,7 +572,7 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
         status = f"{when} (it was due {local_due})."
     else:
         status = f"due {when}, at {local_due}."
-    lines = [f"{what[:1].upper()}{what[1:]} for incident {name} is {status}"]
+    lines = [f"{sentence_case(what)} for incident {name} is {status}"]
     check = clock_service.unchecked_milestones(incident).get((d.framework, d.deadline.label))
     if check is not None:
         who = check.requested_by.full_name if check.requested_by else "someone"

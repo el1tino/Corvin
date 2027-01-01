@@ -97,7 +97,7 @@
   <a href="#facts">Facts</a>
   <a href="#classification">Classification</a>
   {% if checks %}<a href="#checks">Second-person checks</a>{% endif %}
-  {% if provisional or (confirmed_run and clocks) %}<a href="#deadlines">Deadlines</a>{% endif %}
+  {% if provisional or decide_note or (confirmed_run and clocks) %}<a href="#deadlines">Deadlines</a>{% endif %}
   {% if available_stages or incident.drafts %}<a href="#drafts">Drafts</a>{% endif %}
   {% if reminders %}<a href="#reminders">Reminders</a>{% endif %}
   <a href="#profile">Regulatory profile</a>
@@ -142,12 +142,12 @@
     {% endif %}
   </dl>
   {% if not locked and can('edit_facts') %}
-  {% set unconfirmed = not incident.awareness_confirmed_by %}
+  {% set unconfirmed = not incident.awareness_confirmed_by and (incident.awareness_at or waits_for_awareness) %}
   {% set claim = incident.claimed_awareness_at %}
   <details class="awareness-form{{ ' flash flash-warn' if unconfirmed }}"{{ ' open' if unconfirmed }}>
     <summary>{{ 'No awareness time yet' if not incident.awareness_at else ('The awareness time has not been confirmed by a person' if unconfirmed else 'Confirm or change the awareness time') }}</summary>
     {% if not incident.awareness_at %}
-    <p>Give the time the organisation became aware of the incident: the deadlines run from it.</p>
+    <p>Give the time the organisation became aware of the incident{{ ': the deadlines run from it' if waits_for_awareness == 'every' else ': the GDPR deadline runs from it' if waits_for_awareness }}.</p>
     {% elif unconfirmed and incident.awareness_at == incident.received_at %}
     <p>It is the time the alert arrived. The sending system's claim is kept, but only a person confirms when the
       organisation became aware: the deadlines run from it.</p>
@@ -301,12 +301,12 @@
       </div>
       {% if incident.classification_confirmed_at %}
       <div class="field">
-        <label for="edit-change_reason">Reason for a new detection or awareness time</label>
+        <label for="edit-change_reason">Reason for a new {{ 'time, or a new answer on payment services' if 'uk_incident' in clocks else 'detection or awareness time' }}</label>
         <textarea id="edit-change_reason" name="change_reason" rows="2" maxlength="5000"
                   aria-describedby="edit-change_reason-help"></textarea>
-        <p class="field-msg" id="edit-change_reason-help">Needed only when the new time would move a deadline
-          later. Such a change waits for a second person's check; until then the current time and its deadlines
-          stay. A time that only brings deadlines forward applies at once.</p>
+        <p class="field-msg" id="edit-change_reason-help">Needed only when {{ 'it' if 'uk_incident' in clocks else 'the new time' }} would move a deadline
+          later. Such a change waits for a second person's check; until then the current {{ 'value' if 'uk_incident' in clocks else 'time' }} and its deadlines
+          stay. {{ 'One' if 'uk_incident' in clocks else 'A time' }} that only brings deadlines forward applies at once.</p>
       </div>
       {% endif %}
       {{ fact_inputs(incident.facts, tz, asked, prefix="edit-") }}
@@ -406,12 +406,18 @@
 {% endif %}
 
 <div id="deadlines">
+{% if decide_note %}
+<section class="card" aria-labelledby="decide-heading">
+  <h2 id="decide-heading">{{ 'uk_incident'|law }}: decide first</h2>
+  <p>{{ decide_note }}</p>
+</section>
+{% endif %}
 {% if provisional %}
 <section class="card provisional-card" aria-labelledby="provisional-heading">
   {% set result_label = 'Result' if incident.classification_confirmed_at else 'Unconfirmed result' %}
   <h2 id="provisional-heading">Provisional deadlines <span class="badge badge-provisional">{{ 'not settled' if incident.classification_confirmed_at else 'not confirmed' }}</span></h2>
   <p>{{ provisional_note }}</p>
-  {% if not incident.awareness_at %}<p class="flash flash-warn" role="note">{{ no_awareness_note }}</p>{% endif %}
+  {% if no_awareness_note %}<p class="flash flash-warn" role="note">{{ no_awareness_note }}</p>{% endif %}
   <div class="table-wrap">
   <table class="stack-table">
     <thead><tr><th scope="col">Milestone</th><th scope="col">Earliest due ({{ tz }})</th><th scope="col">Remaining</th>
@@ -483,6 +489,27 @@
     </tbody>
   </table>
   </div>
+  {% if fw == 'uk_incident' and uk.phased %}
+  <p class="muted">After a significant change, send an update as soon as practicable: for example when you know the
+    cause, the impact gets significantly worse, another authority's threshold is met, you start a continuity or
+    recovery plan, or it is resolved (FG26/3, 7.10). The final report is due 30 working days after the day it is
+    resolved.</p>
+  {% if uk.later_final and can('edit_facts') and not locked %}
+  <details id="expected-final">
+    <summary>The final report can't be ready in time</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/later-final">
+      <label for="expected-on">When will it be sent?</label>
+      <input id="expected-on" type="date" name="expected_on" required min="{{ uk.later_final[0] }}" max="{{ uk.later_final[1] }}">
+      <label for="later-final-reason">Why is it impracticable sooner?</label>
+      <textarea id="later-final-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}"
+                maxlength="5000" aria-describedby="later-final-help"></textarea>
+      <p class="field-msg" id="later-final-help">At least {{ min_reason_length }} characters. A second person has to
+        agree; until then the final report is due as before.</p>
+      <button class="btn secondary" type="submit">Ask for the later day</button>
+    </form>
+  </details>
+  {% endif %}
+  {% endif %}
   {% if fw == 'dora' and report_to_delay %}
   <p class="muted">{% if report_to_delay.label in delays_told %}The authority was told on
     {{ delays_told[report_to_delay.label]|localtime(tz) }} that the {{ report_to_delay.label|lower }} will be late. It is still due.
@@ -513,6 +540,7 @@
   {% for duty in open_duties if duty.stage %}
   <p class="flash flash-warn" role="note"><strong>{{ duty.what }}.</strong> {{ duty.why }}.</p>
   {% endfor %}
+  {% if uk.withdrawal %}<p class="flash flash-warn" role="note">{{ uk.withdrawal }}</p>{% endif %}
   {% if dora_form %}
   {% set lacking = dora_form.missing|length %}
   <div class="form-status" id="dora-form">

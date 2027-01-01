@@ -24,6 +24,9 @@ class DraftStage(enum.StrEnum):
     NIS2_NOTIFICATION = "nis2_notification"
     NIS2_FINAL = "nis2_final"
     GDPR_ARTICLE_33 = "gdpr_article_33"
+    UK_INITIAL = "uk_initial"
+    UK_INTERMEDIATE = "uk_intermediate"
+    UK_FINAL = "uk_final"
     # No clock milestone (services/duty_service.py).
     DORA_CLIENTS = "dora_clients"
     DORA_WITHDRAWAL = "dora_withdrawal"

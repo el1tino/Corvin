@@ -36,7 +36,7 @@ import hmac
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import Any
 
@@ -87,6 +87,8 @@ def incident_of(obj: Any) -> str | None:
 def _json_value(value: Any) -> Any:
     if isinstance(value, datetime):
         return canonical_timestamp(value)
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, Enum):
         return value.value
     if isinstance(value, tuple):

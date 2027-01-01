@@ -16,7 +16,7 @@ import pytest
 from conftest import DEMO_WEBHOOK_PAYLOAD, USERS
 from sqlalchemy import select
 
-from app.clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock, dora, gdpr, nis2
+from app.clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock, dora, gdpr, nis2, uk
 from app.clocks.start_dates import in_force, legal_day
 from app.models import AuditEvent, CustomerConfig, IncidentSource, User
 from app.models.customer_config import SINGLETON_ID
@@ -173,7 +173,7 @@ def test_finlands_nis2_rules_follow_the_detection_time(shorter_limits):
 
 
 def test_every_limit_says_when_it_starts_and_which_law_sets_it():
-    versions = [*dora.LIMITS, *gdpr.LIMITS, *nis2.DIRECTIVE_VERSIONS]
+    versions = [*dora.LIMITS, *gdpr.LIMITS, *nis2.DIRECTIVE_VERSIONS, *uk.LIMITS]
     versions += [rule for rules in nis2.JURISDICTIONS.values() for rule in rules]
     for version in versions:
         assert isinstance(version.applies_from, date) and version.version >= 1
@@ -181,6 +181,7 @@ def test_every_limit_says_when_it_starts_and_which_law_sets_it():
     assert gdpr.LIMITS[0].applies_from == date(2018, 5, 25)  # GDPR Article 99(2)
     assert nis2.DIRECTIVE.applies_from == date(2024, 10, 18)  # NIS2 Article 41(1)
     assert nis2.FINLAND.applies_from == date(2025, 4, 8)  # Act 124/2025 section 47
+    assert uk.LIMITS[0].applies_from == date(2027, 3, 18)  # FCA 2026/6, PRA 2026 rules
 
 
 # --- incidents ------------------------------------------------------------------
@@ -285,7 +286,7 @@ def test_moving_the_awareness_time_past_a_start_date_reopens_the_decision(db, st
     )
     assert incident.review_opened_at is None  # still the same rules
 
-    incident_service._set_times(db, incident, {"awareness_at": NEW_YEAR}, actor=_user(db))
+    incident_service._set_values(db, incident, {"awareness_at": NEW_YEAR}, actor=_user(db))
     db.commit()
     assert incident.review_opened_at is not None
     latest = incident_service.latest_classification_run(incident)

@@ -53,6 +53,7 @@ def _bases(member_state: str) -> dict[str, str]:
     return {
         stage: basis
         for framework, stages in FRAMEWORK_STAGES.items()
+        if framework in AUTHORITIES
         for stage, basis in zip(stages, bases[framework], strict=True)
     }
 
@@ -117,7 +118,8 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
 
 def pack_text(config: CustomerConfig, *, now: datetime) -> str:
     applies = applicability_service.for_config(config)
-    regimes = [regime for regime in FRAMEWORK_STAGES if applies.applies(regime)]
+    # The UK's official form is not in Corvin yet, so there is none to print.
+    regimes = [regime for regime in AUTHORITIES if applies.applies(regime)]
     bases = _bases(config.member_state)
     contacts = []
     for regime in regimes:

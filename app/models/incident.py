@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, Enum, ForeignKey, String, Text
+from sqlalchemy import JSON, Date, Enum, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..database import Base
@@ -119,6 +119,8 @@ class Incident(Base, UUIDPk, Timestamped):
     # What a person answered on the official DORA form, by field number
     # (app/services/dora_form_service.py): {"2.7": "staff", "2.9": true, ...}.
     dora_form: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # The later day a second person agreed to for the UK final report (clocks/uk.py).
+    uk_final_expected_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Set when the incident was erased (brief item H5, app/services/erasure_service.py):
     # its personal text cleared and its audit keys destroyed. Nothing changes it after.
     erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

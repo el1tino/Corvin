@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 
 @dataclass(frozen=True)
@@ -66,3 +66,11 @@ class Nis2Clock(FrameworkClock):
 @dataclass
 class GdprClock(FrameworkClock):
     data_subject_notification_required: bool = False
+
+
+@dataclass
+class UkClock(FrameworkClock):
+    # The day the final report is due as a rule, and the last day it can be
+    # put off to. None for the short report, or before it is resolved.
+    final_due: date | None = None
+    final_at_most: date | None = None
