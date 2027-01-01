@@ -1,9 +1,10 @@
 import pytest
 from conftest import DORA_V2_NOT_MET
 
+from app.laws import EU_LAWS
 from app.rules_engine import Result, evaluate_all, load_all_rulesets
 
-RULESETS = load_all_rulesets()
+RULESETS = {law: ruleset for law, ruleset in load_all_rulesets().items() if law in EU_LAWS}
 
 
 def test_all_three_frameworks_fire_when_thresholds_are_crossed():

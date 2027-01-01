@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from ..clocks.utils import to_local
+from ..laws import law_name
 from ..models import Incident
-from ..schemas.facts import FACT_FIELDS, TEXT_FACTS, stored_time
-from ..services import applicability_service, review_service
+from ..schemas.config import REGIMES
+from ..schemas.facts import FACT_FIELDS, TEXT_FACTS, FactField, stored_time
+from ..services import profile_service, review_service, uk_service
 from ..services.next_step_service import fact_label
 
-FACT_GROUPS = ("DORA", "NIS2", "GDPR")
+# Each law's group of facts, in the order pages show them.
+FACT_GROUPS = {law_name(regime): regime for regime in REGIMES}
 
 # "[NOT MET] What the rule asks (dora.rule_id); missing: field, field"
 _EXPLANATION = re.compile(
@@ -75,21 +78,46 @@ def fact_groups(facts: dict, tz: str) -> list[tuple[str, list[tuple[str, str, bo
     return [(group, rows) for group, rows in groups if rows]
 
 
-def folded_groups(profile: dict) -> tuple[str, ...]:
-    """The regimes this organisation is not assessed under, whose facts the
-    form folds away."""
-    applies = applicability_service.assess(
-        profile.get("entity_type"), profile.get("regimes") or (), profile.get("nis2_override_reason")
-    ).applies
-    return tuple(group for group in FACT_GROUPS if not applies(group.lower()))
+class Asked(NamedTuple):
+    """One law's questions on a form."""
+
+    group: str
+    regime: str
+    # A law the organisation is not assessed under: closed on the page.
+    folded: bool
+    fields: tuple[FactField, ...]
 
 
-def unknown_facts(incident: Incident, folded: tuple[str, ...]) -> list[str]:
-    """The labels of the facts still unknown, without the folded regimes. The
-    two texts are asked for only once there is a breach to write about."""
+def asked_of(profile: dict) -> list[Asked]:
+    """What the forms ask this organisation, by the laws of its country."""
+    applicability, skipped = profile_service.applicability(profile), uk_service.not_asked(profile)
+    return [
+        Asked(
+            group,
+            regime,
+            not applicability.applies(regime),
+            tuple(f for f in FACT_FIELDS if f.group == group and f.name not in skipped),
+        )
+        for group, regime in FACT_GROUPS.items()
+        if applicability.covers(regime)
+    ]
+
+
+def not_shown(facts: dict, asked: list[Asked]) -> dict[str, Any]:
+    """Stored facts the form has no box for, since they are about another
+    country's law or a question this firm is not asked."""
+    shown = {f.name for questions in asked for f in questions.fields}
+    return {f.name: facts[f.name] for f in FACT_FIELDS if f.name in facts and f.name not in shown}
+
+
+def unknown_facts(incident: Incident, asked: list[Asked]) -> list[str]:
+    """The labels of the facts still unknown, without the folded laws. The
+    texts are asked for only once there is a breach to write about."""
     skipped = () if incident.facts.get("personal_data_involved") else TEXT_FACTS
     return [
         f.label
-        for f in FACT_FIELDS
-        if f.group not in folded and f.name not in skipped and incident.facts.get(f.name) is None
+        for questions in asked
+        if not questions.folded
+        for f in questions.fields
+        if f.name not in skipped and incident.facts.get(f.name) is None
     ]

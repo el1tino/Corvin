@@ -1,0 +1,74 @@
+version: 1
+framework: uk_incident
+applies_from: 2027-03-18  # FCA 2026/6 and PRA 2026/7
+title: "UK operational incident reporting (FCA SUP 15.18, PRA Regulatory Reporting 25)"
+disclaimer: >
+  The rules set no figures. A firm reports an operational incident when it
+  reasonably believes that one of the thresholds is met, so each answer is a
+  person's judgement. The regulators' guidance lists what to weigh: FCA
+  FG26/3 chapters 3 and 4, PRA SS1/26 chapters 2 and 3. Two thresholds bind
+  only some firms; Corvin leaves them out for the others
+  (app/services/uk_service.py).
+combinator: all  # not used: `decision` below combines the rules
+rules:
+  - id: uk_incident.operational_incident
+    description: >
+      It is an operational incident: it disrupted a service to someone
+      outside the firm, or affected the availability, authenticity,
+      integrity or confidentiality of their data.
+    logic:
+      any:
+        - {field: uk_service_disrupted, op: is_true}
+        - {field: uk_data_affected, op: is_true}
+
+  - id: uk_incident.consumer_harm
+    description: >
+      SUP 15.18.6R(1)(a): it poses a risk of intolerable harm to consumers,
+      from which they cannot easily recover.
+    logic:
+      {field: uk_consumer_harm, op: is_true}
+
+  - id: uk_incident.safety_and_soundness
+    description: >
+      SUP 15.18.6R(1)(b) and PRA Regulatory Reporting 25.2(1)(b): it poses a
+      risk to the safety and soundness of the firm, or of other market
+      participants.
+    logic:
+      {field: uk_safety_soundness, op: is_true}
+
+  - id: uk_incident.market
+    description: >
+      SUP 15.18.6R(1)(c): it poses a risk to market stability, market
+      integrity or confidence in the UK financial system.
+    logic:
+      {field: uk_market_risk, op: is_true}
+
+  - id: uk_incident.financial_stability
+    description: >
+      PRA Regulatory Reporting 25.2(1)(a): it could pose a risk to the
+      stability of the UK financial system.
+    logic:
+      {field: uk_stability_risk, op: is_true}
+
+  - id: uk_incident.policyholder_protection
+    description: >
+      PRA Regulatory Reporting 25.2(1)(c): it could pose a risk to an
+      appropriate degree of protection for those who are or may become
+      policyholders.
+    logic:
+      {field: uk_policyholder_risk, op: is_true}
+
+decision:
+  all:
+    - {rule: uk_incident.operational_incident}
+    - any:
+        - {rule: uk_incident.consumer_harm}
+        - {rule: uk_incident.safety_and_soundness}
+        - {rule: uk_incident.market}
+        - {rule: uk_incident.financial_stability}
+        - {rule: uk_incident.policyholder_protection}
+
+outcome:
+  reportable_label: "Operational incident to report to the regulators"
+  not_reportable_label: "Not reportable: no threshold is met on the data provided"
+  needs_human_input_label: "Cannot tell without more information"

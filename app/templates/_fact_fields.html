@@ -1,17 +1,20 @@
 {# Every classification fact, from app/schemas/facts.py FACT_FIELDS.
    Yes/no questions are Unknown / Yes / No selects: leaving one on Unknown
    keeps the fact missing, so the engine says "needs human input" instead
-   of reading a blank as "No". The groups in `folded` (regimes this
-   organisation is not assessed under) are closed, and sent all the same. #}
+   of reading a blank as "No". `asked` is incident_view.asked_of(): the laws of
+   the organisation's country, those it is not assessed under folded away but
+   sent all the same. #}
 {% from "_time_fields.html" import time_box %}
-{% macro fact_inputs(values, tz, prefix="", folded=()) %}
-{% for group in ["DORA", "NIS2", "GDPR"] %}
-{% if group in folded %}<details class="fact-folded">
+{% macro fact_inputs(values, tz, asked, prefix="") %}
+{% for group, regime, folded, fields in asked %}
+{% if folded %}<details class="fact-folded">
 <summary>{{ group }} facts: not assessed for this organisation</summary>{% endif %}
 <fieldset class="fact-group">
   <legend>{{ group }}</legend>
+  {% if regime == "uk_incident" %}<p class="muted">The rules set no figures. Answer Yes to a risk if you reasonably
+    believe there is one (FCA SUP 15.18.6R).</p>{% endif %}
   <div class="fact-grid">
-  {% for f in fact_fields if f.group == group %}
+  {% for f in fields %}
     {% set v = values.get(f.name) %}
     {% set id = prefix ~ f.name %}
     {% if f.kind == "time" %}
@@ -39,6 +42,6 @@
   {% endfor %}
   </div>
 </fieldset>
-{% if group in folded %}</details>{% endif %}
+{% if folded %}</details>{% endif %}
 {% endfor %}
 {% endmacro %}

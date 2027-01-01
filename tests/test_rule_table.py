@@ -27,7 +27,7 @@ def test_every_rule_deadline_and_notice_has_a_row():
 def test_every_row_names_its_article_and_tests_that_exist():
     assert len(ROWS) > 25
     for rule, source, tests in ROWS:
-        assert re.search(r"(Articles?|section) \d", source), rule
+        assert re.search(r"(Articles?|section|SUP|Regulatory Reporting) \d", source), rule
         named = re.findall(r"`(test_\w+\.py)::(test_\w+)`", tests)
         assert named, rule
         for file, test in named:

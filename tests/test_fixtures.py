@@ -13,10 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from app.laws import EU_LAWS
 from app.rules_engine import Result, evaluate_all, load_all_rulesets
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
-RULESETS = load_all_rulesets()
+RULESETS = {law: ruleset for law, ruleset in load_all_rulesets().items() if law in EU_LAWS}
 
 FIXTURE_FILES = sorted(FIXTURES_DIR.glob("incident_*.json"))
 
