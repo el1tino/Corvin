@@ -724,8 +724,11 @@ section[id], div[id], article[id] { scroll-margin-top: 20px; }
 .mb-16 { margin-bottom: 16px; }
 .text-small, .text-smaller { font-size: 0.875rem; }
 
-/* Forms that ask for the entity type show only what fits it: a UK firm type
-   (uk_...) hides the questions about EU law, and the other way round. A
-   browser without :has() shows both, and the server sorts it out. */
+/* Forms that ask for the entity type show only what fits it: a UK (uk_...) or
+   Singapore (sg_...) firm type hides the questions about EU law and about each
+   other. A browser without :has() shows all, and the server sorts it out. */
 form:has(select[name="entity_type"] option[value^="uk_"]:checked) .eu-only,
-form:not(:has(select[name="entity_type"] option[value^="uk_"]:checked)) .uk-only { display: none; }
+form:has(select[name="entity_type"] option[value^="sg_"]:checked) :is(.eu-only, .not-sg),
+form:not(:has(select[name="entity_type"] option[value^="uk_"]:checked)) .uk-only,
+form:not(:has(select[name="entity_type"] option[value^="sg_"]:checked)) .sg-only,
+form:not(:has(select[name="entity_type"] option:is([value^="uk_"], [value^="sg_"]):checked)) .not-eu { display: none; }

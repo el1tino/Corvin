@@ -31,7 +31,7 @@ ENTITY_TYPES: dict[str, tuple[str, bool]] = {
 }
 # Every law Corvin knows, in the order pages show them. An entity is only ever
 # under those of its own country (app/laws.py).
-REGIMES: tuple[str, ...] = ("dora", "nis2", laws.UK_INCIDENT, "gdpr")
+REGIMES: tuple[str, ...] = ("dora", "nis2", laws.UK_INCIDENT, laws.MAS_INCIDENT, "gdpr", laws.PDPA)
 
 
 # Record types with a retention period (brief item H5, owner answer 15).
@@ -99,12 +99,18 @@ class CustomerConfigIn(RequestBody):
     uk_second_contact_role: str = _TEXT
     uk_second_contact_department: str = _TEXT
     uk_regulator_contact: str = _TEXT
+    # Singapore firms only. MAS's form takes the contacts, with their roles
+    # and departments, from the fields above.
+    sg_fi_code: str = Field(default="", max_length=40)
+    sg_review_officer: str = _TEXT
     # Per authority: may a report be sent without a reference or receipt?
     # Off, a submission recorded without one is unverified (brief item H1).
     dora_reference_optional: bool = False
     nis2_reference_optional: bool = False
     gdpr_reference_optional: bool = False
     uk_incident_reference_optional: bool = False
+    mas_incident_reference_optional: bool = False
+    pdpa_reference_optional: bool = False
     # Days per record type; replaces every period at once. A type left out
     # or null has no period: nothing of it is listed for erasure.
     retention_days: dict[str, int | None] | None = None
@@ -147,6 +153,8 @@ class CustomerConfigIn(RequestBody):
         "uk_second_contact_role",
         "uk_second_contact_department",
         "uk_regulator_contact",
+        "sg_fi_code",
+        "sg_review_officer",
     )
     @classmethod
     def _one_line(cls, value: str) -> str:

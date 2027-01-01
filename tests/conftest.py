@@ -25,6 +25,7 @@ from sqlalchemy import Engine, create_engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
+from app import laws
 from app.auth.security import hash_password
 from app.database import Base
 from app.db_roles import create_role_if_missing, grant_app_privileges
@@ -179,6 +180,12 @@ def app_client(app_env, monkeypatch):
 
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture()
+def singapore(monkeypatch):
+    """Singapore as a country that can be chosen, before it is offered."""
+    monkeypatch.setattr(laws, "COUNTRIES", laws.ALL_COUNTRIES)
 
 
 def bearer(client: TestClient, role: str) -> dict[str, str]:
