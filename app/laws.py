@@ -7,7 +7,8 @@ Every other type keeps DORA, NIS2 and the GDPR.
 
 The UK's are its rules for operational incidents, which start on 18 March
 2027 (FCA Handbook SUP 15.18, PRA Rulebook Regulatory Reporting 25), and the
-UK GDPR.
+UK GDPR. Singapore's are the notices of its financial regulator, the Monetary
+Authority of Singapore (MAS), and the Personal Data Protection Act (PDPA).
 
 Profiles here are the regulatory profiles of app/services/profile_service.py.
 """
@@ -19,9 +20,11 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 UK_INCIDENT = "uk_incident"
+MAS_INCIDENT = "mas_incident"
+PDPA = "pdpa"
 EU_LAWS = ("dora", "nis2", "gdpr")
 
-_NAMES = {UK_INCIDENT: "FCA/PRA"}
+_NAMES = {UK_INCIDENT: "FCA/PRA", MAS_INCIDENT: "MAS"}
 
 
 def law_name(regime: str) -> str:
@@ -87,6 +90,25 @@ UK_FIRMS: dict[str, UkFirm] = {
 }
 
 
+@dataclass(frozen=True)
+class SgFirm:
+    """One kind of Singapore firm an admin can choose."""
+
+    label: str
+    # MAS has one notice for each of twelve kinds of firm. A kind is listed
+    # once its own notice has been read.
+    notice: str | None
+
+    @property
+    def laws(self) -> list[str]:
+        return [MAS_INCIDENT, PDPA] if self.notice else [PDPA]
+
+
+SG_FIRMS: dict[str, SgFirm] = {
+    "sg_bank": SgFirm("Bank in Singapore", "FSM-N05"),
+    "sg_other": SgFirm("Organisation in Singapore not regulated by MAS", None),
+}
+
 UNITED_KINGDOM = Country(
     code="GB",
     key="uk",
@@ -96,6 +118,18 @@ UNITED_KINGDOM = Country(
     firms=UK_FIRMS,
     profile_fields=("uk_payment_services", "uk_financial_stability"),
 )
+SINGAPORE = Country(
+    code="SG",
+    key="sg",
+    name="Singapore",
+    in_words="Singapore",
+    adjective="Singapore",
+    firms=SG_FIRMS,
+)
+# Every country Corvin has firm types for, and those that can be chosen.
+# Singapore can once all the steps of docs/plans/singapore-incident-reporting.md
+# that it needs are in; then the two are one again.
+ALL_COUNTRIES = (UNITED_KINGDOM, SINGAPORE)
 COUNTRIES = (UNITED_KINGDOM,)
 # Of every country: a profile has those of its own.
 PROFILE_FIELDS = tuple(field for country in COUNTRIES for field in country.profile_fields)

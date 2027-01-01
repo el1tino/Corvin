@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlencode
@@ -357,6 +358,7 @@ def _repeats(db: Session, config: CustomerConfig) -> dict[str, Any] | None:
 # --- settings (admin) --------------------------------------------------------
 
 REPORT_FORM = "Report form"
+BREACHES = "GDPR supervisory authority"
 _CONTACT_HINT = "A phone number helps most when the portal is down. Printed on the fallback forms."
 SETTINGS_SECTIONS = [
     (
@@ -389,8 +391,19 @@ SETTINGS_SECTIONS = [
         ],
     ),
     (
+        "MAS",
+        [
+            (
+                "sg_review_officer",
+                "Your review officer",
+                "Name, phone and email. Who you call in office hours about a serious incident.",
+            ),
+        ],
+    ),
+    (
         REPORT_FORM,
         [
+            ("sg_fi_code", "FI code", "MAS gave it to you for MAS-Tx. The form can't be sent without it."),
             ("uk_frn", "Firm Reference Number (FRN)", "6 or 7 digits."),
             ("dora_lei", "LEI code of this entity", "20 letters and digits."),
             (
@@ -421,7 +434,7 @@ SETTINGS_SECTIONS = [
         ],
     ),
     (
-        "GDPR supervisory authority",
+        BREACHES,
         [
             ("gdpr_supervisory_authority_name", "Name", ""),
             ("gdpr_supervisory_authority_contact", "Contact", _CONTACT_HINT),
@@ -439,9 +452,13 @@ _REGIME_LABELS = {regime: law_name(regime) for regime in laws.EU_LAWS}
 REFERENCE_FLAGS = {
     f"{regime}_reference_optional": f"The {law_name(regime)} authority does"
     for regime in ("dora", "nis2", "gdpr")
-} | {f"{UK_INCIDENT}_reference_optional": "The FCA and the PRA do"}
-# The style of the parts and fields that only an EU entity sees, or only the
-# firms of one country (style.css).
+} | {
+    f"{UK_INCIDENT}_reference_optional": "The FCA and the PRA do",
+    f"{laws.MAS_INCIDENT}_reference_optional": "MAS does",
+    f"{laws.PDPA}_reference_optional": "The PDPC does",
+}
+# The style of the parts and fields that not everyone sees (style.css): only
+# an EU entity, only the firms of one country, or everyone but one of them.
 SHOWN_ONLY = {
     **dict.fromkeys(
         (
@@ -454,14 +471,43 @@ SHOWN_ONLY = {
         ),
         "eu-only",
     ),
-    **dict.fromkeys(("The FCA and the PRA", f"{UK_INCIDENT}_reference_optional"), "uk-only"),
     **{
         field: f"{country.key}-only"
-        for country in laws.COUNTRIES
+        for country in laws.ALL_COUNTRIES
         for field in _SETTINGS_FIELDS
         if field.startswith(f"{country.key}_")
     },
+    **dict.fromkeys(("The FCA and the PRA", f"{UK_INCIDENT}_reference_optional"), "uk-only"),
+    **dict.fromkeys(
+        ("MAS", f"{laws.MAS_INCIDENT}_reference_optional", f"{laws.PDPA}_reference_optional"), "sg-only"
+    ),
+    **dict.fromkeys(
+        (
+            "gdpr_supervisory_authority_name",
+            "gdpr_supervisory_authority_contact",
+            "gdpr_reference_optional",
+            "dora_lei",
+            "dora_parent_name",
+        ),
+        "not-sg",
+    ),
+    # Asked by the UK's form and by MAS's.
+    **dict.fromkeys(
+        (
+            "uk_contact_role",
+            "uk_contact_department",
+            "uk_second_contact_role",
+            "uk_second_contact_department",
+        ),
+        "not-eu",
+    ),
 }
+
+
+def _offered(names: Iterable[str]) -> list[str]:
+    """Without what is for a country that cannot be chosen yet."""
+    hidden = set() if laws.SINGAPORE in laws.COUNTRIES else {"sg-only"}
+    return [name for name in names if SHOWN_ONLY.get(name) not in hidden]
 
 
 def _settings_values(config: CustomerConfig) -> dict[str, Any]:
@@ -480,6 +526,7 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
 
 
 def _render_settings(request, db, user, config, values, errors, status_code=200):
+    offered = set(_offered(_SETTINGS_FIELDS))
     settings = get_settings()
     response = _render(
         request,
@@ -489,7 +536,11 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         checks=_check_items(user, settings_checks(db)),
         # The reason field matters only once applicability is set up.
         applicability_configured=applicability_service.for_config(config).configured,
-        sections=SETTINGS_SECTIONS,
+        sections=[
+            (title, [field for field in fields if field[0] in offered])
+            for title, fields in SETTINGS_SECTIONS
+            if _offered([title])
+        ],
         form_entity_types=dora_form.ENTITY_TYPES,
         values=values,
         errors=errors,
@@ -497,8 +548,10 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         countries=laws.COUNTRIES,
         shown_only=SHOWN_ONLY,
         report_form=REPORT_FORM,
+        breaches=BREACHES,
+        singapore=laws.SINGAPORE in laws.COUNTRIES,
         regime_labels=list(_REGIME_LABELS.items()),
-        reference_flags=REFERENCE_FLAGS,
+        reference_flags={name: REFERENCE_FLAGS[name] for name in _offered(REFERENCE_FLAGS)},
         retention_types=RETENTION_TYPES,
         max_retention_days=MAX_RETENTION_DAYS,
         # Judged on the form's values, so a re-rendered form stays consistent.

@@ -97,8 +97,13 @@ def validate(entity_type: str | None, regimes: Iterable[str]) -> str | None:
     regimes = set(regimes)
     if laws.country_of(entity_type):
         return None  # they follow from the type
-    if laws.UK_INCIDENT in regimes:
-        return "FCA and PRA incident reporting applies only to UK firms; choose the laws that apply instead"
+    for country in laws.ALL_COUNTRIES:
+        own = {law for firm in country.firms.values() for law in firm.laws} - set(laws.EU_LAWS)
+        if wrong := sorted(own & regimes):
+            return (
+                f"{law_name(wrong[0])} applies only to {country.adjective} firms; "
+                "choose the laws that apply instead"
+            )
     if not entity_type or not regimes:
         return None
     financial = is_dora_financial_entity(entity_type)
@@ -140,9 +145,34 @@ def _uk_frameworks(entity_type: str) -> dict[str, FrameworkApplicability]:
     }
 
 
+def _sg_frameworks(entity_type: str) -> dict[str, FrameworkApplicability]:
+    firm = laws.SG_FIRMS[entity_type]
+    return {
+        laws.MAS_INCIDENT: FrameworkApplicability(
+            True,
+            "",
+            f"{firm.label}: it reports serious IT incidents to MAS, the Monetary Authority of Singapore "
+            f"(Notice {firm.notice}).",
+        )
+        if firm.notice
+        else FrameworkApplicability(
+            False,
+            "Not applicable (not regulated by MAS)",
+            "MAS's notices cover the firms it regulates.",
+        ),
+        laws.PDPA: FrameworkApplicability(
+            True,
+            "",
+            "The Personal Data Protection Act applies to every organisation in Singapore that is not a "
+            "public agency (PDPA section 4).",
+        ),
+    }
+
+
 # Each country's own laws, with whether they apply to a firm type and why.
 _FRAMEWORKS: dict[str, Callable[[str], dict[str, FrameworkApplicability]]] = {
     laws.UNITED_KINGDOM.code: _uk_frameworks,
+    laws.SINGAPORE.code: _sg_frameworks,
 }
 
 

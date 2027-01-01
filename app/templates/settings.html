@@ -140,9 +140,11 @@
   {% for title, fields in sections %}
   <fieldset class="card{{ only(title) }}"{% if title == report_form %} id="report-form"{% endif %}>
     {% if title == report_form %}
-    <legend><span class="eu-only">DORA report form</span><span class="uk-only">FCA/PRA report form</span></legend>
-    <p class="muted">The part of the official form (<span class="eu-only">Implementing Regulation 2025/302, Annex I</span><span class="uk-only">FCA Handbook, SUP 15 Annex 15</span>) that is the same in
+    <legend><span class="eu-only">DORA report form</span><span class="uk-only">FCA/PRA report form</span>{% if singapore %}<span class="sg-only">MAS report form</span>{% endif %}</legend>
+    <p class="muted">The part of the official form (<span class="eu-only">Implementing Regulation 2025/302, Annex I</span><span class="uk-only">FCA Handbook, SUP 15 Annex 15</span>{% if singapore %}<span class="sg-only">MAS's Incident Reporting Template</span>{% endif %}) that is the same in
       every report. The second contact can be a team.</p>
+    {% elif title == breaches and singapore %}
+    <legend><span class="not-sg">{{ title }}</span><span class="sg-only">Personal data breaches</span></legend>
     {% else %}
     <legend>{{ title }}</legend>
     {% endif %}

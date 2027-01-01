@@ -54,7 +54,7 @@ MEMBER_STATE_TIMEZONES = {
 }
 # Apart from the list above, which also says where the EU's weekend rule for
 # DORA deadlines applies.
-_OTHER_TIMEZONES = {"GB": "Europe/London"}
+_OTHER_TIMEZONES = {"GB": "Europe/London", "SG": "Asia/Singapore"}
 _NO_COUNTRY = "Europe/Brussels"
 
 

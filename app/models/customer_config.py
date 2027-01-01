@@ -81,6 +81,12 @@ class CustomerConfig(Base):
     uk_second_contact_role: Mapped[str] = mapped_column(String(200), default="", server_default="")
     uk_second_contact_department: Mapped[str] = mapped_column(String(200), default="", server_default="")
 
+    # Singapore firms only: the code MAS gave the firm for its reporting
+    # portal, and whom to phone there in office hours. MAS's form takes the
+    # contacts, with their roles and departments, from the fields above.
+    sg_fi_code: Mapped[str] = mapped_column(String(40), default="", server_default="")
+    sg_review_officer: Mapped[str] = mapped_column(String(200), default="", server_default="")
+
     # Whether the authority may leave a report without a reference or receipt
     # (brief item H1). Off: a submission recorded without one is unverified.
     # On: it is verified when recorded within a few minutes of the time given.
@@ -90,6 +96,10 @@ class CustomerConfig(Base):
     uk_incident_reference_optional: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )
+    mas_incident_reference_optional: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    pdpa_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # How long each kind of record is kept, in days (brief item H5, owner
     # answer 15): {"incidents": 3650, "webhook_payloads": 90}. A missing or
