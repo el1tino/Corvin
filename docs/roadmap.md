@@ -2,7 +2,7 @@
 
 This is where the improvement brief stands, item by item. The big choices
 and the owner's decisions are in [`decisions.md`](decisions.md), the legal
-rules in [`rules.md`](rules.md). Updated 22 December 2026.
+rules in [`rules.md`](rules.md). Updated 1 January 2027.
 
 ## Done
 
@@ -60,9 +60,12 @@ are).
 
 ## Later: other countries
 
-Nothing is built for them yet. In the order they fit best: the United
-Kingdom, whose new incident reporting rules start on 18 March 2027, then
-Singapore and the United States, then the United Arab Emirates once its rules
+The United Kingdom is in: the FCA's and the PRA's incident reporting rules,
+which start on 18 March 2027. Comparing the UK's own GDPR with the EU's text
+is next.
+
+Nothing is built for the others yet. In the order they fit best: Singapore
+and the United States, then the United Arab Emirates once its rules
 are clearer. Each one needs its official texts read first.
 
 ## Postponed: Phases 4 and 5

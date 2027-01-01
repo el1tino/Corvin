@@ -264,7 +264,7 @@ async def _checkpoint_loop(job: CheckpointJob, interval_seconds: int) -> None:
 
 app = FastAPI(
     title="Corvin",
-    description="Compliance system of record for DORA, NIS2 and GDPR incident reporting",
+    description="Compliance system of record for DORA, NIS2, GDPR and UK financial incident reporting",
     version="0.2.0",
     lifespan=lifespan,
 )

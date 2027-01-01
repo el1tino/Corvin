@@ -22,6 +22,22 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - The reports to the FCA and the PRA have the fields of their online form,
   but a person copies them over, and attaches any documents there. Ten
   affected business services fit in one report.
+- The UK rules in Corvin start on 18 March 2027. What applied before, and the
+  older form for payment services, is not covered. Neither the rules nor the
+  guidance say what counts for an incident that straddles the day. Corvin
+  goes by the day the firm became aware of it.
+- For a UK firm Corvin covers incident reports and personal data breaches. It
+  does not cover the register of important outside suppliers, the Bank of
+  England's rules for payment systems and clearing houses, Lloyd's special
+  arrangements, or the general duty to tell the regulators what they would
+  expect to hear (FCA Principle 11, PRA Fundamental Rule 7).
+- Corvin sees two of the significant changes that call for an update to the
+  UK regulators: the incident is resolved, or it meets another threshold. A
+  person has to notice the others, which the incident page lists.
+- A UK firm is under the UK's own GDPR. Corvin works from the EU's text and
+  links to it, and the UK's has not been compared with it yet.
+- One Corvin follows EU or UK law, not both. A group with a firm in each
+  runs two.
 - Repeat incidents (2024/1772 Art. 8(2)) are found by the kind of root cause
   chosen at closure, so an incident still open, without one or "not
   established" is not compared. The law asks for the same specific cause, so a

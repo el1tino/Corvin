@@ -115,9 +115,10 @@ Corvin follows it.
 
 ## UK incident reporting
 
-Being built, and not offered in Settings yet. The rules start on 18 March
-2027. They set no figures: the firm reports what it reasonably believes meets
-a threshold, so a person answers each question.
+The rules start on 18 March 2027. Until then a UK firm can try them, and
+Corvin says on the incident that they have not started. They set no figures:
+the firm reports what it reasonably believes meets a threshold, so a person
+answers each question.
 
 | Rule | Source | Tests |
 |---|---|---|

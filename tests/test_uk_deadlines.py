@@ -272,6 +272,16 @@ THIRTIETH = datetime(2026, 11, 17, 23, 59, tzinfo=UTC)  # of a Tuesday, 6 Octobe
 SIXTIETH = date(2027, 1, 5)
 
 
+def test_the_final_report_counts_from_the_day_it_was_resolved(db_session, monkeypatch):
+    user, incident = _confirmed(db_session, monkeypatch)
+    _send(db_session, incident, "uk_initial", user, hour(3))
+    _resolve(db_session, incident, user, hour(4))
+    _send(db_session, incident, "uk_intermediate", user, hour(5))
+    step = next_step_service.for_incident(incident, hour(6), incident.regulatory_profile)
+    assert step.milestone == "FCA/PRA final report"
+    assert (step.anchor_event, step.anchor_at) == (None, hour(4))
+
+
 def test_the_final_deadline_appears_once_it_is_resolved(db_session, monkeypatch):
     user, incident = _confirmed(db_session, monkeypatch)
     assert "Final report" not in _due(incident)
