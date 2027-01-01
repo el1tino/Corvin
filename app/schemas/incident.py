@@ -68,6 +68,22 @@ class LaterFinalReportIn(RequestBody):
     reason: str = Field(max_length=5000)
 
 
+class LaterDiscoveryIn(RequestBody):
+    """When the firm found out how serious the incident is, for MAS's deadlines."""
+
+    discovered_at: Time
+    reason: str | None = Field(default=None, max_length=5000)
+
+
+class MasCallIn(RequestBody):
+    """A phone call to MAS that was made."""
+
+    called_at: Time
+    caller: str = Field(max_length=200)
+    answered_by: str = Field(max_length=200)
+    note: str = Field(default="", max_length=5000)
+
+
 class ClassificationConfirmIn(RequestBody):
     classification_run_id: str
     # Needed when the decision settles a regime as not reportable while one

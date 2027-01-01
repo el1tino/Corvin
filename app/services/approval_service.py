@@ -114,6 +114,8 @@ HELD_VALUES = {
     "uk_final_expected_on": "expected day of the final report",
     "uk_resolved_at": "time it was resolved",
     "uk_payments_affected": "answer on payment services",
+    "mas_discovered_at": "time of discovery",
+    "mas_final_allowed_on": "later day that MAS allowed for the final report",
 }
 MIN_REASON_LENGTH = 20
 
@@ -541,12 +543,15 @@ def request_submission_check(
     evidence = f", authority reference {draft.authority_reference}" if draft.authority_reference else ""
     if draft.submission_verified is False:
         evidence += " (unverified: no reference or receipt for this time)"
+    # Who answered a call is not named here: a check outlives the incident's
+    # erasure, and the name of someone outside the firm should not.
+    done, arrived = ("made", "was made") if draft.is_call else ("submitted", "reached the authority")
     return _create(
         db,
         incident,
         kind=KIND_SUBMISSION,
         subject_id=draft.id,
-        summary=f"{milestone} recorded as submitted at {submitted} UTC{evidence}",
+        summary=f"{milestone} recorded as {done} at {submitted} UTC{evidence}",
         payload={
             "frameworks": [draft.framework],
             "draft_id": draft.id,
@@ -559,9 +564,7 @@ def request_submission_check(
         actor=actor,
         reason="",
         now=now,
-        event_summary=(
-            f"{actor.display_label()} asked a second person to check that {milestone} reached the authority"
-        ),
+        event_summary=(f"{actor.display_label()} asked a second person to check that {milestone} {arrived}"),
     )
 
 

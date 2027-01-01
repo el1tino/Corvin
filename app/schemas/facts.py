@@ -16,7 +16,7 @@ from typing import Any
 from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
 
 from app.audit.jcs import canonicalize
-from app.laws import UK_INCIDENT, law_name
+from app.laws import MAS_INCIDENT, UK_INCIDENT, law_name
 from app.plain_text import readable
 
 from .base import CLOCK_SKEW, Time
@@ -25,6 +25,7 @@ CLIENTS_AFFECTED = "clients_financial_interests_affected"
 RECOVERED_AT = "regular_activities_recovered_at"
 RESOLVED_AT = "uk_resolved_at"
 PAYMENTS_AFFECTED = "uk_payments_affected"
+MAS_OPERATIONS, MAS_CUSTOMERS = "mas_operations_impact", "mas_customer_impact"
 # They decide no classification, but UK deadlines run from them.
 DEADLINE_FACTS = (RESOLVED_AT, PAYMENTS_AFFECTED)
 _TIME = TypeAdapter(Time)
@@ -100,6 +101,13 @@ class IncidentFacts(BaseModel):
     # What the final report's time limit runs from (SUP 15.18.9R).
     uk_resolved_at: str | None = None
 
+    # --- MAS (Notice FSM-N05, paragraph 2: "relevant incident") ---
+    # A system malfunction or an IT security incident...
+    mas_system_or_security: bool | None = None
+    # ...which has one of these effects.
+    mas_operations_impact: bool | None = None
+    mas_customer_impact: bool | None = None
+
     # --- GDPR ---
     personal_data_involved: bool | None = None
     data_subjects_affected_count: int | None = Field(default=None, ge=0)
@@ -168,7 +176,7 @@ class FactField:
     advice: str = ""
 
 
-_UK = law_name(UK_INCIDENT)
+_UK, _MAS = law_name(UK_INCIDENT), law_name(MAS_INCIDENT)
 
 # One list drives both forms, so every schema field is asked for and a
 # yes/no question always offers "Unknown" (an unticked checkbox used to be
@@ -337,6 +345,32 @@ FACT_FIELDS: tuple[FactField, ...] = (
         decides=False,
         advice="Resolved means that the immediate impact has been dealt with, even if the cause is still "
         "being repaired.",
+    ),
+    # The examples are MAS's own: FAQ on the notices, A5 to A7, A9, A16, A17 and A19.
+    FactField(
+        "mas_system_or_security",
+        "A critical system failed, or there was a security breach of one, or one that compromises "
+        "customer information",
+        "yesno",
+        _MAS,
+        advice="Critical systems are for example cash machines, online banking and payments. Hacking and "
+        "denial of service attacks count, attempts that failed do not.",
+    ),
+    FactField(
+        MAS_OPERATIONS,
+        "Severe and widespread impact on the firm's operations",
+        "yesno",
+        _MAS,
+        advice="The time of day makes no difference. Answer No if a backup took over and everything kept "
+        "working.",
+    ),
+    FactField(
+        MAS_CUSTOMERS,
+        "Material effect on the firm's service to its customers",
+        "yesno",
+        _MAS,
+        advice="One cash machine that is down is unlikely to count. An attack that keeps customers out "
+        "does, even if no customer information was taken.",
     ),
     FactField("personal_data_involved", "Personal data involved", "yesno", "GDPR"),
     FactField("data_subjects_affected_count", "Data subjects affected (count)", "number", "GDPR"),

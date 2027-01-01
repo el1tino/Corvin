@@ -12,7 +12,9 @@
 <fieldset class="fact-group">
   <legend>{{ group }}</legend>
   {% if regime == "uk_incident" %}<p class="muted">The rules set no figures. Answer Yes to a risk if you reasonably
-    believe there is one (FCA SUP 15.18.6R).</p>{% endif %}
+    believe there is one (FCA SUP 15.18.6R).</p>
+  {% elif regime == "mas_incident" %}<p class="muted">The notice sets no figures. MAS must be told when the first answer is
+    Yes and one of the other two is as well.</p>{% endif %}
   <div class="fact-grid">
   {% for f in fields %}
     {% set v = values.get(f.name) %}

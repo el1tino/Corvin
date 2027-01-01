@@ -27,6 +27,9 @@ class DraftStage(enum.StrEnum):
     UK_INITIAL = "uk_initial"
     UK_INTERMEDIATE = "uk_intermediate"
     UK_FINAL = "uk_final"
+    MAS_CALL = "mas_call"  # a record of a phone call, not a text that was sent
+    MAS_INITIAL = "mas_initial"
+    MAS_FINAL = "mas_final"
     # No clock milestone (services/duty_service.py).
     DORA_CLIENTS = "dora_clients"
     DORA_WITHDRAWAL = "dora_withdrawal"
@@ -128,6 +131,12 @@ class Draft(Base, UUIDPk, Timestamped):
         """An authority gets it and may answer; the two notices below go to
         people who don't."""
         return self.stage not in _RECEIVERS
+
+    @property
+    def is_call(self) -> bool:
+        """The record of a phone call (services/mas_call_service.py). It is
+        made once the call is over, so nobody drafts, approves or exports it."""
+        return self.stage is DraftStage.MAS_CALL
 
     @property
     def receiver(self) -> str:

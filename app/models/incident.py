@@ -126,6 +126,11 @@ class Incident(Base, UUIDPk, Timestamped):
     post_incident_review: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # The later day a second person agreed to for the UK final report (clocks/uk.py).
     uk_final_expected_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # MAS (clocks/mas.py): when the firm found out how serious the incident is,
+    # if that was later than detecting it, and the later day that MAS allowed for
+    # the final report. Each counts once a second person agreed to it.
+    mas_discovered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    mas_final_allowed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Set when the incident was erased (brief item H5, app/services/erasure_service.py):
     # its personal text cleared and its audit keys destroyed. Nothing changes it after.
     erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

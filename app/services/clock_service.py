@@ -20,10 +20,15 @@ item C8). They are labelled as provisional and never start a clock. A
 confirmed "not reportable" decision that waits for a second person's check
 (brief item C6) keeps them for the regimes in question.
 
-The UK's rules for operational incidents (clocks/uk.py) are the only ones
-that count neither from awareness nor from an earlier report. So their clock
-runs without an awareness time too, and never leaves the page without a
-deadline because a time was not filled in.
+The UK's rules for operational incidents (clocks/uk.py) and MAS's in
+Singapore (clocks/mas.py) count neither from awareness nor from an earlier
+report. So their clocks run without an awareness time too, and never leave the
+page without a deadline because a time was not filled in.
+
+MAS's count from discovery. Corvin takes that as the moment the incident was
+detected, the stricter of the two readings of MAS's FAQ (A12 and A14). A firm
+that only found out later how serious it is can record that time, which counts
+once a second person agreed (the owner's decision, 1 January 2027).
 """
 
 from __future__ import annotations
@@ -37,16 +42,19 @@ from .. import laws
 from ..clocks import (
     Deadline,
     FrameworkClock,
+    MasClock,
     UkClock,
     compute_dora_clock,
     compute_gdpr_clock,
+    compute_mas_clock,
     compute_nis2_clock,
     compute_uk_clock,
 )
 from ..clocks import dora as dora_clocks
+from ..clocks import mas as mas_clocks
 from ..clocks import uk as uk_clocks
 from ..clocks.utils import ensure_utc
-from ..laws import UK_INCIDENT, law_name
+from ..laws import MAS_INCIDENT, UK_INCIDENT, law_name
 from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
 from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, RESOLVED_AT, stored_time
 from . import applicability_service, approval_service
@@ -61,6 +69,7 @@ ANCHOR_LABELS = {
     "repeat_check": "the check that found these incidents",
     "found_reportable": "the decision that it is reportable",
     "recorded": "when it was recorded in Corvin",
+    "discovery": "finding out how serious it is",
 }
 
 FRAMEWORK_STAGES = {
@@ -68,8 +77,10 @@ FRAMEWORK_STAGES = {
     "nis2": ["nis2_early_warning", "nis2_notification", "nis2_final"],
     "gdpr": ["gdpr_article_33"],
     UK_INCIDENT: ["uk_initial", "uk_intermediate", "uk_final"],
+    MAS_INCIDENT: ["mas_call", "mas_initial", "mas_final"],
 }
 UK_FIRST, UK_UPDATE, UK_FINAL = FRAMEWORK_STAGES[UK_INCIDENT]
+MAS_CALL, MAS_INITIAL, MAS_FINAL = FRAMEWORK_STAGES[MAS_INCIDENT]
 
 # Messages with no number of hours, so no clock (duty_service.py).
 CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE = "dora_clients", "dora_withdrawal", "dora_delay"
@@ -91,6 +102,9 @@ STAGE_LABEL = {
     UK_FIRST: uk_clocks.FIRST,
     UK_UPDATE: uk_clocks.UPDATE,
     UK_FINAL: uk_clocks.FINAL,
+    MAS_CALL: mas_clocks.CALL,
+    MAS_INITIAL: mas_clocks.INITIAL,
+    MAS_FINAL: mas_clocks.FINAL,
     CLIENT_NOTICE: "Notice to clients",
     WITHDRAWAL: "Notice that it is not major",
     DELAY_NOTICE: "Notice of a delay",
@@ -225,6 +239,10 @@ def compute_incident_clocks(
         )
     if confirmed_run.results.get(UK_INCIDENT, {}).get("result") == "reportable":
         clocks[UK_INCIDENT] = _uk_clock(incident, confirmed_run, profile, now)
+    if confirmed_run.results.get(MAS_INCIDENT, {}).get("result") == "reportable" and (
+        mas := _mas_clock(incident, profile, now)
+    ):
+        clocks[MAS_INCIDENT] = mas
     for framework, clock in clocks.items():
         version = (confirmed_run.ruleset_versions or {}).get(framework)
         clock.rule_version = f"{framework}_v{version}" if version is not None else None
@@ -236,7 +254,10 @@ def compute_incident_clocks(
 # (DEADLINE_FACTS): no classification decides on them, so unlike the other
 # facts they count as they are now, not as they were when it was confirmed.
 FINAL_EXPECTED = "uk_final_expected_on"
-TIME_COLUMNS = ("detected_at", "awareness_at", FINAL_EXPECTED)
+DISCOVERED, FINAL_ALLOWED = "mas_discovered_at", "mas_final_allowed_on"
+TIME_COLUMNS = ("detected_at", "awareness_at", FINAL_EXPECTED, DISCOVERED, FINAL_ALLOWED)
+# Those of them that are a day.
+DAY_COLUMNS = (FINAL_EXPECTED, FINAL_ALLOWED)
 
 
 def runs_from(incident: Incident) -> dict[str, Any]:
@@ -247,21 +268,41 @@ def runs_from(incident: Incident) -> dict[str, Any]:
     }
 
 
-def _uk_detected(
-    incident: Incident, detected_at: datetime | None, awareness_at: datetime | None
-) -> tuple[str, datetime]:
+def first_detected(incident: Incident, values: Mapping[str, Any] | None = None) -> tuple[str, datetime]:
     """(event, time) of first detecting it, which starts the 4 hours for
-    payment services. Nobody knows of an incident before it is detected, so
-    the earlier of the two times counts. With neither, when it was recorded:
-    the latest it can have been."""
-    known = [(e, t) for e, t in (("detection", detected_at), ("awareness", awareness_at)) if t is not None]
+    payment services in the UK and MAS's deadlines. Nobody knows of an
+    incident before it is detected, so the earlier of the two times counts.
+    With neither, when it was recorded: the latest it can have been."""
+    now = {**runs_from(incident), **(values or {})}
+    times = (("detection", now["detected_at"]), ("awareness", now["awareness_at"]))
+    known = [(event, at) for event, at in times if at is not None]
     return min(known, key=lambda k: k[1]) if known else ("recorded", ensure_utc(incident.created_at))
+
+
+def discovered(incident: Incident, values: Mapping[str, Any] | None = None) -> tuple[str, datetime]:
+    """(event, time) that MAS's deadlines run from: detecting it, or finding
+    out later how serious it is, where a second person agreed to that."""
+    event, at = first_detected(incident, values)
+    later = {**runs_from(incident), **(values or {})}[DISCOVERED]
+    return ("discovery", later) if later is not None and later > at else (event, at)
+
+
+def _mas_clock(incident: Incident, profile: dict, values: Mapping[str, Any] | None = None) -> MasClock | None:
+    """None for a firm that is under no notice of MAS."""
+    notice = laws.mas_notice(profile)
+    if notice is None:
+        return None
+    event, discovered_at = discovered(incident, values)
+    allowed_on = {**runs_from(incident), **(values or {})}[FINAL_ALLOWED]
+    clock = compute_mas_clock(discovered_at, notice=notice, allowed_on=allowed_on)
+    clock.anchor_event, clock.anchor_at = event, discovered_at
+    return clock
 
 
 def _uk_clock(
     incident: Incident, confirmed_run: ClassificationRun, profile: dict, now: Mapping[str, Any]
 ) -> UkClock:
-    event, detected_at = _uk_detected(incident, now["detected_at"], now["awareness_at"])
+    event, detected_at = first_detected(incident, now)
     decided_at = uk_decided_at(incident) or confirmed_run.confirmed_at
     assert decided_at is not None  # a confirmed run has it
     # While nobody has said that payments are not affected, the earlier limit stands.
@@ -439,13 +480,22 @@ def deadline_changes(
     *,
     profile: dict | None = None,
     values: Mapping[str, Any] | None = None,
+    governing: dict | None = None,
 ) -> list[DeadlineChange]:
     """What a new profile, or new values of what the deadlines run from
     (runs_from), would do to the deadlines still to meet: 'DORA initial
     notification: due 2026-03-14 13:00 UTC, would be 2026-03-16 11:00 UTC'.
-    Overdue ones count too."""
-    current = outstanding_deadlines(incident, compute_incident_clocks(incident, confirmed_run))
+    Overdue ones count too.
+
+    `governing`, the profile the incident is under, adds MAS's while they
+    are provisional. An hour leaves no room to wait for a decision, so they
+    are as binding before it as after."""
+    now = compute_incident_clocks(incident, confirmed_run)
     proposed = compute_incident_clocks(incident, confirmed_run, profile=profile, values=values)
+    if governing is not None and (mas := _mas_provisional(incident, governing)):
+        now[MAS_INCIDENT] = mas
+        proposed[MAS_INCIDENT] = _mas_provisional(incident, governing, values) or mas
+    current = outstanding_deadlines(incident, now)
     new_due = {(fw, d.label): d.due_at for fw, clock in proposed.items() for d in clock.deadlines}
     changes = []
     for item in current:
@@ -519,8 +569,7 @@ def waits_for_awareness(incident: Incident, profile: dict) -> Literal["every", "
 
 
 def no_awareness_note(incident: Incident, provisional: Sequence[ProvisionalDeadline]) -> str | None:
-    """Only the UK's incident rules can do without an awareness time."""
-    counted = any(p.framework != UK_INCIDENT for p in provisional)
+    counted = any(p.framework not in laws.WITHOUT_AWARENESS for p in provisional)
     return NO_AWARENESS_NOTE if incident.awareness_at is None and counted else None
 
 
@@ -575,7 +624,7 @@ def uk_undecided_since(incident: Incident, profile: dict) -> datetime | None:
         or _uk_pays(incident, profile)
     ):
         return None
-    return _uk_detected(incident, incident.detected_at, incident.awareness_at)[1]
+    return first_detected(incident)[1]
 
 
 def decide_note(incident: Incident, profile: dict) -> str | None:
@@ -593,6 +642,16 @@ def _uk_pays(incident: Incident, profile: dict) -> bool:
     return laws.provides_payment_services(profile) and incident.facts.get(PAYMENTS_AFFECTED) is not False
 
 
+def _mas_provisional(
+    incident: Incident, profile: dict, values: Mapping[str, Any] | None = None
+) -> MasClock | None:
+    """MAS's deadlines while nobody has settled whether MAS must be told."""
+    profile = incident.regulatory_profile or profile
+    if incident.status is IncidentStatus.CLOSED or not _unsettled(incident, profile)(MAS_INCIDENT):
+        return None
+    return _mas_clock(incident, profile, values)
+
+
 def provisional_deadlines(incident: Incident, profile: dict) -> list[ProvisionalDeadline]:
     """Provisional deadlines for an open incident with no confirmed
     classification, soonest first, for every regime the profile says
@@ -607,7 +666,9 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     runs from classification as major, which has not happened, so its outer
     limit for an incident classified in time is shown: 24 hours from
     awareness. Without an awareness time they run from detection. Under the
-    UK's rules only payment services have one before the decision. Repeat
+    UK's rules only payment services have one before the decision. MAS's all
+    run from discovery, so all three are shown, and the phone call goes once
+    it is recorded and checked: it is made before the decision. Repeat
     incidents (repeat_service) only count together since the check found
     them, so theirs is as if someone had confirmed them right then.
     """
@@ -618,10 +679,18 @@ def provisional_deadlines(incident: Incident, profile: dict) -> list[Provisional
     applies = _unsettled(incident, profile)
     found: list[ProvisionalDeadline] = []
     if applies(UK_INCIDENT) and _uk_pays(incident, profile):
-        event, detected_at = _uk_detected(incident, incident.detected_at, incident.awareness_at)
+        event, detected_at = first_detected(incident)
         first = uk_clocks.first_report_for_payment_services(detected_at)
         law = uk_clocks.limits_for(detected_at).law
         found.append(ProvisionalDeadline(UK_INCIDENT, first, event, detected_at, law))
+    if mas := _mas_provisional(incident, profile):
+        assert mas.anchor_event is not None and mas.anchor_at is not None  # _mas_clock sets both
+        met = met_milestones(incident)
+        found += [
+            ProvisionalDeadline(MAS_INCIDENT, d, mas.anchor_event, mas.anchor_at, mas.method or "")
+            for d in mas.deadlines
+            if (MAS_INCIDENT, d.label) not in met
+        ]
     if incident.awareness_at or incident.detected_at:
         found += _provisional_from_awareness(incident, profile, applies)
     found = [replace(p, deadline=replace(p.deadline, provisional=True)) for p in found]

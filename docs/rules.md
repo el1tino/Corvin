@@ -21,6 +21,7 @@ the rules against the official texts and your national law before real use.
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | The articles named here, 22 December 2026 |
 | FCA Handbook SUP 15.18, made by FCA 2026/6 | 18 March 2027 | Yes, with the guidance FG26/3, 1 January 2027 |
 | PRA Rulebook, Regulatory Reporting 25, made by PRA 2026/7 | 18 March 2027 | Yes, with the expectations in SS1/26, 1 January 2027 |
+| Singapore, MAS Notice FSM-N05 for banks | 10 May 2024 | Yes, with the circular MAS/TCRS/2025/08 and MAS's FAQ, 1 January 2027 |
 
 The official texts come from the EU Publications Office
 (publications.europa.eu), since EUR-Lex refuses automated access. They are
@@ -143,6 +144,25 @@ A working day is the FCA's: not a Saturday, Sunday, Christmas Day, Good Friday
 or a bank holiday in any part of the United Kingdom (FCA Handbook Glossary).
 The PRA's rules do not define the term, so Corvin uses the FCA's for both. A
 limit in days ends with its last day in London.
+
+## Singapore incident reporting
+
+Singapore is not offered in Settings until its last
+[step](plans/singapore-incident-reporting.md) is in. MAS has a notice for each
+kind of firm; Corvin has read the one for banks. It sets no figures, so a
+person answers each question.
+
+| Rule | Source | Tests |
+|---|---|---|
+| `mas_incident.malfunction_or_security_incident`: a critical system failed or there was a security breach; needed for every report | Notice FSM-N05 paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
+| `mas_incident.operations`: a severe and widespread impact on the firm's operations | Notice FSM-N05 paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
+| `mas_incident.customers`: it materially impacts the service to customers | Notice FSM-N05 paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
+| All three deadlines run from discovering the incident, which Corvin takes as detecting it. They show before the decision too, and no weekend or holiday moves one | Notice FSM-N05 paragraphs 7 and 8, MAS's FAQ answer 14 | `test_mas_clock.py::test_the_hour_the_day_and_the_fortnight_run_from_discovery`, `test_mas_clock.py::test_no_weekend_or_holiday_moves_one`, `test_sg_deadlines.py::test_the_deadlines_show_from_the_first_minute_as_provisional` |
+| Where the firm only ascertained later that the incident meets the criteria, they run from then, once a second person agreed | Notice FSM-N05 paragraph 7, MAS's FAQ answer 12, and the owner's [decision](decisions.md) | `test_sg_deadlines.py::test_a_later_discovery_counts_once_a_second_person_agrees` |
+| `mas_call`: by phone, as soon as possible and within 1 hour. It waits for no classification and no approval; a second person checks the record afterwards | Notice FSM-N05 paragraph 7 | `test_mas_call.py::test_it_is_recorded_before_any_decision_and_checked_afterwards` |
+| Whom to call, and what to say | Circular MAS/TCRS/2025/08 paragraphs 5 and 6 | `test_mas_call.py::test_whom_to_call_follows_mas_office_hours`, `test_mas_call.py::test_the_sheet_fills_in_what_corvin_knows` |
+| `mas_initial`: within 24 hours, for an incident discovered since 1 February 2026. This is MAS's guidance; the notice has no such limit, and the page says so | Circular MAS/TCRS/2025/08 paragraph 8 | `test_mas_clock.py::test_the_initial_report_has_a_limit_since_february_2026`, `test_mas_clock.py::test_each_deadline_names_its_source` |
+| `mas_final`: within 14 days, or the later day that MAS allowed, once a second person agreed | Notice FSM-N05 paragraph 8 | `test_sg_deadlines.py::test_a_later_final_report_that_mas_allowed`, `test_mas_clock.py::test_a_later_day_that_mas_allowed` |
 
 ## When a report is due
 

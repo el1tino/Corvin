@@ -23,6 +23,7 @@ from . import (
     dashboard_service,
     duty_service,
     incident_service,
+    mas_call_service,
 )
 from .dashboard_service import DashboardRow, NextAction
 from .report_forms import BY_STAGE
@@ -103,6 +104,10 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: Customer
                 gaps.append(Gap(f"The awareness time: without it {held_up} be worked out", "times"))
         elif incident.awareness_confirmed_by_id is None:
             gaps.append(Gap("A person's confirmation of the awareness time", "times"))
+        if row.nearest is None and mas_call_service.state(incident, profile) == "call":
+            gaps.append(
+                Gap("The phone call to MAS, if this looks serious: it waits for no decision", "mas-call")
+            )
         if not incident.facts:
             gaps.append(Gap("Facts about the incident: none are recorded yet", "facts"))
         latest = incident_service.latest_classification_run(incident)

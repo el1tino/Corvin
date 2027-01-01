@@ -7,12 +7,12 @@ deadlines the page lists further down, so the two can't disagree.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 from ..clocks.models import FrameworkClock
-from ..laws import law_name
+from ..laws import MAS_INCIDENT, law_name
 from ..models import Incident
 from . import clock_service
 from .clock_service import ProvisionalDeadline
@@ -32,6 +32,7 @@ _ANCHOR_LABEL = {
     "repeat_check": "Repeat check",
     "found_reportable": "Found reportable",
     "recorded": "Recorded in Corvin",
+    "discovery": "Found to be serious",
 }
 
 
@@ -44,10 +45,14 @@ class Point:
     unchecked: bool = False
 
 
+def _named(framework: str, milestone: str) -> str:
+    return f"{law_name(framework)} {milestone.lower()}"
+
+
 def for_incident(
     incident: Incident,
     clocks: Mapping[str, FrameworkClock],
-    provisional: Iterable[ProvisionalDeadline],
+    provisional: Sequence[ProvisionalDeadline],
     now: datetime,
 ) -> list[Point]:
     """The points in order, or none when no deadline is known. Now is left
@@ -65,7 +70,7 @@ def for_incident(
         if clock.deadlines:
             runs_from(clock.anchor_event, clock.anchor_at)
         for d in clock.deadlines:
-            key, label = (framework, d.label), f"{law_name(framework)} {d.label.lower()}"
+            key, label = (framework, d.label), _named(framework, d.label)
             if key in sent_at:
                 points.append(Point(label, sent_at[key], SENT))
                 continue
@@ -73,8 +78,12 @@ def for_incident(
             points.append(Point(label, d.due_at, state, unchecked=key in unchecked))
     for p in provisional:
         runs_from(p.anchor_event, p.anchor_at)
-        label = f"{law_name(p.framework)} {p.deadline.label.lower()}"
-        points.append(Point(label, p.deadline.due_at, PROVISIONAL))
+        key = (p.framework, p.deadline.label)
+        points.append(Point(_named(*key), p.deadline.due_at, PROVISIONAL, unchecked=key in unchecked))
+    # MAS is phoned before anyone decides.
+    called = (MAS_INCIDENT, clock_service.STAGE_LABEL[clock_service.MAS_CALL])
+    if called in sent_at and any(p.framework == MAS_INCIDENT for p in provisional):
+        points.append(Point(_named(*called), sent_at[called], SENT))
 
     if not points:
         return []

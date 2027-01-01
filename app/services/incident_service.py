@@ -11,7 +11,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -20,10 +20,10 @@ from sqlalchemy.orm import Session
 
 from ..audit.content import IncidentErased
 from ..audit.service import append_event
-from ..clocks import FrameworkClock, UkClock
+from ..clocks import FrameworkClock, MasClock, UkClock
 from ..clocks.uk import in_words
 from ..clocks.utils import ensure_utc
-from ..laws import UK_INCIDENT, law_name
+from ..laws import MAS_INCIDENT, UK_INCIDENT, WITHOUT_AWARENESS, law_name, mas_notice
 from ..models import (
     Approval,
     ClassificationRun,
@@ -50,7 +50,14 @@ from . import (
     rules_service,
 )
 from .approval_service import HELD_VALUES, ApprovalPendingError
-from .clock_service import FINAL_EXPECTED, DeadlineChange, OpenDeadline
+from .clock_service import (
+    DAY_COLUMNS,
+    DISCOVERED,
+    FINAL_ALLOWED,
+    FINAL_EXPECTED,
+    DeadlineChange,
+    OpenDeadline,
+)
 from .duty_service import Duty
 from .permissions import Action
 from .review_service import ProposalPendingError, ReviewOpenError
@@ -467,7 +474,7 @@ def _plain(value: Any) -> Any:
 def _from_plain(name: str, value: Any) -> Any:
     if value is None or name in DEADLINE_FACTS:
         return value  # facts are kept as JSON
-    return date.fromisoformat(value) if name == FINAL_EXPECTED else datetime.fromisoformat(value)
+    return date.fromisoformat(value) if name in DAY_COLUMNS else datetime.fromisoformat(value)
 
 
 def _shown(name: str, value: Any) -> str:
@@ -476,7 +483,7 @@ def _shown(name: str, value: Any) -> str:
         return "unset"
     if name == PAYMENTS_AFFECTED:
         return "affected" if value else "not affected"
-    if name == FINAL_EXPECTED:
+    if name in DAY_COLUMNS:
         return in_words(date.fromisoformat(value))
     return datetime.fromisoformat(value).strftime("%Y-%m-%d %H:%M UTC")
 
@@ -505,7 +512,8 @@ def update_facts(
     to meet fall later or disappear is held for a second person's check
     (brief item C6) and returned; it needs a reason, without which nothing
     is saved. So is such a change to a fact that UK deadlines run from
-    (DEADLINE_FACTS). The other facts apply at once.
+    (DEADLINE_FACTS). The other facts apply at once. MAS's deadlines are
+    guarded like this before the confirmation too.
     """
     permissions.require(actor, Action.EDIT_FACTS)
     incident_lock.hold_open(db, incident)
@@ -524,7 +532,8 @@ def update_facts(
     _refuse_future(**changed_times)
     before = dict(incident.facts)
     changed_facts = {name: facts.get(name) for name in DEADLINE_FACTS if facts.get(name) != before.get(name)}
-    change = _sorted_out(incident, [changed_times, *({n: v} for n, v in changed_facts.items())], reason)
+    changes: list[dict[str, Any]] = [changed_times, *({n: v} for n, v in changed_facts.items())]
+    change = _sorted_out(db, incident, changes, reason)
     for name in change.held.keys() & changed_facts.keys():
         facts = {k: v for k, v in facts.items() if k != name}
         if name in before:
@@ -582,7 +591,7 @@ def confirm_awareness(
         raise IncidentInputError("Give the time the organisation became aware of the incident")
     _refuse_future(awareness_at=target)
     if target != incident.awareness_at:
-        change = _sorted_out(incident, [{"awareness_at": target}], reason)
+        change = _sorted_out(db, incident, [{"awareness_at": target}], reason)
         check = _set_or_hold(db, incident, change, actor=actor)
     else:
         check = None
@@ -618,15 +627,23 @@ class _Change:
     reason: str
 
 
-def _sorted_out(incident: Incident, changes: Iterable[dict[str, Any]], reason: str | None) -> _Change:
-    """On a confirmed incident, each of `changes` that would move a deadline
-    later is held, and then the reason is required (ApprovalReasonError)."""
+def _sorted_out(
+    db: Session, incident: Incident, changes: Iterable[dict[str, Any]], reason: str | None
+) -> _Change:
+    """Each of `changes` that would move a deadline later is held, and then
+    the reason is required (ApprovalReasonError). Before a decision only
+    MAS's deadlines count for this."""
     run = latest_confirmed_run(incident)
+    governing = profile_service.governing(db, incident)
     at_once: dict[str, Any] = {}
     held: dict[str, Any] = {}
     moves: list[DeadlineChange] = []
     for values in changes:
-        found = clock_service.deadline_changes(incident, run, values=values) if values and run else []
+        found = (
+            clock_service.deadline_changes(incident, run, values=values, governing=governing)
+            if values
+            else []
+        )
         if any(m.looser for m in found):
             held |= values
             moves += found
@@ -744,49 +761,121 @@ def _apply_held(db: Session, check: Approval, values: dict, actor: User, how: st
 approval_service.register(approval_service.KIND_TIMESTAMPS, current=_held_now, apply=_apply_held)
 
 
-def final_report_to_put_off(incident: Incident, clock: FrameworkClock | None) -> tuple[date, date] | None:
-    """(due, at most) of a UK final report that is still to be sent, and that
-    nobody has asked to put off yet."""
-    sent = (UK_INCIDENT, clock_service.STAGE_LABEL[clock_service.UK_FINAL]) in clock_service.met_at(incident)
+def record_discovery(
+    db: Session, incident: Incident, *, discovered_at: datetime, actor: User, reason: str | None
+) -> Approval | None:
+    """The firm only found out at `discovered_at` how serious the incident is,
+    later than it was detected. MAS's deadlines run from then once a second
+    person agrees; the check is returned. Going back to an earlier time, or to
+    the detection itself, applies at once."""
+    permissions.require(actor, Action.EDIT_FACTS)
+    incident_lock.hold_open(db, incident)
+    if mas_notice(profile_service.governing(db, incident)) is None:
+        raise IncidentInputError("Only a firm that reports to MAS has a time of discovery")
+    _refuse_future(mas_discovered_at=discovered_at)
+    _, detected = clock_service.first_detected(incident)
+    if discovered_at < detected.replace(second=0, microsecond=0):  # forms have no seconds
+        raise IncidentInputError(
+            "The time of discovery is before the incident was detected. If it was detected earlier, correct "
+            "that time under Facts"
+        )
+    later = discovered_at if discovered_at > detected else None
+    values = {} if later == incident.mas_discovered_at else {DISCOVERED: later}
+    check = _set_or_hold(db, incident, _sorted_out(db, incident, [values], reason), actor=actor)
+    db.commit()
+    db.refresh(incident)
+    return check
+
+
+# A typing error in the year would put a report off for good.
+_MAS_ALLOWS_AT_MOST = timedelta(days=366)
+
+
+@dataclass(frozen=True)
+class _FinalReport:
+    """A final report that may come later than the rules say at first."""
+
+    framework: str
+    stage: str
+    column: str  # where the later day is kept
+    due: date
+    at_most: date
+
+
+def _final_report(incident: Incident, clocks: Mapping[str, FrameworkClock]) -> _FinalReport | None:
+    clock = clocks.get(UK_INCIDENT)
+    if isinstance(clock, UkClock) and clock.final_due and clock.final_at_most:
+        return _FinalReport(
+            UK_INCIDENT, clock_service.UK_FINAL, FINAL_EXPECTED, clock.final_due, clock.final_at_most
+        )
+    clock = clocks.get(MAS_INCIDENT)
+    if isinstance(clock, MasClock) and clock.final_due:
+        at_most = clock.final_due + _MAS_ALLOWS_AT_MOST
+        return _FinalReport(MAS_INCIDENT, clock_service.MAS_FINAL, FINAL_ALLOWED, clock.final_due, at_most)
+    return None
+
+
+def _is_sent(incident: Incident, final: _FinalReport) -> bool:
+    return (final.framework, clock_service.STAGE_LABEL[final.stage]) in clock_service.met_at(incident)
+
+
+def final_report_to_put_off(
+    incident: Incident, clocks: Mapping[str, FrameworkClock]
+) -> tuple[date, date] | None:
+    """(due, at most) of a UK or MAS final report that is still to be sent,
+    and that nobody has asked to put off yet."""
+    final = _final_report(incident, clocks)
+    if final is None or _is_sent(incident, final):
+        return None
     asked = any(
-        FINAL_EXPECTED in check.payload["from"]
+        final.column in check.payload["from"]
         for check in incident.approvals
         if check.is_open and check.kind == approval_service.KIND_TIMESTAMPS
     )
-    if sent or asked or not isinstance(clock, UkClock) or not clock.final_due or not clock.final_at_most:
-        return None
-    return clock.final_due, clock.final_at_most
+    return None if asked else (final.due, final.at_most)
 
 
 def put_off_final_report(
     db: Session, incident: Incident, *, expected_on: date, actor: User, reason: str | None
 ) -> Approval | None:
-    """The UK final report can't be sent within 30 working days: give the day
-    it will be, at most 60 after it was resolved (SUP 15.18.9R(2), Regulatory
-    Reporting 25.4(2)). It moves a deadline later, so a second person has to
-    agree; the check is returned. An earlier day than the one agreed before
-    applies at once."""
+    """The final report comes later than the rules say at first. In the UK,
+    because it can't be sent within 30 working days: give the day it will be,
+    at most 60 after it was resolved (SUP 15.18.9R(2), Regulatory Reporting
+    25.4(2)). In Singapore, because MAS allowed a longer period than 14 days
+    (Notice FSM-N05, paragraph 8). It moves a deadline later, so a second
+    person has to agree; the check is returned. An earlier day than the one
+    agreed before applies at once."""
     permissions.require(actor, Action.EDIT_FACTS)
     incident_lock.hold_open(db, incident)
-    clock = clock_service.compute_incident_clocks(incident, latest_confirmed_run(incident)).get(UK_INCIDENT)
-    if not isinstance(clock, UkClock) or clock.final_due is None or clock.final_at_most is None:
+    final = _final_report(
+        incident, clock_service.compute_incident_clocks(incident, latest_confirmed_run(incident))
+    )
+    if final is None and mas_notice(profile_service.governing(db, incident)):
+        raise IncidentInputError(
+            "The final report to MAS has this once the incident is confirmed as one to report"
+        )
+    if final is None:
         raise IncidentInputError(
             "Only the final report of a detailed FCA/PRA report has this, once the incident is confirmed as "
             "reportable and resolved"
         )
-    if (UK_INCIDENT, clock_service.STAGE_LABEL[clock_service.UK_FINAL]) in clock_service.met_at(incident):
+    if _is_sent(incident, final):
         raise IncidentInputError("The final report was already sent")
-    if expected_on <= clock.final_due:
+    if expected_on <= final.due:
         raise IncidentInputError(
-            f"Choose a day after {in_words(clock.final_due)}: until then the final report is not late"
+            f"Choose a day after {in_words(final.due)}: until then the final report is not late"
         )
-    if expected_on > clock.final_at_most:
+    if expected_on > final.at_most and final.framework == MAS_INCIDENT:
         raise IncidentInputError(
-            f"The final report is due on {in_words(clock.final_at_most)} at the latest, 60 working days "
+            f"{in_words(expected_on)} is more than a year after the final report is due. Check the year"
+        )
+    if expected_on > final.at_most:
+        raise IncidentInputError(
+            f"The final report is due on {in_words(final.at_most)} at the latest, 60 working days "
             "after the incident was resolved"
         )
-    values = {} if expected_on == incident.uk_final_expected_on else {FINAL_EXPECTED: expected_on}
-    check = _set_or_hold(db, incident, _sorted_out(incident, [values], reason), actor=actor)
+    values = {} if expected_on == getattr(incident, final.column) else {final.column: expected_on}
+    check = _set_or_hold(db, incident, _sorted_out(db, incident, [values], reason), actor=actor)
     db.commit()
     db.refresh(incident)
     return check
@@ -1241,13 +1330,14 @@ def open_duties(incident: Incident) -> list[Duty]:
 
 
 def deadlines_unknown(incident: Incident) -> bool:
-    """Confirmed as reportable, with no awareness time to count from. The
-    UK's incident rules don't count from it."""
+    """Confirmed as reportable, with no awareness time to count from."""
     run = latest_confirmed_run(incident)
     return (
         incident.awareness_at is None
         and run is not None
-        and any(r.get("result") == "reportable" for law, r in run.results.items() if law != UK_INCIDENT)
+        and any(
+            r.get("result") == "reportable" for law, r in run.results.items() if law not in WITHOUT_AWARENESS
+        )
     )
 
 

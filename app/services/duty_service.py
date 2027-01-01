@@ -44,7 +44,7 @@ from datetime import date, datetime
 from ..clocks.models import Deadline
 from ..clocks.start_dates import in_force, legal_day
 from ..drafting import uk_form
-from ..laws import UK_INCIDENT, report_kind
+from ..laws import MAS_INCIDENT, UK_INCIDENT, report_kind
 from ..models import ClassificationRun, Draft, Incident
 from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, RESOLVED_AT, stored_time
 from . import approval_service, clock_service, individuals_service, post_incident_service
@@ -509,6 +509,9 @@ def available_stages(incident: Incident, run: ClassificationRun | None) -> dict[
     found = {
         fw: list(s) for fw, s in FRAMEWORK_STAGES.items() if results.get(fw, {}).get("result") == "reportable"
     }
+    # A call is recorded, not drafted. The two reports to MAS come with its form
+    # (step 4 of docs/plans/singapore-incident-reporting.md).
+    found.pop(MAS_INCIDENT, None)
     if "dora" in found:
         if incident.facts.get(CLIENTS_AFFECTED) is True:
             found["dora"].append(CLIENT_NOTICE)
