@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from .base import RequestBody, Time
 from .facts import IncidentFacts
@@ -36,6 +36,25 @@ class ReportFormIn(RequestBody):
     null takes an answer away; a field left out keeps its own."""
 
     answers: dict[str, Any]
+
+
+class PostIncidentReviewIn(RequestBody):
+    """The review after a major incident (DORA Article 13(2)), in full: what
+    is left out is taken away. `disrupted` says whether core activities were
+    disrupted: "yes", "no", or "exempt" for an entity under DORA Article
+    16(1). With "yes", give the day and either `kept_at`, where the review is
+    kept, or the answers; `forensics` only if there was an analysis."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    disrupted: Literal["yes", "no", "exempt"] | None = None
+    reviewed_on: date | None = None
+    kept_at: str | None = None
+    alerts: str | None = None
+    forensics: str | None = None
+    escalation: str | None = None
+    communication: str | None = None
+    changes: str | None = None
 
 
 class AwarenessIn(RequestBody):

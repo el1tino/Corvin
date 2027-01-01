@@ -252,6 +252,8 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
         "uk_final_expected_on": (
             incident.uk_final_expected_on.isoformat() if incident.uk_final_expected_on else None
         ),
+        # The review after a major incident (DORA Article 13(2)).
+        "post_incident_review": incident.post_incident_review,
         # On a combined incident from the repeat check: the incidents it counts together.
         "combines": incident.combines,
         "review": (

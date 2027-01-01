@@ -223,6 +223,7 @@ def erase_incident(db: Session, check: Approval, actor: User) -> None:
     incident.fact_proposal = None
     incident.dora_form = None
     incident.uk_form = None
+    incident.post_incident_review = None
     incident.review_reasons = None
     incident.closure_justification = None
     if incident.regulatory_profile:

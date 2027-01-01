@@ -101,7 +101,5 @@ impact simulator.
    the next report still lacks.
 2. **Rule freshness check.** Done as the Rules page: a person does the
    checking.
-3. **Post-incident review.** DORA requires one after a major incident that
-   disrupts core activities (Article 13(2)), and the final report has to
-   describe what it found (2025/302 Annex II, field 4.6). Corvin asks for that
-   text, but does not record the review. The owner decides whether it should.
+3. **Post-incident review.** Done as a section of the incident page: what DORA
+   Article 13(2) asks for, or only where the review is kept.

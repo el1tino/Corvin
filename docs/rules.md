@@ -183,6 +183,18 @@ only offered.
 | What the notification to the authority left out follows without undue further delay | GDPR Article 33(4) | `test_gdpr_people.py::test_what_is_not_known_yet_may_follow` |
 | A notification after the 72 hours gives the reasons for the delay | GDPR Article 33(1) | `test_gdpr_people.py::test_a_late_notification_says_why`, `test_gdpr_people.py::test_a_text_written_in_time_is_not_approved_late_without_a_reason` |
 
+## The review after the incident
+
+It keeps an incident from being closed in the same way. Nobody but the
+entity knows whether core activities were disrupted, so Corvin asks and does
+not check the answer.
+
+| What | Source | Tests |
+|---|---|---|
+| A major incident that disrupted core activities is reviewed: how alerts, forensics, escalation and communication went, and what has to improve. Corvin asks once regular activities are back or the final report is sent | DORA Article 13(2) | `test_post_incident_review.py::test_the_review_is_asked_for_once_the_incident_is_over`, `test_post_incident_review.py::test_what_the_article_asks_for_cannot_be_left_out`, `test_post_incident_review.py::test_an_incident_is_not_closed_before_its_review` |
+| Not when core activities were not disrupted, nor for an entity under the simplified framework, to which Article 13 does not apply | DORA Articles 13(2) and 16(1) | `test_post_incident_review.py::test_no_review_is_owed_when_core_activities_were_not_disrupted` |
+| A UK firm that sends the detailed report says in the final one when the review was done, what it found and what is done about it | SUP 15.18.9R and Annex 15.1R | `test_post_incident_review.py::test_a_uk_firm_reviews_it_once_it_is_resolved` |
+
 ## What goes in a DORA report
 
 The three DORA reports are the numbered fields of the official form, in its

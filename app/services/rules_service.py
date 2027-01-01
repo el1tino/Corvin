@@ -212,7 +212,7 @@ def _versions(regime: str, member_state: str, today: date) -> list[LawVersion]:
     ]
     rows += [
         LawVersion(
-            "Who else to tell",
+            rule.about,
             rule.law,
             rule.in_words,
             rule.version,

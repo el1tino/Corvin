@@ -99,6 +99,7 @@
   {% if checks %}<a href="#checks">Second-person checks</a>{% endif %}
   {% if provisional or decide_note or (confirmed_run and clocks) %}<a href="#deadlines">Deadlines</a>{% endif %}
   {% if available_stages or incident.drafts %}<a href="#drafts">Drafts</a>{% endif %}
+  {% if after %}<a href="#post-incident">Review after the incident</a>{% endif %}
   {% if reminders %}<a href="#reminders">Reminders</a>{% endif %}
   <a href="#profile">Regulatory profile</a>
   <a href="#closing">Closing</a>
@@ -762,6 +763,83 @@
     {% endif %}
   </div>
   {% endfor %}
+</section>
+{% endif %}
+
+{% if after %}
+<section class="card" id="post-incident" aria-labelledby="post-incident-heading">
+  <h2 id="post-incident-heading">Review after the incident</h2>
+  {% if after.on_form is defined %}
+  <p class="muted">The final report to the FCA/PRA says what the review found and what is done about it. You write that
+    once, on <a href="/incidents/{{ incident.id }}/uk-form">the FCA/PRA form</a>.
+    {%- if not after.due and not after.done and not locked %} It is asked for once the incident is resolved.{% endif %}</p>
+  {% for name, answer in after.on_form %}
+  <p class="form-asked-title">{{ name }}</p>
+  <p class="form-answer">{{ answer or 'Not answered yet' }}</p>
+  {% endfor %}
+  {% else %}
+  {% set given = after.answers %}
+  {% set editable = can('edit_facts') and not locked %}
+  <p class="muted">DORA asks for a review of every major incident that disrupted core activities (Article 13(2)). Do it
+    before the final report, which gives the causes and what the review found (fields 4.1 to 4.6).
+    {%- if not after.due and not after.done and not locked %} Corvin asks for it once regular activities are back.{% endif %}</p>
+  {% for duty in open_duties if duty.section == 'post-incident' and not locked %}
+  <p class="flash flash-warn" role="note"><strong>{{ duty.what }}.</strong> {{ duty.why }}.</p>
+  {% endfor %}
+  {% if given and (after.done or not editable) %}
+  <p class="form-asked-title">Did the incident disrupt your core activities?</p>
+  <p class="form-answer">{{ after.choices.get(given.disrupted, 'No answer') }}</p>
+  {% if given.disrupted == 'yes' %}
+  <p class="form-asked-title">Reviewed on</p>
+  <p class="form-answer">{{ given.reviewed_on or 'No answer' }}</p>
+  {% if given.kept_at %}
+  <p class="form-asked-title">Kept at</p>
+  <p class="form-answer">{{ given.kept_at }}</p>
+  {% endif %}
+  {% for q in after.questions if given[q.key] or not given.kept_at %}
+  <p class="form-asked-title">{{ q.label }}</p>
+  <p class="form-answer">{{ given[q.key] or ('None was needed' if q.optional else 'No answer') }}</p>
+  {% endfor %}
+  {% endif %}
+  {% elif not editable %}
+  <p>Nothing is recorded.</p>
+  {% endif %}
+  {% if editable %}
+  <details{{ ' open' if after.due and not after.done }}>
+    <summary>{{ 'Change the review' if after.done else 'Record the review' }}</summary>
+    <form method="post" action="/incidents/{{ incident.id }}/post-incident-review" class="review-form" novalidate>
+      <input type="hidden" name="seen" value="{{ after.seen }}">
+      <fieldset class="form-asked">
+        <legend>Did the incident disrupt your core activities?</legend>
+        {% for key, label in after.choices.items() %}
+        <label class="checkbox-row"><input type="radio" name="disrupted" value="{{ key }}" required{{ ' checked' if given.disrupted == key }}>
+          <span>{{ label }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <div class="if-disrupted">
+        <div class="form-asked">
+          <label for="reviewed-on">When was the review?</label>
+          <input id="reviewed-on" type="date" name="reviewed_on" max="{{ after.today }}" value="{{ given.reviewed_on or '' }}">
+        </div>
+        <div class="form-asked">
+          <label for="kept-at">Where is it kept?</label>
+          <p class="field-msg" id="kept-at-help">Only if your team writes its reviews in another tool: a link or a
+            reference. The questions below can then stay empty.</p>
+          <input type="text" id="kept-at" name="kept_at" maxlength="500" value="{{ given.kept_at or '' }}" aria-describedby="kept-at-help">
+        </div>
+        {% for q in after.questions %}
+        <div class="form-asked">
+          <label for="review-{{ q.key }}">{{ q.label }}</label>
+          {% if q.help %}<p class="field-msg" id="review-{{ q.key }}-help">{{ q.help }}</p>{% endif %}
+          <textarea id="review-{{ q.key }}" name="{{ q.key }}" rows="3" maxlength="5000"{% if q.help %} aria-describedby="review-{{ q.key }}-help"{% endif %}>{{ given[q.key] or '' }}</textarea>
+        </div>
+        {% endfor %}
+      </div>
+      <button class="btn" type="submit">Save the review</button>
+    </form>
+  </details>
+  {% endif %}
+  {% endif %}
 </section>
 {% endif %}
 

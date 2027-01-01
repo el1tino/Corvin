@@ -27,10 +27,11 @@ from ..audit import records
 from ..auth.deps import page_permission, resolve_user
 from ..auth.security import SESSION_COOKIE, issue_token, set_session_cookie
 from ..auth.throttle import SignInThrottled, sign_in
+from ..clocks.start_dates import legal_day
 from ..clocks.utils import to_local
 from ..config import get_settings, parse_reminder_stages
 from ..database import get_db
-from ..drafting import dora_form
+from ..drafting import dora_form, uk_form
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL
 from ..laws import UK_INCIDENT, law_name
 from ..models import (
@@ -72,6 +73,7 @@ from ..services import (
     lease_service,
     next_step_service,
     permissions,
+    post_incident_service,
     profile_service,
     reminder_service,
     repeat_service,
@@ -736,6 +738,7 @@ def incident_detail(
         waits_for_awareness=clock_service.waits_for_awareness(incident, profile),
         decide_note=clock_service.decide_note(incident, profile),
         uk=_uk_reports(incident, confirmed_run, clocks.get(UK_INCIDENT)),
+        after=_review_after(incident, confirmed_run, now),
         missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
         deadlines_unknown=incident_service.deadlines_unknown(incident),
@@ -791,6 +794,32 @@ def _uk_reports(incident: Incident, run, clock) -> dict[str, Any]:
         # The days that can be given for a later final report.
         "later_final": (window[0] + timedelta(days=1), window[1]) if window else None,
         "withdrawal": duty_service.uk_withdrawal_note(incident, run),
+    }
+
+
+def _review_after(incident: Incident, run, now: datetime) -> dict[str, Any] | None:
+    """The review after the incident, where one belongs to it: what was
+    recorded, or what a UK firm put on the regulators' form about it."""
+    if not duty_service.has_review(incident, run):
+        return None
+    due = duty_service.review_due(incident, run)
+    if not post_incident_service.is_major(run):
+        given = incident.uk_form or {}
+        fields = [uk_form.BY_KEY[key] for key in duty_service.UK_REVIEW]
+        return {
+            "on_form": [(field.name, uk_form.answer_text(field, given.get(field.key))) for field in fields],
+            "done": all(key in given for key in duty_service.UK_REVIEW),
+            "due": due,
+        }
+    country = (incident.regulatory_profile or {}).get("member_state")
+    return {
+        "answers": post_incident_service.answers(incident),
+        "done": not post_incident_service.missing(incident),
+        "due": due,
+        "choices": post_incident_service.DISRUPTED,
+        "questions": post_incident_service.QUESTIONS,
+        "today": legal_day(now, country),
+        "seen": post_incident_service.version(incident),
     }
 
 
@@ -988,6 +1017,36 @@ def incident_later_final(
         msg="A second person is asked to agree. Until then the final report is due as before",
         at="checks",
     )
+
+
+@router.post("/incidents/{incident_id}/post-incident-review")
+def incident_post_incident_review(
+    incident_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(page_permission(Action.EDIT_FACTS)),
+    posted: FormData = Depends(posted_form),
+):
+    """Record the review after a major incident (DORA Article 13(2))."""
+    incident = _incident_or_redirect(db, incident_id)
+    if isinstance(incident, RedirectResponse):
+        return incident
+    page, at = f"/incidents/{incident.id}", post_incident_service.SECTION
+    try:
+        changed = post_incident_service.save(
+            db,
+            incident,
+            incident_service.latest_confirmed_run(incident),
+            {key: text(posted, key) for key in post_incident_service.FIELDS},
+            actor=user,
+            seen=text(posted, "seen"),
+        )
+    except (post_incident_service.NotNeeded, post_incident_service.ReviewError) as exc:
+        return redirect(page, err=f"Nothing saved. {exc}", at=at)
+    if not changed:
+        return redirect(page, msg="No changes to save", at=at)
+    if lacking := post_incident_service.missing(incident):
+        return redirect(page, msg=f"Saved. Still missing: {', '.join(lacking)}", at=at)
+    return redirect(page, msg="Review saved", at=at)
 
 
 @router.post("/incidents/{incident_id}/awareness")
