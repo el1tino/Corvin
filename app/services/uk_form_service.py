@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ..clocks.utils import ensure_utc
-from ..drafting import uk_form
+from ..drafting import form, uk_form
 from ..drafting.form import NO, YES, Entry, FormField
 from ..drafting.generator import quoted
 from ..laws import UK_FIRMS, UK_INCIDENT, provides_payment_services
@@ -120,21 +120,13 @@ def _from_records(
     }
 
 
-def _used_services(answers: Mapping[str, Any]) -> list[int]:
-    return [
-        number
-        for number in range(1, uk_form.SERVICES + 1)
-        if any(key in answers for key in uk_form.service_keys(number))
-    ]
-
-
 class UkForm(OfficialForm):
     name = "FCA/PRA form"
     about = (
         "The fields of the form for operational incidents (FCA Handbook, SUP 15 Annex 15), to copy into the "
         "regulators' online form."
     )
-    used_by = "every report you send"
+    used_by = "every report you send uses"
     page = "uk-form"
     column = "uk_form"
     asked = uk_form.ASKED
@@ -174,9 +166,8 @@ class UkForm(OfficialForm):
             **{key: (value, "Settings") for key, value in _settings(config).items()},
             **_from_records(incident, run, profile, stage),
         }
-        used = _used_services(answers)
         # One empty set of questions follows the services already there.
-        free = next((n for n in range(1, uk_form.SERVICES + 1) if n not in used), 0)
+        used, free = form.rows_shown(answers, "service", uk_form.SERVICES)
         found: dict[str, Entry] = {}
         for field in uk_form.FIELDS:
             rule = field.rule(stage, short=short)
@@ -203,18 +194,6 @@ class UkForm(OfficialForm):
             shown = quoted(readable(text)) if text else None
             found[field.key] = Entry(field, shown, needed, why, source, due=due)
         return found
-
-    def for_report(self, entries: Mapping[str, Entry], stage: str) -> list[Entry]:
-        return [entry for entry in entries.values() if entry.due]
-
-    def write(self, entries: list[Entry]) -> str:
-        return uk_form.lines(entries)
-
-    def sections(self, entries: Mapping[str, Entry]) -> list[tuple[str, list[Entry]]]:
-        found: dict[str, list[Entry]] = {}
-        for entry in entries.values():
-            found.setdefault(uk_form.BY_KEY[entry.field.key].part, []).append(entry)
-        return list(found.items())
 
     def is_shown(self, entry: Entry) -> bool:
         return super().is_shown(entry) or entry.field.key.rpartition(".")[2] in _FOLLOW

@@ -53,6 +53,8 @@ from .clock_service import (
     DELAY_NOTICE,
     FRAMEWORK_STAGES,
     INDIVIDUALS,
+    MAS_FINAL,
+    MAS_INITIAL,
     STAGE_LABEL,
     UK_FINAL,
     UK_FIRST,
@@ -509,9 +511,12 @@ def available_stages(incident: Incident, run: ClassificationRun | None) -> dict[
     found = {
         fw: list(s) for fw, s in FRAMEWORK_STAGES.items() if results.get(fw, {}).get("result") == "reportable"
     }
-    # A call is recorded, not drafted. The two reports to MAS come with its form
-    # (step 4 of docs/plans/singapore-incident-reporting.md).
-    found.pop(MAS_INCIDENT, None)
+    if MAS_INCIDENT in found:
+        # A call is recorded, not drafted, and before February 2026 MAS expected
+        # no initial report: then its clock has none.
+        clock = clock_service.compute_incident_clocks(incident, run).get(MAS_INCIDENT)
+        expected = {deadline.label for deadline in clock.deadlines} if clock else set()
+        found[MAS_INCIDENT] = [s for s in (MAS_INITIAL, MAS_FINAL) if STAGE_LABEL[s] in expected]
     if "dora" in found:
         if incident.facts.get(CLIENTS_AFFECTED) is True:
             found["dora"].append(CLIENT_NOTICE)

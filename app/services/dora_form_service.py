@@ -234,7 +234,7 @@ def _needed(
 class DoraForm(OfficialForm):
     name = "DORA form"
     about = "The numbered fields of the official form (Implementing Regulation 2025/302, Annex I)."
-    used_by = "every DORA report"
+    used_by = "every DORA report uses"
     page = "dora-form"
     column = "dora_form"
     key_name = "number"

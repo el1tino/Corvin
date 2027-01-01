@@ -15,28 +15,53 @@ from datetime import UTC, datetime, timedelta
 
 from ..clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
 from ..clocks import dora as dora_clocks
+from ..clocks import mas as mas_clocks
 from ..clocks import uk as uk_clocks
 from ..clocks.utils import to_local
-from ..drafting import dora_form
+from ..drafting import dora_form, mas_form
 from ..drafting.export import PAGE_BREAK, export_to_docx, export_to_pdf
 from ..drafting.generator import PLACEHOLDER_PATTERN, render_deterministic
-from ..laws import UK_INCIDENT, country_of, law_name, provides_payment_services, regulators, report_kind
+from ..laws import (
+    MAS_INCIDENT,
+    PDPA,
+    UK_INCIDENT,
+    country_of,
+    law_name,
+    mas_notice,
+    provides_payment_services,
+    regulators,
+    report_kind,
+)
 from ..models import CustomerConfig, User
 from ..schemas.config import REGIMES
-from . import applicability_service, dora_form_service, permissions, profile_service, uk_form_service
-from .clock_service import FRAMEWORK_STAGES, STAGE_LABEL, UK_FINAL, UK_FIRST, UK_UPDATE
+from . import (
+    applicability_service,
+    dora_form_service,
+    mas_call_service,
+    mas_form_service,
+    permissions,
+    profile_service,
+    uk_form_service,
+)
+from .clock_service import FRAMEWORK_STAGES, MAS_CALL, STAGE_LABEL, UK_FINAL, UK_FIRST, UK_UPDATE
 from .permissions import Action
 
 GAP = "_" * 24
 _WRITING_LINES = "\n".join(["_" * 80] * 4)
 
 # The settings that name each authority and say how to reach it. Which
-# regulators a UK firm has follows from its type.
+# authorities a firm in the UK or Singapore has follows from its type.
 AUTHORITIES = {
     "dora": ("dora_authority_name", "dora_authority_contact"),
     "nis2": ("nis2_csirt_or_authority_name", "nis2_csirt_or_authority_contact"),
     "gdpr": ("gdpr_supervisory_authority_name", "gdpr_supervisory_authority_contact"),
 }
+
+_REVIEW_OFFICER_HOURS = "Monday to Friday except public holidays, 8.30am to 6pm in Singapore"
+# PDPC, Advisory Guidelines on Key Concepts, footnote 80.
+_PDPC_CONTACT = (
+    "https://eservice.pdpc.gov.sg/case/db, and for an urgent major case +65 6377 3131 in working hours"
+)
 
 _DORA_CHANNELS = (
     " For DORA, Implementing Regulation (EU) 2025/302 (use of secure electronic channels) lets you report by "
@@ -71,6 +96,15 @@ def _uk_bases(config: CustomerConfig) -> dict[str, str]:
             f"{limits.final_at_most_working_days} working days"
         ),
     }
+
+
+def _mas_bases(config: CustomerConfig) -> dict[str, str]:
+    notice = mas_notice(profile_service.from_config(config))
+    if notice is None:
+        return {}
+    clock = mas_clocks.compute_mas_clock(datetime.now(UTC), notice=notice)
+    stages = {STAGE_LABEL[stage]: stage for stage in FRAMEWORK_STAGES[MAS_INCIDENT]}
+    return {stages[deadline.label]: deadline.basis for deadline in clock.deadlines}
 
 
 def _bases(member_state: str) -> dict[str, str]:
@@ -117,6 +151,8 @@ def _official_form(stage: str, config: CustomerConfig) -> str | None:
         return dora_form_service.blank_text(config, stage)
     if stage in FRAMEWORK_STAGES[UK_INCIDENT]:
         return uk_form_service.blank_text(config, stage, short=_sends_short_report(config))
+    if stage in FRAMEWORK_STAGES[MAS_INCIDENT]:
+        return mas_form_service.blank_text(config, stage)
     return None
 
 
@@ -124,7 +160,39 @@ def _sends_short_report(config: CustomerConfig) -> bool:
     return report_kind(profile_service.from_config(config)) == "short"
 
 
+def _call_sheet(config: CustomerConfig, basis: str) -> str:
+    """Whom to phone at MAS, what to say and what to write down."""
+    officer = config.sg_review_officer or f"{GAP} (not set in Settings)"
+    said = [f"- {line.label}: {line.value or GAP * 2}" for line in mas_call_service.lines(config)]
+    return "\n".join(
+        [
+            "# Phone call to MAS",
+            "",
+            "## Whom to call",
+            f"- {_REVIEW_OFFICER_HOURS}: your review officer, {officer}",
+            f"- At any other time, or if nobody answers: MAS's 24-hour line, {mas_call_service.DUTY_LINE}",
+            "",
+            "## Time Limit",
+            f"- Due: {GAP}",
+            f"- Basis: {basis}",
+            "",
+            "## What to say",
+            *said,
+            "",
+            "## Record of the call",
+            f"- Date and time of the call, with time zone: {GAP}",
+            f"- Who called: {GAP}",
+            f"- Who answered: {GAP}",
+            "- What MAS said or asked for:",
+            _WRITING_LINES,
+            "",
+        ]
+    )
+
+
 def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
+    if stage == MAS_CALL:
+        return _call_sheet(config, basis)
     fields = (
         "entity_name",
         "member_state",
@@ -152,6 +220,12 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
                 "contact": config.uk_regulator_contact,
                 "due": "as soon as practicable" if stage == UK_UPDATE else None,
             },
+            "mas": {
+                "report": STAGE_LABEL[stage],
+                "review_officer": config.sg_review_officer,
+                "version": mas_form.VERSION,
+                "due": None,
+            },
             "classification": {"explanations": [GAP * 3] * 3},
             "deadline_due_at": None,
             "deadline_basis": basis,
@@ -173,17 +247,26 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
     )
 
 
+def _authority(regime: str, config: CustomerConfig) -> tuple[str, str]:
+    """Who is told under a law, and how to reach them."""
+    if regime == UK_INCIDENT:
+        return regulators(config.entity_type), config.uk_regulator_contact
+    if regime == MAS_INCIDENT:
+        return "Monetary Authority of Singapore (MAS)", "see the call sheet; the reports go through MAS-Tx"
+    if regime == PDPA:
+        return "Personal Data Protection Commission (PDPC)", _PDPC_CONTACT
+    name, contact = (getattr(config, field) for field in AUTHORITIES[regime])
+    return name, contact
+
+
 def pack_text(config: CustomerConfig, *, now: datetime) -> str:
     applies = applicability_service.for_config(config)
     regimes = [regime for regime in REGIMES if applies.applies(regime)]
-    bases = _bases(config.member_state) | _uk_bases(config)
+    bases = _bases(config.member_state) | _uk_bases(config) | _mas_bases(config)
     missing = f"{GAP} (not set in Settings)"
     contacts = []
     for regime in regimes:
-        if regime == UK_INCIDENT:
-            authority, contact = regulators(config.entity_type), config.uk_regulator_contact
-        else:
-            authority, contact = (getattr(config, field) for field in AUTHORITIES[regime])
+        authority, contact = _authority(regime, config)
         contacts += [f"- **{law_name(regime)}:** {authority or missing}", f"- Contact: {contact or missing}"]
     eu = country_of(config.entity_type) is None
     made = to_local(now, config.default_timezone).strftime("%Y-%m-%d %H:%M %Z")
@@ -194,6 +277,11 @@ def pack_text(config: CustomerConfig, *, now: datetime) -> str:
         "",
         "## If Corvin or a portal is down",
         "- The deadlines keep running. Each form says what its deadline runs from.",
+        *(
+            ["- MAS wants to hear of a serious incident by phone within 1 hour. Start with the call sheet."]
+            if MAS_INCIDENT in regimes
+            else ()
+        ),
         "- Write down now: when the incident was detected, when you became aware of it and when you "
         "classified it, each with its time zone.",
         "- If the portal is down, phone the authority, ask which other secure way it accepts, and note who "
@@ -210,7 +298,7 @@ def pack_text(config: CustomerConfig, *, now: datetime) -> str:
         "*Prepared by Corvin from the settings at the time above. It is decision support, not legal advice: "
         "check the forms against the authority's own template.*",
     ]
-    stages = [stage for regime in regimes for stage in FRAMEWORK_STAGES[regime]]
+    stages = [stage for regime in regimes for stage in FRAMEWORK_STAGES.get(regime, ())]
     if _sends_short_report(config):  # once, so there is nothing to follow
         stages = [stage for stage in stages if stage not in (UK_UPDATE, UK_FINAL)]
     forms = [_blank_form(stage, config, bases[stage]) for stage in stages]

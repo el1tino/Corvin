@@ -121,6 +121,8 @@ class Incident(Base, UUIDPk, Timestamped):
     dora_form: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # The same for the form of the FCA and the PRA, by the keys of app/drafting/uk_form.py.
     uk_form: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # And for MAS's, by the keys of app/drafting/mas_form.py.
+    mas_form: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # The review after a major incident (app/services/post_incident_service.py):
     # {"disrupted": "yes", "reviewed_on": "2026-03-20", "changes": "...", ...}.
     post_incident_review: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)

@@ -14,16 +14,14 @@ Corvin leaves those three to it.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
-from ..plain_text import sentence_case
 from . import form
 from .dora_form import is_lei
-from .form import NO, YES, AnswerError, Entry, FormField
+from .form import NO, YES, AnswerError, FormField
 
 PHASES = ("uk_initial", "uk_intermediate", "uk_final")
 
@@ -241,7 +239,6 @@ class UkField(FormField):
     (0 to 100), "hours", "lei" (or N/A), "actions" (a date on every line) and
     "portal" (left to the regulators' online form)."""
 
-    part: str = ""
     # What the annexes say for the first report, the update, the final report
     # and the short report, in their own notation: M mandatory, O optional,
     # N not applicable, "-" sent in an earlier phase. The digit is their note:
@@ -586,10 +583,6 @@ BY_KEY = {f.key: f for f in FIELDS}
 ASKED = tuple(f for f in FIELDS if f.kind not in ("given", "portal"))
 
 
-def service_keys(number: int) -> list[str]:
-    return [f"service{number}.{f.key}" for f in _SERVICE]
-
-
 def asked_for(rule: str, *, resolved: bool, pays: bool) -> bool | None:
     """Whether a report must have a field (True), may have it (None) or does
     not have it (False)."""
@@ -609,13 +602,7 @@ def asked_for(rule: str, *, resolved: bool, pays: bool) -> bool | None:
 def choice_groups(field: FormField) -> list[tuple[str, list[tuple[str, str]]]]:
     """The long lists by the first part of their answers."""
     separator = {"cause": " - ", "function": ": ", "discovery": " - "}.get(field.key.rpartition(".")[2])
-    if separator is None:
-        return [("", [(c, c) for c in field.choices])]
-    groups: dict[str, list[tuple[str, str]]] = {}
-    for choice in field.choices:
-        kind, found, label = choice.partition(separator)
-        groups.setdefault(kind if found else "", []).append((choice, label if found else choice))
-    return list(groups.items())
+    return form.grouped(field.choices, separator) if separator else [("", [(c, c) for c in field.choices])]
 
 
 # --- what a person typed -------------------------------------------------------------
@@ -629,13 +616,6 @@ def clean(key: str, value: Any) -> Any:
     return form.clean(found, value, _CLEANERS)
 
 
-def _percent(field: FormField, value: Any) -> int:
-    share = form.whole_number(field, value)
-    if share > 100:
-        raise AnswerError("give a whole number from 0 to 100")
-    return share
-
-
 def _lei(_field: FormField, value: Any) -> str | None:
     code = "".join((form.written(value, 40) or "").split()).upper()
     if code in ("", NOT_AVAILABLE, "NA"):
@@ -645,33 +625,13 @@ def _lei(_field: FormField, value: Any) -> str | None:
     return code
 
 
-_DATED = re.compile(r"(\d{4}-\d{2}-\d{2})[\s:,.-]+(\S.*)")
-
-
-def _actions(_field: FormField, value: Any) -> str | None:
-    """The form wants a date with each action."""
-    done = []
-    for line in (form.written(value, form.MAX_LENGTH["text"]) or "").splitlines():
-        if not line.strip():
-            continue
-        found = _DATED.fullmatch(line.strip())
-        try:
-            when = date.fromisoformat(found[1]) if found else None
-        except ValueError:
-            when = None
-        if found is None or when is None:
-            raise AnswerError("start each line with the date it will be done, e.g. 2027-05-01 Add a server")
-        done.append(f"{when}: {found[2]}")
-    return "\n".join(done) or None
-
-
 _CLEANERS: dict[str, form.Cleaner] = {
     **form.CLEANERS,
     "expected": form.any_time,
-    "percent": _percent,
+    "percent": form.percent,
     "hours": form.whole_number,
     "lei": _lei,
-    "actions": _actions,
+    "actions": form.actions,
 }
 
 
@@ -703,20 +663,6 @@ def answer_text(field: FormField, value: Any) -> str | None:
 # What a report says while the incident is not resolved. Once it is, a sent
 # report with this line in it needs an update (services/duty_service.py).
 STILL_OPEN = f"- **{BY_KEY['status'].lead}** {OPEN}"
-
-
-def lines(entries: list[Entry]) -> str:
-    """The form as text. What is empty for a reason is named at the end, so
-    the reader can check it."""
-    out = form.body(entries)
-    empty: dict[str, list[str]] = {}
-    for entry in entries:
-        if entry.text is None and not entry.missing:
-            empty.setdefault(entry.why, []).append(entry.field.label)
-    if empty:
-        out += ["", "## Fields left empty"]
-        out += [f"- {sentence_case(why)}: {'; '.join(names)}" for why, names in empty.items()]
-    return "\n".join(out)
 
 
 # --- on paper ------------------------------------------------------------------------

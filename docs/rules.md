@@ -247,6 +247,20 @@ from in their Reporting Fields Document. Corvin has the version of December
 | The report says which thresholds were met, and by that whom it is for | SUP 15 Annex 15.1R, rows 1 and 3 | `test_uk_form.py::test_the_triggers_say_who_is_told` |
 | Taking a detailed report back is a final report. The rules do not say which of its fields that needs, so Corvin asks for none beyond the first report's and says so | SUP 15.18.9R, PS26/2 chapter 2 | `test_uk_form.py::test_a_withdrawal_is_the_final_report_and_says_so` |
 
+## What goes in a report to MAS
+
+Corvin has the fields of MAS's Incident Reporting Template, version 1.1 of
+9 April 2026. Someone copies them into MAS's own file and sends that through
+MAS-Tx.
+
+| Rule | Source | Tests |
+|---|---|---|
+| The form has these fields, tables and lists, with these names, in this order | Circular MAS/TCRS/2025/08 paragraph 7, and the template | `test_mas_form.py::test_the_form_has_every_field_of_the_template_in_its_order`, `test_mas_form.py::test_the_tables_have_the_templates_columns_and_rows`, `test_mas_form.py::test_the_lists_to_choose_from_are_as_long_as_mas_has_them` |
+| The initial report needs part A, and takes what is known of part B. The final one needs both | Circular MAS/TCRS/2025/08 paragraph 7, and the template | `test_mas_form.py::test_the_initial_report_asks_for_part_a`, `test_mas_form.py::test_what_is_known_of_part_b_goes_into_the_initial_report_too`, `test_mas_form.py::test_the_final_report_asks_for_both_parts` |
+| MAS was notified when it was phoned, and the time of discovery is the one the deadlines run from | Notice FSM-N05 paragraph 7, and the template's A2.3 | `test_mas_form.py::test_the_notification_is_the_recorded_phone_call`, `test_mas_form.py::test_the_time_of_discovery_is_the_one_the_deadlines_run_from` |
+| The initial report is asked for since 1 February 2026 | Circular MAS/TCRS/2025/08 paragraph 8 | `test_mas_form.py::test_before_february_2026_mas_expected_no_initial_report` |
+| Part C, the technical traces of a cyber attack, stays on MAS's own file | Circular MAS/TCRS/2025/08 paragraph 7, and the template | `test_mas_form.py::test_the_page_leaves_part_c_to_mas_own_file` |
+
 ## Records to keep
 
 | Rule | Source | Tests |

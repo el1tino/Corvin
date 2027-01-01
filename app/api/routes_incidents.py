@@ -144,6 +144,7 @@ def update_incident_facts(
 
 @router.get("/{incident_id}/dora-form")
 @router.get("/{incident_id}/uk-form")
+@router.get("/{incident_id}/mas-form")
 def get_form(
     incident: Incident = Depends(get_incident_or_404),
     config: CustomerConfig = Depends(get_customer_config),
@@ -151,8 +152,8 @@ def get_form(
     user: User = Depends(api_permission(Action.VIEW)),
 ) -> dict:
     """The official form for the report that is due, DORA's (Implementing
-    Regulation 2025/302) or the one of the FCA and the PRA (SUP 15 Annex 15):
-    every field with its value, and what is missing."""
+    Regulation 2025/302), the one of the FCA and the PRA (SUP 15 Annex 15) or
+    MAS's: every field with its value, and what is missing."""
     try:
         return serialize_form(form, incident, config)
     except FormNotNeeded as exc:
@@ -161,6 +162,7 @@ def get_form(
 
 @router.patch("/{incident_id}/dora-form")
 @router.patch("/{incident_id}/uk-form")
+@router.patch("/{incident_id}/mas-form")
 def save_form(
     payload: ReportFormIn,
     incident: Incident = Depends(get_incident_or_404),

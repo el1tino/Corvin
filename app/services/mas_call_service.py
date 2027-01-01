@@ -115,25 +115,32 @@ def _impact(incident: Incident) -> str | None:
     return sentence_case("; ".join(answers)) or None
 
 
-def sheet(incident: Incident, config: CustomerConfig, *, now: datetime) -> Sheet:
+def lines(
+    config: CustomerConfig, *, what: str | None = None, when: str | None = None, impact: str | None = None
+) -> list[Line]:
+    """The points in order. Without an incident, as on the printed sheet."""
     caller = (
         config.dora_contact_name,
         config.uk_contact_role,
         config.uk_contact_department,
         config.dora_contact_phone,
     )
+    return [
+        Line("Firm", config.entity_name or None),
+        Line("Who is calling", ", ".join(part for part in caller if part) or None),
+        Line("What happened", what),
+        Line("When", when),
+        Line("Where", None),
+        Line("Impact on services and customers", impact),
+    ]
+
+
+def sheet(incident: Incident, config: CustomerConfig, *, now: datetime) -> Sheet:
     what = ". ".join(
         part for part in (one_line(incident.title), readable(incident.description or "").strip()) if part
     )
     return Sheet(
-        lines=[
-            Line("Firm", config.entity_name or None),
-            Line("Who is calling", ", ".join(part for part in caller if part) or None),
-            Line("What happened", what or None),
-            Line("When", _when(incident)),
-            Line("Where", None),
-            Line("Impact on services and customers", _impact(incident)),
-        ],
+        lines=lines(config, what=what or None, when=_when(incident), impact=_impact(incident)),
         office_hours=in_office_hours(now),
         review_officer=config.sg_review_officer,
     )

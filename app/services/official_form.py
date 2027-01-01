@@ -5,7 +5,7 @@ from Settings, the rest from the facts and its own records. A person answers
 what is left once, on the incident's form page, and every report picks the
 answers up. They decide nothing: no classification and no deadline depends on
 them. Each form says in a class of its own what it asks and where it finds
-the rest (dora_form_service.py, uk_form_service.py).
+the rest (dora_form_service.py, uk_form_service.py, mas_form_service.py).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
+from ..drafting import form
 from ..drafting.form import AnswerError, Entry, FormField
 from ..models import ClassificationRun, CustomerConfig, Draft, Incident, User
 from . import incident_lock, incident_service, permissions
@@ -50,11 +51,14 @@ class FormStatus:
 class OfficialForm(ABC):
     name: str  # "DORA form"
     about: str  # what it is and where it comes from
-    used_by: str  # the reports that take its answers: "every DORA report"
+    used_by: str  # the reports that take its answers: "every DORA report uses"
     # The page and API route, and the Incident column the answers are in.
     page: str
     column: str
     key_name = "key"  # what the API calls a field's key
+    # What the page says of a part that the report that is due does not have.
+    early = "Not part of the {report}. Answers given early wait for their own report."
+    early_rest = "for a later report"
     asked: tuple[FormField, ...]
     stages: tuple[str, ...]  # the texts that are this form
 
@@ -78,17 +82,20 @@ class OfficialForm(ABC):
     ) -> dict[str, Entry]:
         """Every field of the form as it stands for this incident."""
 
-    @abstractmethod
     def for_report(self, entries: Mapping[str, Entry], stage: str) -> list[Entry]:
         """The entries that belong in the report `stage`, in the form's order."""
+        return [entry for entry in entries.values() if entry.due]
 
-    @abstractmethod
     def write(self, entries: list[Entry]) -> str:
         """A report as text."""
+        return form.report(entries)
 
-    @abstractmethod
     def sections(self, entries: Mapping[str, Entry]) -> list[tuple[str, list[Entry]]]:
         """The form as its page shows it: each part with its fields."""
+        found: dict[str, list[Entry]] = {}
+        for entry in entries.values():
+            found.setdefault(entry.field.part, []).append(entry)
+        return list(found.items())
 
     def is_shown(self, entry: Entry) -> bool:
         """Whether the page asks for a field now. One that cannot apply is
