@@ -12,7 +12,6 @@ from ..models import CustomerConfig, Incident, IncidentSource, IncidentStatus, U
 from ..schemas.incident import (
     AwarenessIn,
     ClassificationConfirmIn,
-    DoraFormIn,
     ErasureIn,
     IncidentCloseIn,
     IncidentCreateManual,
@@ -22,10 +21,10 @@ from ..schemas.incident import (
     LaterFinalReportIn,
     ProfileCorrectionIn,
     ProposalRejectIn,
+    ReportFormIn,
 )
 from ..services import (
     approval_service,
-    dora_form_service,
     erasure_service,
     incident_service,
     individuals_service,
@@ -33,9 +32,10 @@ from ..services import (
     reminder_service,
 )
 from ..services.dashboard_service import search_clause
+from ..services.official_form import AnswersRefused, FormNotNeeded, OfficialForm
 from ..services.permissions import Action
-from .deps import get_customer_config, get_incident_or_404
-from .serializers import serialize_dora_form, serialize_duties, serialize_incident, serialize_reminder
+from .deps import get_customer_config, get_incident_or_404, requested_form
+from .serializers import serialize_duties, serialize_form, serialize_incident, serialize_reminder
 
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
@@ -137,34 +137,39 @@ def update_incident_facts(
 
 
 @router.get("/{incident_id}/dora-form")
-def get_dora_form(
+@router.get("/{incident_id}/uk-form")
+def get_form(
     incident: Incident = Depends(get_incident_or_404),
     config: CustomerConfig = Depends(get_customer_config),
+    form: OfficialForm = Depends(requested_form),
     user: User = Depends(api_permission(Action.VIEW)),
 ) -> dict:
-    """The official DORA form (Implementing Regulation 2025/302) for the
-    report that is due: every field with its value, and what is missing."""
+    """The official form for the report that is due, DORA's (Implementing
+    Regulation 2025/302) or the one of the FCA and the PRA (SUP 15 Annex 15):
+    every field with its value, and what is missing."""
     try:
-        return serialize_dora_form(incident, config)
-    except dora_form_service.FormNotNeeded as exc:
+        return serialize_form(form, incident, config)
+    except FormNotNeeded as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
 @router.patch("/{incident_id}/dora-form")
-def save_dora_form(
-    payload: DoraFormIn,
+@router.patch("/{incident_id}/uk-form")
+def save_form(
+    payload: ReportFormIn,
     incident: Incident = Depends(get_incident_or_404),
     config: CustomerConfig = Depends(get_customer_config),
+    form: OfficialForm = Depends(requested_form),
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.EDIT_FACTS)),
 ) -> dict:
     """Answer fields of the form. Fields left out keep their answers."""
     try:
-        dora_form_service.save(db, incident, payload.answers, actor=user, home=config.member_state)
-        return serialize_dora_form(incident, config)
-    except dora_form_service.FormNotNeeded as exc:
+        form.save(db, incident, payload.answers, actor=user, home=config.member_state)
+        return serialize_form(form, incident, config)
+    except FormNotNeeded as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    except dora_form_service.AnswersRefused as exc:
+    except AnswersRefused as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
 

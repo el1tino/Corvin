@@ -58,11 +58,6 @@ REASON = "The supplier's log shows that it was later than we first thought."
 FIRST, UPDATE, FINAL = "uk_initial", "uk_intermediate", "uk_final"
 
 
-@pytest.fixture(autouse=True)
-def uk_open(monkeypatch):
-    monkeypatch.setattr(laws, "UK_OPEN", True)
-
-
 def hour(n: float) -> datetime:
     return DETECTED + timedelta(hours=n)
 

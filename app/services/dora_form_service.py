@@ -1,32 +1,27 @@
 """Fills in the official DORA form (app/drafting/dora_form.py) for an incident.
 
-What Corvin knows already is never asked again: the entity's own details come
-from Settings, the figures from the facts and the times and references from
-its own records. A person answers the rest once, on the incident's DORA form
-page, and every report picks the answers up. They are kept in
-`Incident.dora_form` by field number and decide nothing: no classification
-and no deadline depends on them.
+The entity's own details come from Settings, the figures from the facts and
+the times and references from Corvin's own records. What a person answers is
+kept in `Incident.dora_form` by field number. What the forms share is in
+official_form.py.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy.orm import Session
-
-from ..audit.service import append_event
 from ..clocks.utils import ensure_utc
 from ..drafting import dora_form
-from ..drafting.dora_form import FIGURES, NO, NO_IMPACT, NOT_AVAILABLE, YES, Entry
+from ..drafting.dora_form import FIGURES, NO_IMPACT, NOT_AVAILABLE
+from ..drafting.form import NO, YES, Entry, FormField
 from ..drafting.generator import quoted
-from ..models import ClassificationRun, CustomerConfig, Draft, DraftStage, Incident, User
+from ..models import ClassificationRun, CustomerConfig, DraftStage, Incident
 from ..plain_text import number_text, readable
 from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, stored_time
-from . import clock_service, duty_service, incident_lock, incident_service, permissions
-from .permissions import Action
+from . import clock_service, duty_service
+from .official_form import FormNotNeeded, OfficialForm
 
 # Field 2.5 for each rule of the DORA rule files that was met. The malicious
 # access of Article 9(5)(b) is one of the two thresholds for data losses.
@@ -57,11 +52,12 @@ _WITHDRAWAL_REASONS = (
     "why the incident does not meet the criteria for a major incident, at no time met them and is not "
     "expected to"
 )
-# The texts that are this form.
-STAGES = (*dora_form.REPORTS, duty_service.WITHDRAWAL)
 # Fields that exist only because of an answer on this form: when that answer
 # changes, what was typed in them stays stored but leaves the reports.
 _FOLLOW = ("3.24", "3.25", "3.26", "3.29", "3.32", "3.35", "4.3", "4.4")
+# The times among the fields Corvin fills in. The form writes them without a
+# zone, so the page adds it.
+_TIMES = ("2.2", "2.3", "3.3")
 
 
 def entity_type(config: CustomerConfig) -> str:
@@ -235,180 +231,95 @@ def _needed(
     }
 
 
-def answers_for(incident: Incident) -> dict[str, Any]:
-    """Each asked field with a person's answer, or the one Corvin suggests."""
-    return {**defaults(incident), **(incident.dora_form or {})}
+class DoraForm(OfficialForm):
+    name = "DORA form"
+    about = "The numbered fields of the official form (Implementing Regulation 2025/302, Annex I)."
+    used_by = "every DORA report"
+    page = "dora-form"
+    column = "dora_form"
+    key_name = "number"
+    asked = dora_form.ASKED
+    stages = (*dora_form.REPORTS, duty_service.WITHDRAWAL)
+
+    def clean(self, key: str, value: Any, *, home: str) -> Any:
+        return dora_form.clean(key, value, home=home)
+
+    def defaults(self, incident: Incident) -> dict[str, Any]:
+        return defaults(incident)
+
+    def report_due(self, incident: Incident, run: ClassificationRun | None) -> str:
+        """The report the form is being filled in for: the withdrawal when that
+        is owed, else the first report not sent yet, else the last one."""
+        available = duty_service.available_stages(incident, run).get("dora", [])
+        if duty_service.WITHDRAWAL in available:
+            return duty_service.WITHDRAWAL
+        reports = [stage for stage in dora_form.REPORTS if stage in available]
+        if not reports:
+            raise FormNotNeeded("The DORA form is for an incident that is confirmed as major under DORA")
+        unsent = [stage for stage in reports if clock_service.earliest_submission(incident, stage) is None]
+        return (unsent or reports[-1:])[0]
+
+    def entries(
+        self, incident: Incident, run: ClassificationRun, config: CustomerConfig, stage: str
+    ) -> dict[str, Entry]:
+        """Every field of the form as it stands for this incident."""
+        answers = self.answers_for(incident)
+        known: dict[str, tuple[str | None, str]] = {
+            **{n: (v, "Settings") for n, v in _settings(config).items()},
+            **{n: (v, "Facts") for n, v in _from_facts(incident).items()},
+            **{n: (v, "Corvin") for n, v in _from_records(incident, run, stage).items()},
+            "4.1": ("; ".join(dora_form.high_level_causes(answers.get("4.2") or [])), "Field 4.2"),
+        }
+        needed = _needed(incident, run, config, answers, stage)
+        found: dict[str, Entry] = {}
+        for field in dora_form.FIELDS:
+            text, source = known.get(field.number, (None, ""))
+            if field.kind != "given":
+                text = dora_form.answer_text(field, answers.get(field.number))
+            must = needed.get(field.number, True)
+            if must is False and field.number in _FOLLOW:
+                text = None
+            why = f"needed only if {field.only_if}" if field.only_if else "not needed for this incident"
+            if field.number == "3.3":
+                why = duty_service.NOT_RECOVERED
+            # Alert text and what people typed cannot start a section of their own.
+            ask = _WITHDRAWAL_REASONS if field.number == "2.10" and stage == duty_service.WITHDRAWAL else ""
+            found[field.number] = Entry(
+                field, quoted(readable(text)) if text else None, must, why, source, ask
+            )
+        return found
+
+    def for_report(self, entries: Mapping[str, Entry], stage: str) -> list[Entry]:
+        return dora_form.for_report(entries, stage)
+
+    def missing(
+        self, incident: Incident, run: ClassificationRun, config: CustomerConfig, stage: str
+    ) -> list[Entry]:
+        """Field 4.1 follows from 4.2, so only 4.2 is missing."""
+        return [e for e in super().missing(incident, run, config, stage) if e.field.key != "4.1"]
+
+    def write(self, entries: list[Entry]) -> str:
+        return dora_form.lines(entries)
+
+    def sections(self, entries: Mapping[str, Entry]) -> list[tuple[str, list[Entry]]]:
+        return [
+            (f"{number}. {title}", [entries[f.number] for f in dora_form.FIELDS if f.section == number])
+            for number, title in dora_form.SECTIONS.items()
+        ]
+
+    def is_shown(self, entry: Entry) -> bool:
+        """A follow-up to another answer on the same page always is."""
+        return super().is_shown(entry) or entry.field.key in _FOLLOW
+
+    def choice_groups(self, field: FormField) -> list[tuple[str, list[tuple[str, str]]]]:
+        return dora_form.choice_groups(dora_form.BY_NUMBER[field.key])
+
+    def read_out(self, entry: Entry) -> str | None:
+        timed = entry.field.kind == "time" or entry.field.key in _TIMES
+        return f"{entry.text} UTC" if entry.text and timed else entry.text
 
 
-def entries(
-    incident: Incident, run: ClassificationRun | None, config: CustomerConfig, stage: str
-) -> dict[str, Entry]:
-    """Every field of the form as it stands for this incident."""
-    answers = answers_for(incident)
-    known: dict[str, tuple[str | None, str]] = {
-        **{n: (v, "Settings") for n, v in _settings(config).items()},
-        **{n: (v, "Facts") for n, v in _from_facts(incident).items()},
-        **{n: (v, "Corvin") for n, v in _from_records(incident, run, stage).items()},
-        "4.1": ("; ".join(dora_form.high_level_causes(answers.get("4.2") or [])), "Field 4.2"),
-    }
-    needed = _needed(incident, run, config, answers, stage)
-    found: dict[str, Entry] = {}
-    for field in dora_form.FIELDS:
-        text, source = known.get(field.number, (None, ""))
-        if field.kind != "given":
-            text = dora_form.answer_text(field, answers.get(field.number))
-        must = needed.get(field.number, True)
-        if must is False and field.number in _FOLLOW:
-            text = None
-        why = f"needed only if {field.only_if}" if field.only_if else "not needed for this incident"
-        if field.number == "3.3":
-            why = duty_service.NOT_RECOVERED
-        # Alert text and what people typed cannot start a section of their own.
-        ask = _WITHDRAWAL_REASONS if field.number == "2.10" and stage == duty_service.WITHDRAWAL else ""
-        found[field.number] = Entry(field, quoted(readable(text)) if text else None, must, why, source, ask)
-    return found
-
-
-def missing(
-    incident: Incident, run: ClassificationRun | None, config: CustomerConfig, stage: str
-) -> list[Entry]:
-    """What the report `stage` still lacks, in the form's order. Field 4.1
-    follows from 4.2, so only 4.2 is missing."""
-    report = dora_form.for_report(entries(incident, run, config, stage), stage)
-    return [entry for entry in report if entry.missing and entry.field.number != "4.1"]
-
-
-class FormNotNeeded(ValueError):
-    """The incident owes no DORA report."""
-
-    def __init__(self) -> None:
-        super().__init__("The DORA form is for an incident that is confirmed as major under DORA")
-
-
-class AnswersRefused(ValueError):
-    """Answers that cannot go on the form: why, by field number."""
-
-    def __init__(self, errors: dict[str, str]):
-        self.errors = errors
-        super().__init__(". ".join(errors.values()))
-
-
-def report_due(incident: Incident, run: ClassificationRun | None) -> str:
-    """The report the form is being filled in for: the withdrawal when that
-    is owed, else the first report not sent yet, else the last one."""
-    available = duty_service.available_stages(incident, run).get("dora", [])
-    if duty_service.WITHDRAWAL in available:
-        return duty_service.WITHDRAWAL
-    reports = [stage for stage in dora_form.REPORTS if stage in available]
-    if not reports:
-        raise FormNotNeeded
-    unsent = [stage for stage in reports if clock_service.earliest_submission(incident, stage) is None]
-    return (unsent or reports[-1:])[0]
-
-
-@dataclass(frozen=True)
-class FormStatus:
-    """The form for the report that is due, what that report lacks, and its
-    newest draft if that is not sent and says something else than the form."""
-
-    stage: str
-    missing: list[Entry]
-    outdated: Draft | None
-
-
-def status(incident: Incident, run: ClassificationRun | None, config: CustomerConfig) -> FormStatus | None:
-    """None when the incident owes no DORA report."""
-    try:
-        stage = report_due(incident, run)
-    except FormNotNeeded:
-        return None
-    drafts = [draft for draft in incident.drafts if draft.stage == stage]
-    newest = max(drafts, key=lambda draft: draft.version, default=None)
-    if newest is not None and (
-        newest.lifecycle not in ("drafted", "approved")
-        or set(report_text(incident, run, config, stage).splitlines()) <= set(newest.content.splitlines())
-    ):
-        newest = None
-    return FormStatus(stage, missing(incident, run, config, stage), newest)
-
-
-def version(incident: Incident) -> str:
-    """What the page shows, to notice a change made meanwhile (`seen`)."""
-    return incident_lock.version_of(incident.dora_form or {})
-
-
-def save(
-    db: Session,
-    incident: Incident,
-    values: Mapping[str, Any],
-    *,
-    actor: User,
-    home: str = "",
-    seen: str | None = None,
-    refused: Mapping[str, str] | None = None,
-) -> list[str]:
-    """Store the answers in `values`, by field number; None takes one away and
-    a field left out keeps its answer. Returns the numbers that changed.
-
-    Raises AnswersRefused, changing nothing, when an answer cannot go on the
-    form. `home` is the entity's own country, and `refused` what the caller
-    could not even read, to be told with the rest."""
-    permissions.require(actor, Action.EDIT_FACTS)
-    incident_lock.hold_open(db, incident)
-    report_due(incident, incident_service.latest_confirmed_run(incident))
-    before = dict(incident.dora_form or {})
-    after = dict(before)
-    suggested = defaults(incident)
-    errors = dict(refused or {})
-    for number, value in values.items():
-        try:
-            answer = dora_form.clean(number, value, home=home)
-        except dora_form.AnswerError as exc:
-            errors[number] = str(exc)
-            continue
-        # Kept only when it says more than the incident itself does.
-        if answer is None or answer == suggested.get(number):
-            after.pop(number, None)
-        else:
-            after[number] = answer
-    if errors:
-        raise AnswersRefused(errors)
-    changed = [f.number for f in dora_form.ASKED if before.get(f.number) != after.get(f.number)]
-    if not changed:
-        return []
-    if seen and seen != version(incident):
-        raise incident_lock.ChangedMeanwhile(
-            incident.id,
-            "Nothing saved: someone else filled in the DORA form while you had the page open. Open the form "
-            "again to see it as it is now. Your browser's Back button shows what you typed",
-            at="dora-form",
-        )
-    incident.dora_form = {f.number: after[f.number] for f in dora_form.ASKED if f.number in after}
-    append_event(
-        db,
-        event_type="incident.dora_form_saved",
-        summary=(
-            f"{actor.display_label()} filled in the DORA form: "
-            f"field{'' if len(changed) == 1 else 's'} {', '.join(changed)}"
-        ),
-        payload={"changes": {n: {"from": before.get(n), "to": after.get(n)} for n in changed}},
-        incident_id=incident.id,
-        actor_id=actor.id,
-        actor_label=actor.display_label(),
-    )
-    db.commit()
-    db.refresh(incident)
-    return changed
-
-
-def is_shown(entry: Entry) -> bool:
-    """Whether the page asks for a field now. One that cannot apply is
-    folded away, except a follow-up to another answer on the same page."""
-    return entry.needed is not False or entry.field.number in _FOLLOW
-
-
-def report_text(incident: Incident, run: ClassificationRun | None, config: CustomerConfig, stage: str) -> str:
-    return dora_form.lines(dora_form.for_report(entries(incident, run, config, stage), stage))
+FORM = DoraForm()
 
 
 def blank_text(config: CustomerConfig, stage: str) -> str:

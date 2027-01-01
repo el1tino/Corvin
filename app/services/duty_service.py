@@ -40,6 +40,7 @@ from datetime import date, datetime
 
 from ..clocks.models import Deadline
 from ..clocks.start_dates import in_force, legal_day
+from ..drafting import uk_form
 from ..laws import UK_INCIDENT, report_kind
 from ..models import ClassificationRun, Draft, Incident
 from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, RESOLVED_AT, stored_time
@@ -64,10 +65,6 @@ NOTIFICATION = "gdpr_article_33"
 # What the GDPR notification says where something is not known yet. While the
 # last one sent still says it, the rest is owed.
 TO_FOLLOW = "Not known yet. It will follow without undue further delay (Article 33(4))."
-
-# What a UK report says of an incident that is not resolved. A sent report
-# that says it did not tell the regulator that it is.
-STILL_OPEN = "open when this report was written"
 
 
 @dataclass(frozen=True)
@@ -170,10 +167,10 @@ def _delivered(incident: Incident, *stages: str) -> list[Draft]:
         for d in incident.drafts
         if d.stage.value in stages and clock_service.stands(incident, d) and not clock_service.answered_no(d)
     ]
-    return sorted(found, key=_sent_at)
+    return sorted(found, key=sent_at)
 
 
-def _sent_at(draft: Draft) -> datetime:
+def sent_at(draft: Draft) -> datetime:
     assert draft.submitted_at is not None  # only sent drafts are asked
     return draft.submitted_at
 
@@ -194,7 +191,7 @@ def _still_reported_as_major(incident: Incident) -> bool:
         if d.stage.value in FRAMEWORK_STAGES["dora"] and clock_service.stands(incident, d)
     ]
     withdrawn = _delivered(incident, WITHDRAWAL)
-    return bool(reports) and not (withdrawn and _sent_at(withdrawn[-1]) >= max(map(_sent_at, reports)))
+    return bool(reports) and not (withdrawn and sent_at(withdrawn[-1]) >= max(map(sent_at, reports)))
 
 
 def _recovery_untold(incident: Incident) -> bool:
@@ -202,7 +199,7 @@ def _recovery_untold(incident: Incident) -> bool:
     sent = _delivered(incident, INTERMEDIATE)
     if recovered is None or not sent or _delivered(incident, "dora_final"):
         return False
-    return _sent_at(sent[-1]) < recovered or NOT_RECOVERED in sent[-1].content
+    return sent_at(sent[-1]) < recovered or NOT_RECOVERED in sent[-1].content
 
 
 def owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
@@ -262,7 +259,7 @@ def _owed_under_dora(incident: Incident, run: ClassificationRun | None) -> list[
 def individuals_told(incident: Incident) -> datetime | None:
     """When the people affected were first told of the breach."""
     told = _delivered(incident, INDIVIDUALS)
-    return _sent_at(told[0]) if told else None
+    return sent_at(told[0]) if told else None
 
 
 def last_notification(incident: Incident) -> Draft | None:
@@ -328,28 +325,28 @@ def sends_detailed_report(incident: Incident, run: ClassificationRun) -> bool:
     return report_kind(clock_service.clock_profile(incident, run)) == "detailed"
 
 
-def _uk_reports(incident: Incident, *stages: str) -> list[Draft]:
+def uk_reports(incident: Incident, *stages: str) -> list[Draft]:
     """The reports the regulator has, earliest first. What was withdrawn no
     longer counts."""
     withdrawn_at = clock_service.uk_withdrawn_at(incident)
-    return [d for d in _delivered(incident, *stages) if withdrawn_at is None or _sent_at(d) > withdrawn_at]
+    return [d for d in _delivered(incident, *stages) if withdrawn_at is None or sent_at(d) > withdrawn_at]
 
 
-def _thresholds(run: ClassificationRun | None) -> set[str]:
+def uk_thresholds(run: ClassificationRun | None) -> set[str]:
     return set((run.results.get(UK_INCIDENT) or {}).get("fired_rules", [])) if run else set()
 
 
 def _changes_untold(incident: Incident, run: ClassificationRun) -> list[str]:
     """The significant changes Corvin can see since the last report."""
-    sent = _uk_reports(incident, UK_FIRST, UK_UPDATE)
-    if not sent or _uk_reports(incident, UK_FINAL):
+    sent = uk_reports(incident, UK_FIRST, UK_UPDATE)
+    if not sent or uk_reports(incident, UK_FINAL):
         return []
     last = sent[-1]
     found = []
     resolved_at = stored_time(incident.facts.get(RESOLVED_AT))
-    if resolved_at is not None and (_sent_at(last) < resolved_at or STILL_OPEN in last.content):
+    if resolved_at is not None and (sent_at(last) < resolved_at or uk_form.STILL_OPEN in last.content):
         found.append("the incident is resolved")
-    if _thresholds(run) - _thresholds(clock_service.decision_at(incident, _sent_at(last))):
+    if uk_thresholds(run) - uk_thresholds(clock_service.decision_at(incident, sent_at(last))):
         found.append("it meets a threshold that it did not meet before")
     return found
 
@@ -360,8 +357,8 @@ def _uk_withdrawal_owed(incident: Incident, run: ClassificationRun | None) -> bo
     return (
         _result(run, UK_INCIDENT) == "not_reportable"
         and UK_INCIDENT not in approval_service.contested_regimes(incident)
-        and bool(_uk_reports(incident, UK_FIRST, UK_UPDATE))
-        and not _uk_reports(incident, UK_FINAL)
+        and bool(uk_reports(incident, UK_FIRST, UK_UPDATE))
+        and not uk_reports(incident, UK_FINAL)
     )
 
 
@@ -432,8 +429,8 @@ def delays_told(incident: Incident) -> dict[str, datetime]:
     for notice in _delivered(incident, DELAY_NOTICE):
         for stage in FRAMEWORK_STAGES["dora"]:
             sent = clock_service.earliest_submission(incident, stage)
-            if sent is None or sent > _sent_at(notice):
-                told.setdefault(STAGE_LABEL[stage], _sent_at(notice))
+            if sent is None or sent > sent_at(notice):
+                told.setdefault(STAGE_LABEL[stage], sent_at(notice))
                 break
     return told
 
@@ -470,7 +467,7 @@ def uk_not_yet(incident: Incident, run: ClassificationRun, stage: str) -> str | 
         return None
     if not sends_detailed_report(incident, run):
         return "This firm sends one short report, once (SUP 15.18.4G and 15.18.6R(3))"
-    if stage == UK_UPDATE and not _uk_reports(incident, UK_FIRST):
+    if stage == UK_UPDATE and not uk_reports(incident, UK_FIRST):
         return "An update follows the first report. Record the first report as sent first"
     if stage == UK_FINAL and incident.facts.get(RESOLVED_AT) is None:
         return "The final report comes once the incident is resolved. Say under Facts when it was"

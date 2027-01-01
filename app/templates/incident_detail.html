@@ -541,18 +541,19 @@
   <p class="flash flash-warn" role="note"><strong>{{ duty.what }}.</strong> {{ duty.why }}.</p>
   {% endfor %}
   {% if uk.withdrawal %}<p class="flash flash-warn" role="note">{{ uk.withdrawal }}</p>{% endif %}
-  {% if dora_form %}
-  {% set lacking = dora_form.missing|length %}
-  <div class="form-status" id="dora-form">
-    <p><strong>Official DORA form.</strong>
+  {% for status in report_forms %}
+  {% set lacking = status.missing|length %}
+  {% set report = stage_labels[status.stage]|lower %}
+  <div class="form-status" id="{{ status.form.page }}">
+    <p><strong>Official {{ status.form.name }}.</strong>
       {% if lacking %}{{ lacking }} answer{{ '' if lacking == 1 else 's' }} missing for the
-      {{ stage_labels[dora_form.stage]|lower }}. Fill them in before you make the draft; every later report uses them too.
-      {% else %}Nothing is missing for the {{ stage_labels[dora_form.stage]|lower }}.{% endif %}
-      {% if dora_form.outdated %}Version {{ dora_form.outdated.version }} of the draft says something else than the form.
+      {{ report }}. Fill them in before you make the draft; every later report uses them too.
+      {% else %}Nothing is missing for the {{ report }}.{% endif %}
+      {% if status.outdated %}Version {{ status.outdated.version }} of the draft says something else than the form.
       Make it again, or put the change in the form so that later reports have it too.{% endif %}</p>
-    <a class="btn{{ ' secondary' if not lacking }}" href="/incidents/{{ incident.id }}/dora-form">{{ 'Fill in' if lacking and can('edit_facts') and not locked else 'Open' }} the DORA form</a>
+    <a class="btn{{ ' secondary' if not lacking }}" href="/incidents/{{ incident.id }}/{{ status.form.page }}">{{ 'Fill in' if lacking and can('edit_facts') and not locked else 'Open' }} the {{ status.form.name }}</a>
   </div>
-  {% endif %}
+  {% endfor %}
   {% for fw, stages in available_stages.items() if can('generate_draft') %}
   <h3>{{ fw|law }}</h3>
   <div class="btn-row mb-16">
@@ -833,27 +834,24 @@
             {% for key, (label, financial) in entity_types.items() %}
             <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
             {% endfor %}
-            {% if uk_firms %}
             <optgroup label="United Kingdom">
               {% for key, label in uk_firms.items() %}
               <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
               {% endfor %}
             </optgroup>
-            {% endif %}
           </select>
         </div>
         <div class="field">
-          <label for="profile-member-state">Member state</label>
+          <label for="profile-member-state">Country</label>
           <input id="profile-member-state" name="member_state" value="{{ profile.member_state }}" maxlength="2"
                  pattern="[A-Za-z]{2}" autocomplete="off">
         </div>
-        <fieldset class="field{{ ' eu-only' if uk_firms }}">
+        <fieldset class="field eu-only">
           <legend>Regimes</legend>
           {% for key, label in regime_labels %}
           <label class="checkbox-row"><input type="checkbox" name="regimes" value="{{ key }}"{{ ' checked' if key in profile.regimes }}> {{ label }}</label>
           {% endfor %}
         </fieldset>
-        {% if uk_firms %}
         <div class="field field-check uk-only">
           <input type="checkbox" id="profile-uk-payments" name="uk_payment_services" value="true"{{ ' checked' if profile.uk_payment_services }}>
           <label for="profile-uk-payments">Provides payment services</label>
@@ -862,12 +860,11 @@
           <input type="checkbox" id="profile-uk-stability" name="uk_financial_stability" value="true"{{ ' checked' if profile.uk_financial_stability }}>
           <label for="profile-uk-stability">An O-SII, or an insurer the PRA asks about financial stability</label>
         </div>
-        {% endif %}
-        <div class="field field-check{{ ' eu-only' if uk_firms }}">
+        <div class="field field-check eu-only">
           <input type="checkbox" id="profile-nis2-identified" name="nis2_identified_entity" value="true"{{ ' checked' if profile.nis2_identified_entity }}>
           <label for="profile-nis2-identified">Identified as an essential or important entity under NIS2 Article 3</label>
         </div>
-        <div class="field{{ ' eu-only' if uk_firms }}">
+        <div class="field eu-only">
           <label for="profile-nis2-override">Why NIS2 is evaluated although DORA applies (optional)</label>
           <input id="profile-nis2-override" name="nis2_override_reason" value="{{ profile.nis2_override_reason }}" maxlength="500">
         </div>

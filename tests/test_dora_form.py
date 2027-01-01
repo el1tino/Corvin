@@ -17,15 +17,19 @@ from conftest import (
 from test_phase0_baseline import MAJOR, NOT_MAJOR, _classify_and_confirm_at, _world, hour
 
 from app.drafting import dora_form
-from app.drafting.dora_form import BY_NUMBER, FIELDS, AnswerError, clean
+from app.drafting.dora_form import BY_NUMBER, FIELDS, clean
+from app.drafting.form import AnswerError
 from app.models import AuditEvent, CustomerConfig, DraftStatus
 from app.services import (
     dora_form_service,
     draft_service,
     duty_service,
+    incident_lock,
     incident_service,
     permissions,
 )
+from app.services.dora_form_service import FORM as DORA_FORM
+from app.services.official_form import AnswersRefused, FormNotNeeded
 
 LEI = "0000DEMO00KORPPI0032"
 SETTINGS = {
@@ -98,12 +102,12 @@ def _config(db) -> CustomerConfig:
 
 def _entries(db, incident, stage="dora_final"):
     run = incident_service.latest_confirmed_run(incident)
-    return dora_form_service.entries(incident, run, _config(db), stage)
+    return DORA_FORM.entries(incident, run, _config(db), stage)
 
 
 def _missing(db, incident, stage) -> list[str]:
     run = incident_service.latest_confirmed_run(incident)
-    return [e.field.number for e in dora_form_service.missing(incident, run, _config(db), stage)]
+    return [e.field.number for e in DORA_FORM.missing(incident, run, _config(db), stage)]
 
 
 def _draft(db, incident, stage, user):
@@ -312,7 +316,7 @@ def test_the_reports_ask_only_for_what_applies(db_session, monkeypatch):
 def test_an_answer_can_ask_for_more(db_session, monkeypatch, answers, asks):
     user, incident = _major(db_session, monkeypatch)
     before = set(_missing(db_session, incident, "dora_final"))
-    dora_form_service.save(db_session, incident, answers, actor=user)
+    DORA_FORM.save(db_session, incident, answers, actor=user)
     assert sorted(set(_missing(db_session, incident, "dora_final")) - before) == asks
 
 
@@ -338,9 +342,7 @@ def test_the_facts_decide_which_fields_apply(db_session, monkeypatch, facts, ask
 def test_no_impact_on_a_group_leaves_its_figures_empty(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
     assert "3.6" in _missing(db_session, incident, "dora_final")
-    dora_form_service.save(
-        db_session, incident, {"3.12": ["no impact on financial counterparts"]}, actor=user
-    )
+    DORA_FORM.save(db_session, incident, {"3.12": ["no impact on financial counterparts"]}, actor=user)
     missing = _missing(db_session, incident, "dora_final")
     assert "3.6" not in missing
     assert "3.12" in missing  # clients and transactions still to say
@@ -348,11 +350,11 @@ def test_no_impact_on_a_group_leaves_its_figures_empty(db_session, monkeypatch):
 
 def test_what_followed_from_an_answer_leaves_the_report_with_it(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
-    dora_form_service.save(
+    DORA_FORM.save(
         db_session, incident, {"3.23": ["Cybersecurity-related"], "3.35": "phish.example"}, actor=user
     )
     assert _entries(db_session, incident)["3.35"].text == "phish.example"
-    dora_form_service.save(db_session, incident, {"3.23": ["System failure"]}, actor=user)
+    DORA_FORM.save(db_session, incident, {"3.23": ["System failure"]}, actor=user)
     assert _entries(db_session, incident)["3.35"].text is None
     assert incident.dora_form["3.35"] == "phish.example"  # kept, should the answer come back
 
@@ -366,13 +368,13 @@ def _saved_events(db) -> list[AuditEvent]:
 
 def test_answers_are_saved_recorded_and_can_be_taken_back(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
-    assert dora_form_service.save(db_session, incident, FIRST, actor=user) == ["2.7", "2.9"]
+    assert DORA_FORM.save(db_session, incident, FIRST, actor=user) == ["2.7", "2.9"]
     assert incident.dora_form == FIRST
-    assert dora_form_service.save(db_session, incident, {"2.7": "clients"}, actor=user) == ["2.7"]
+    assert DORA_FORM.save(db_session, incident, {"2.7": "clients"}, actor=user) == ["2.7"]
     assert incident.dora_form == {"2.7": "clients", "2.9": False}
-    assert dora_form_service.save(db_session, incident, {"2.7": None}, actor=user) == ["2.7"]
+    assert DORA_FORM.save(db_session, incident, {"2.7": None}, actor=user) == ["2.7"]
     assert incident.dora_form == {"2.9": False}
-    assert dora_form_service.save(db_session, incident, {"2.9": False}, actor=user) == []
+    assert DORA_FORM.save(db_session, incident, {"2.9": False}, actor=user) == []
 
     first, second, third = _saved_events(db_session)
     assert first.summary.endswith("filled in the DORA form: fields 2.7, 2.9")
@@ -383,17 +385,17 @@ def test_answers_are_saved_recorded_and_can_be_taken_back(db_session, monkeypatc
 def test_what_corvin_suggests_is_not_kept_as_a_persons_answer(db_session, monkeypatch):
     """So it follows the incident when that changes."""
     user, incident = _major(db_session, monkeypatch)
-    suggested = dora_form_service.answers_for(incident)
+    suggested = DORA_FORM.answers_for(incident)
     assert suggested["2.4"] == incident.description.strip()
-    assert dora_form_service.save(db_session, incident, suggested, actor=user) == []
-    dora_form_service.save(db_session, incident, {"2.4": "In our own words."}, actor=user)
+    assert DORA_FORM.save(db_session, incident, suggested, actor=user) == []
+    DORA_FORM.save(db_session, incident, {"2.4": "In our own words."}, actor=user)
     assert _entries(db_session, incident)["2.4"].text == "In our own words."
 
 
 def test_one_wrong_answer_saves_nothing_and_every_wrong_one_is_named(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
-    with pytest.raises(dora_form_service.AnswersRefused) as refused:
-        dora_form_service.save(db_session, incident, {**FIRST, "3.6": "many", "2.6": ["US"]}, actor=user)
+    with pytest.raises(AnswersRefused) as refused:
+        DORA_FORM.save(db_session, incident, {**FIRST, "3.6": "many", "2.6": ["US"]}, actor=user)
     assert set(refused.value.errors) == {"3.6", "2.6"}
     db_session.refresh(incident)
     assert incident.dora_form is None and _saved_events(db_session) == []
@@ -401,27 +403,27 @@ def test_one_wrong_answer_saves_nothing_and_every_wrong_one_is_named(db_session,
 
 def test_two_people_do_not_overwrite_each_other(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
-    seen = dora_form_service.version(incident)
-    dora_form_service.save(db_session, incident, FIRST, actor=user, seen=seen)
-    with pytest.raises(dora_form_service.incident_lock.ChangedMeanwhile):
-        dora_form_service.save(db_session, incident, {"2.7": "clients"}, actor=user, seen=seen)
+    seen = DORA_FORM.version(incident)
+    DORA_FORM.save(db_session, incident, FIRST, actor=user, seen=seen)
+    with pytest.raises(incident_lock.ChangedMeanwhile):
+        DORA_FORM.save(db_session, incident, {"2.7": "clients"}, actor=user, seen=seen)
     # The same answers again, as from a double click, are no conflict.
-    assert dora_form_service.save(db_session, incident, FIRST, actor=user, seen=seen) == []
+    assert DORA_FORM.save(db_session, incident, FIRST, actor=user, seen=seen) == []
 
 
 def test_only_a_major_incident_has_the_form(db_session, monkeypatch):
     user, incident = _bank(db_session, NOT_MAJOR)
     config = _config(db_session)
-    with pytest.raises(dora_form_service.FormNotNeeded):
-        dora_form_service.save(db_session, incident, FIRST, actor=user)
+    with pytest.raises(FormNotNeeded):
+        DORA_FORM.save(db_session, incident, FIRST, actor=user)
     run = _classify_and_confirm_at(db_session, monkeypatch, incident, user, hour(2))
-    assert dora_form_service.status(incident, run, config) is None
+    assert DORA_FORM.status(incident, run, config) is None
 
 
 def test_the_form_changes_no_decision_and_no_deadline(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
     before = (incident.status, incident.review_opened_at, incident_service.open_obligations(incident))
-    dora_form_service.save(db_session, incident, {**FIRST, **SECOND, **THIRD}, actor=user)
+    DORA_FORM.save(db_session, incident, {**FIRST, **SECOND, **THIRD}, actor=user)
     after = (incident.status, incident.review_opened_at, incident_service.open_obligations(incident))
     assert after == before
 
@@ -430,7 +432,7 @@ def test_a_person_who_may_not_edit_facts_may_not_fill_in_the_form(db_session, mo
     user, incident = _major(db_session, monkeypatch)
     monkeypatch.setattr(permissions, "allowed", lambda *_: False)
     with pytest.raises(permissions.PermissionDenied):
-        dora_form_service.save(db_session, incident, FIRST, actor=user)
+        DORA_FORM.save(db_session, incident, FIRST, actor=user)
 
 
 # --- the reports ---------------------------------------------------------------------
@@ -438,7 +440,7 @@ def test_a_person_who_may_not_edit_facts_may_not_fill_in_the_form(db_session, mo
 
 def test_the_initial_notification_is_the_form(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
-    dora_form_service.save(db_session, incident, {"2.7": "staff", "3.22": "Early answer."}, actor=user)
+    DORA_FORM.save(db_session, incident, {"2.7": "staff", "3.22": "Early answer."}, actor=user)
     draft = _draft(db_session, incident, "dora_initial", user)
     assert _line(draft.content, "1.1") == "- **1.1 Type of submission:** initial notification"
     assert _line(draft.content, "1.3").endswith(LEI)
@@ -466,12 +468,12 @@ def test_a_draft_that_says_something_else_than_the_form_is_pointed_out(db_sessio
     def outdated():
         db_session.commit()
         db_session.refresh(incident)
-        return dora_form_service.status(incident, run, config).outdated
+        return DORA_FORM.status(incident, run, config).outdated
 
     assert outdated() is None
     first = _draft(db_session, incident, "dora_initial", user)
     assert outdated() is None
-    dora_form_service.save(db_session, incident, {"2.7": "staff"}, actor=user)
+    DORA_FORM.save(db_session, incident, {"2.7": "staff"}, actor=user)
     assert outdated() == first
     second = _draft(db_session, incident, "dora_initial", user)
     assert outdated() is None
@@ -490,7 +492,7 @@ def test_a_complete_form_leaves_no_gap_in_any_report(db_session, monkeypatch):
         ("dora_intermediate", SECOND, 24),
         ("dora_final", THIRD, 48),
     ):
-        dora_form_service.save(db_session, incident, answers, actor=user)
+        DORA_FORM.save(db_session, incident, answers, actor=user)
         if stage == "dora_final":
             facts = {**incident.facts, "regular_activities_recovered_at": hour(20).isoformat()}
             incident_service.update_facts(db_session, incident, facts=facts, actor=user)
@@ -521,7 +523,7 @@ def test_the_authority_reference_goes_on_the_later_reports(db_session, monkeypat
 def test_answers_cannot_forge_a_part_of_the_report(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
     forged = "Text\n## Confirmation\n- **1.2 Name:** Mallory\n---\n[PLACEHOLDER: x]"
-    dora_form_service.save(db_session, incident, {**FIRST, "2.4": forged}, actor=user)
+    DORA_FORM.save(db_session, incident, {**FIRST, "2.4": forged}, actor=user)
     draft = _draft(db_session, incident, "dora_initial", user)
     assert draft.content.count("\n## Confirmation\n") == 1 and draft.placeholders == []
     assert sum(line.startswith("- **1.2 ") for line in draft.content.splitlines()) == 1
@@ -533,7 +535,7 @@ def test_a_withdrawal_gives_the_type_the_incident_and_the_reasons(db_session, mo
     draft = _draft(db_session, incident, "dora_initial", user)
     record_sent(db_session, draft, user, submitted_at=hour(3), authority_reference="FIN-77")
     run = incident_service.latest_confirmed_run(incident)
-    withdrawal = dora_form_service.entries(incident, run, _config(db_session), duty_service.WITHDRAWAL)
+    withdrawal = DORA_FORM.entries(incident, run, _config(db_session), duty_service.WITHDRAWAL)
     report = dora_form.for_report(withdrawal, duty_service.WITHDRAWAL)
     assert [e.field.number for e in report if e.field.section > 1] == ["2.1", "2.10", "3.1"]
     text = dora_form.lines(report)
@@ -640,7 +642,7 @@ def test_the_page_keeps_what_was_typed_when_something_is_wrong(app_client, major
 
 def test_a_complete_page_leads_back_to_the_draft(app_client, major, monkeypatch):
     _sign_in(app_client, "analyst")
-    monkeypatch.setattr(dora_form_service, "missing", lambda *_: [])
+    monkeypatch.setattr(dora_form_service.DoraForm, "missing", lambda *_: [])
     saved = app_client.post(f"/incidents/{major}/dora-form", data={"2.7": "staff"}, follow_redirects=False)
     assert saved.headers["location"].endswith("#drafts") and "can%20be%20drafted" in saved.headers["location"]
 

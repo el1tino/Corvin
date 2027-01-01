@@ -126,7 +126,9 @@ The official DORA form of a major incident is at
 and what it says so far, and in `missing` what the next report lacks. `PATCH` it with
 `{"answers": {"2.7": "staff"}}` to answer fields by number (`null` takes an
 answer back). One wrong answer answers `422` and saves nothing; an incident
-that is not major answers `409`.
+that is not major answers `409`. The form of the FCA and the PRA is at
+`/api/incidents/{id}/uk-form` and works the same way, with a `key` such as
+`severity` or `service1.name` where DORA has a number.
 
 `PATCH /api/incidents/{id}/facts` replaces all the facts with the ones you
 send. If people may be working on the incident too, send the `facts_version` you

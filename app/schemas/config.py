@@ -34,11 +34,6 @@ ENTITY_TYPES: dict[str, tuple[str, bool]] = {
 REGIMES: tuple[str, ...] = ("dora", "nis2", laws.UK_INCIDENT, "gdpr")
 
 
-def open_regimes() -> tuple[str, ...]:
-    """The laws that can be named from outside so far."""
-    return REGIMES if laws.UK_OPEN else laws.EU_LAWS
-
-
 # Record types with a retention period (brief item H5, owner answer 15).
 # An incident's classification runs, drafts, checks, reminders, alert
 # deliveries and audit content are erased with it, since they share its
@@ -95,11 +90,21 @@ class CustomerConfigIn(RequestBody):
     # financial system (Regulatory Reporting 25.2(1)(a)).
     uk_payment_services: bool = False
     uk_financial_stability: bool = False
+    # The form of the FCA and the PRA (app/drafting/uk_form.py) takes the LEI,
+    # the contacts and the parent's name from the fields above, and these.
+    uk_frn: str = Field(default="", max_length=20)
+    uk_parent_frn: str = Field(default="", max_length=20)
+    uk_contact_role: str = _TEXT
+    uk_contact_department: str = _TEXT
+    uk_second_contact_role: str = _TEXT
+    uk_second_contact_department: str = _TEXT
+    uk_regulator_contact: str = _TEXT
     # Per authority: may a report be sent without a reference or receipt?
     # Off, a submission recorded without one is unverified (brief item H1).
     dora_reference_optional: bool = False
     nis2_reference_optional: bool = False
     gdpr_reference_optional: bool = False
+    uk_incident_reference_optional: bool = False
     # Days per record type; replaces every period at once. A type left out
     # or null has no period: nothing of it is listed for erasure.
     retention_days: dict[str, int | None] | None = None
@@ -117,6 +122,14 @@ class CustomerConfigIn(RequestBody):
             )
         return code
 
+    @field_validator("uk_frn", "uk_parent_frn")
+    @classmethod
+    def _real_frn(cls, value: str) -> str:
+        number = "".join(value.split())
+        if number and not re.fullmatch(r"[0-9]{6,7}", number):
+            raise ValueError("this is not a Firm Reference Number: it has 6 or 7 digits")
+        return number
+
     @field_validator("dora_form_entity_type")
     @classmethod
     def _on_the_form(cls, value: str) -> str:
@@ -124,7 +137,17 @@ class CustomerConfigIn(RequestBody):
             raise ValueError(f"unknown type {value!r}; choose one of {'; '.join(FORM_ENTITY_TYPES)}")
         return value
 
-    @field_validator("dora_contact_name", "dora_second_contact_name", "dora_parent_name", "gdpr_dpo_contact")
+    @field_validator(
+        "dora_contact_name",
+        "dora_second_contact_name",
+        "dora_parent_name",
+        "gdpr_dpo_contact",
+        "uk_contact_role",
+        "uk_contact_department",
+        "uk_second_contact_role",
+        "uk_second_contact_department",
+        "uk_regulator_contact",
+    )
     @classmethod
     def _one_line(cls, value: str) -> str:
         return one_line(value)
@@ -149,7 +172,7 @@ class CustomerConfigIn(RequestBody):
     @classmethod
     def _known_entity_type(cls, value: str) -> str:
         value = value.strip()
-        known = [*ENTITY_TYPES, *(laws.UK_FIRMS if laws.UK_OPEN else ())]
+        known = [*ENTITY_TYPES, *laws.UK_FIRMS]
         if value and value not in known:
             raise ValueError(f"unknown entity type {value!r}; choose one of {', '.join(known)}")
         return value
@@ -157,11 +180,9 @@ class CustomerConfigIn(RequestBody):
     @field_validator("regimes")
     @classmethod
     def _known_regimes(cls, value: list[str]) -> list[str]:
-        unknown = sorted(set(value) - set(open_regimes()))
+        unknown = sorted(set(value) - set(REGIMES))
         if unknown:
-            raise ValueError(
-                f"unknown regime(s) {', '.join(unknown)}; choose from {', '.join(open_regimes())}"
-            )
+            raise ValueError(f"unknown regime(s) {', '.join(unknown)}; choose from {', '.join(REGIMES)}")
         return [regime for regime in REGIMES if regime in value]
 
     @field_validator("nis2_override_reason")

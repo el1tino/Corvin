@@ -21,10 +21,8 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from pydantic import TypeAdapter, ValidationError
-
-from ..plain_text import readable
-from ..schemas.base import CLOCK_SKEW, Time
+from . import form
+from .form import NO, YES, AnswerError, Entry
 
 LAW = "Implementing Regulation (EU) 2025/302"
 # Every amount in Corvin is in euros, so field 1.15 is too.
@@ -108,7 +106,7 @@ COUNTRIES = {
     "SE": "Sweden",
 }
 
-YES, NO, NOT_AVAILABLE = "Yes", "No", "Information not available"
+NOT_AVAILABLE = "Information not available"
 CYBER = "Cybersecurity-related"
 OTHER = "Other"
 NO_IMPACT = {
@@ -192,17 +190,13 @@ _HIGH_LEVEL = {"system failure": "system failure / malfunction"}
 
 
 @dataclass(frozen=True)
-class FormField:
-    number: str
-    name: str  # as in Annex I
-    # "given": Corvin fills it in from Settings, the facts or its own records.
-    # Otherwise a person does: "line", "text", "count", "amount" (in euros),
-    # "time", "yesno", "choice" (one), "choices" (any), "figures" (3.12) or
-    # "countries" (2.6).
-    kind: str
-    only_if: str = ""
-    choices: tuple[str, ...] = ()
-    help: str = ""
+class FormField(form.FormField):
+    """Kinds of this form's own: "amount" (in euros), "figures" (field 3.12)
+    and "countries" (field 2.6)."""
+
+    @property
+    def number(self) -> str:
+        return self.key
 
     @property
     def section(self) -> int:
@@ -211,6 +205,14 @@ class FormField:
     @property
     def title(self) -> str:
         return f"{self.number} {self.name}"
+
+    @property
+    def label(self) -> str:
+        return f"Field {self.number}"
+
+    @property
+    def heading(self) -> str:
+        return SECTIONS[self.section]
 
 
 _GEOGRAPHY = "the threshold for 'Geographical spread' is met"
@@ -640,95 +642,28 @@ ASKED = tuple(f for f in FIELDS if f.kind != "given")
 # --- what a person typed -------------------------------------------------------------
 
 
-class AnswerError(ValueError):
-    """An answer that cannot go on the form; the message names the field."""
-
-
-_MAX_LENGTH = {"line": 500, "text": 5000}
-_MAX_NUMBER = 10**15
-_TIME = TypeAdapter(Time)
-
-
 def clean(number: str, value: Any, *, home: str = "") -> Any:
     """The answer to one field as Corvin stores it, or None for no answer.
     `home` is the entity's own country, which field 2.6 leaves out."""
     field = BY_NUMBER.get(number)
     if field is None or field.kind == "given":
         raise AnswerError(f"{number[:20]} is not a field to fill in on the DORA form")
-    if value is None or value == "" or value == []:
-        return None
-    try:
-        return _CLEAN[field.kind](field, value, home)
-    except AnswerError as exc:
-        raise AnswerError(f"Field {field.number}: {exc}") from None
+
+    def countries(_field: FormField, chosen: Any) -> list[str]:
+        return _countries(chosen, home)
+
+    return form.clean(field, value, {**_CLEANERS, "countries": countries})
 
 
-def _text(field: FormField, value: Any, _home: str) -> str | None:
-    if not isinstance(value, str):
-        raise AnswerError("write it as text")
-    text = readable(value).strip()
-    limit = _MAX_LENGTH[field.kind]
-    if len(text) > limit:
-        raise AnswerError(f"at most {limit} characters")
-    return (text if field.kind == "text" else " ".join(text.split())) or None
-
-
-def _number(field: FormField, value: Any, _home: str) -> int | float:
-    try:
-        number = Decimal(str(value).strip()) if not isinstance(value, bool) else None
-    except ArithmeticError:
-        number = None
-    if number is None or not number.is_finite() or not 0 <= number <= _MAX_NUMBER:
-        raise AnswerError("give a number, 0 or more")
-    if number == number.to_integral_value():
-        return int(number)
-    if field.kind == "count":
-        raise AnswerError("give a whole number")
-    return float(number.quantize(Decimal("0.01"), ROUND_HALF_UP))
-
-
-def _time(_field: FormField, value: Any, _home: str) -> str:
-    try:
-        moment = _TIME.validate_python(value).astimezone(UTC)
-    except (ValidationError, OverflowError):
-        raise AnswerError("give a date and time") from None
-    if moment > datetime.now(UTC) + CLOCK_SKEW:
-        raise AnswerError("the time is in the future")
-    return moment.isoformat(timespec="seconds")
-
-
-def _yesno(_field: FormField, value: Any, _home: str) -> bool:
-    if value in (True, "yes"):
-        return True
-    if value in (False, "no"):
-        return False
-    raise AnswerError("answer yes or no")
-
-
-def _choice(field: FormField, value: Any, _home: str) -> str:
-    if value not in field.choices:
-        raise AnswerError(f"choose one of: {'; '.join(field.choices)}")
-    return str(value)
-
-
-def _choices(field: FormField, value: Any, _home: str) -> list[str]:
-    chosen = [value] if isinstance(value, str) else value
-    if not isinstance(chosen, list) or any(c not in field.choices for c in chosen):
-        raise AnswerError(f"choose from: {'; '.join(field.choices)}")
-    if "None" in chosen and len(set(chosen)) > 1:
-        raise AnswerError("'None' goes with no other answer")
-    return [c for c in field.choices if c in chosen]
-
-
-def _figures(field: FormField, value: Any, home: str) -> list[str]:
-    chosen = _choices(field, value, home)
+def _figures(field: FormField, value: Any) -> list[str]:
+    chosen = form.several(field, value)
     for group, options in FIGURES.items():
         if sum(c in options for c in chosen) > 1:
             raise AnswerError(f"give one answer for {group}")
     return chosen
 
 
-def _countries(_field: FormField, value: Any, home: str) -> list[str]:
+def _countries(value: Any, home: str) -> list[str]:
     chosen = [value] if isinstance(value, str) else value
     if not isinstance(chosen, list) or any(not isinstance(c, str) or c not in COUNTRIES for c in chosen):
         raise AnswerError("choose from the EEA countries, by their two-letter code")
@@ -737,18 +672,7 @@ def _countries(_field: FormField, value: Any, home: str) -> list[str]:
     return [c for c in COUNTRIES if c in chosen]
 
 
-_CLEAN = {
-    "line": _text,
-    "text": _text,
-    "count": _number,
-    "amount": _number,
-    "time": _time,
-    "yesno": _yesno,
-    "choice": _choice,
-    "choices": _choices,
-    "figures": _figures,
-    "countries": _countries,
-}
+_CLEANERS = {**form.CLEANERS, "amount": form.amount, "figures": _figures}
 
 
 # --- as the form writes it -----------------------------------------------------------
@@ -808,24 +732,6 @@ def high_level_causes(detailed: list[str]) -> list[str]:
 # --- a report ------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Entry:
-    """One field with what Corvin knows about it."""
-
-    field: FormField
-    text: str | None  # as the form writes it; None when there is nothing yet
-    # Whether the field must be filled in, once a report reaches its section.
-    # None when only a person can tell: `why` says what it depends on.
-    needed: bool | None
-    why: str = ""
-    source: str = ""  # of a given field: "Settings", "Facts" or "Corvin"
-    ask: str = ""  # what to write, where the field's name does not say it
-
-    @property
-    def missing(self) -> bool:
-        return self.text is None and self.needed is True
-
-
 def for_report(entries: Mapping[str, Entry], stage: str) -> list[Entry]:
     """The entries that belong in the report `stage`, in the form's order."""
     if stage in REPORTS:
@@ -835,33 +741,14 @@ def for_report(entries: Mapping[str, Entry], stage: str) -> list[Entry]:
 
 
 def lines(entries: list[Entry]) -> str:
-    """The form as text (app/drafting/export.py reads it), under the official
-    headings. A field that is needed and empty is a gap to fill in; one that
-    is empty for a reason is named at the end, so the reader can check it."""
-    out: list[str] = []
-    blank: list[str] = []
-    unneeded: list[str] = []
-    heading = 0
-    for entry in entries:
-        field = entry.field
-        if entry.text is None and not entry.missing:
-            if entry.needed is None:
-                blank.append(f"- {field.title}: {entry.why}")
-            else:
-                unneeded.append(field.number)
-            continue
-        if field.section != heading:
-            heading = field.section
-            out += [*([""] if out else []), f"## {SECTIONS[heading]}"]
-        if entry.text is None:
-            gap = f"{field.title}: {entry.ask}" if entry.ask else field.title
-            out.append(f"- **{field.title}:** [PLACEHOLDER: {gap}]")
-        elif "\n" in entry.text:
-            out += [f"- **{field.title}:**", entry.text]
-        else:
-            out.append(f"- **{field.title}:** {entry.text}")
-    if blank or unneeded:
-        out += ["", "## Fields left empty", *blank]
+    """The form as text. What is empty for a reason is named at the end, so
+    the reader can check it."""
+    out = form.body(entries)
+    empty = [entry for entry in entries if entry.text is None and not entry.missing]
+    unneeded = [entry.field.key for entry in empty if entry.needed is False]
+    if empty:
+        out += ["", "## Fields left empty"]
+        out += [f"- {entry.field.title}: {entry.why}" for entry in empty if entry.needed is None]
     if unneeded:
         out.append(f"- Not needed for this incident: {', '.join(unneeded)}")
     return "\n".join(out)
@@ -876,20 +763,8 @@ def blank_lines(stage: str, known: Mapping[str, str]) -> str:
     for section in dict.fromkeys(f.section for f in fields):
         out += [*([""] if out else []), f"## {SECTIONS[section]}"]
         for field in fields:
-            if field.section != section:
-                continue
-            condition = f" (only if {field.only_if})" if field.only_if else ""
-            value = known.get(field.number)
-            if value:
-                out.append(f"- **{field.title}:** {value}")
-                continue
-            label = f"- **{field.title}{condition}:**"
-            if field.kind == "text":  # room for more than a line
-                out += [label, f"[PLACEHOLDER: {field.help.rstrip('.') or 'fill in'}]"]
-                continue
-            out.append(f"{label} [PLACEHOLDER: {_how(field)}]")
-            if field.choices:
-                out.append(f"Choose from: {'; '.join(field.choices)}.")
+            if field.section == section:
+                out += form.on_paper(field, known.get(field.number), _how(field))
     return "\n".join(out)
 
 

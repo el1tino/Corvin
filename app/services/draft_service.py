@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -39,7 +38,6 @@ from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
 from ..plain_text import one_line, readable
 from ..schemas.base import CLOCK_SKEW
-from ..schemas.facts import RESOLVED_AT, stored_time
 from . import (
     approval_service,
     clock_service,
@@ -60,6 +58,7 @@ from .clock_service import (
     WITHDRAWAL,
 )
 from .permissions import Action
+from .report_forms import BY_STAGE
 
 MEDIA_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -192,6 +191,7 @@ def _build_context(
     initial_at = clock_service.earliest_submission(incident, "dora_initial")
     delayed = duty_service.report_to_delay(incident, confirmed_run)
     previous = duty_service.last_notification(incident)
+    profile = clock_service.clock_profile(incident, confirmed_run)
     return {
         "incident": {
             "id": incident.id,
@@ -204,8 +204,7 @@ def _build_context(
             "entity_name": customer.entity_name,
             # From the profile the deadlines use (frozen at confirmation),
             # so the report names the same member state as its clock.
-            "member_state": clock_service.clock_profile(incident, confirmed_run).get("member_state")
-            or customer.member_state,
+            "member_state": profile.get("member_state") or customer.member_state,
             "dora_authority_name": customer.dora_authority_name,
             "dora_authority_contact": customer.dora_authority_contact,
             "nis2_csirt_or_authority_name": customer.nis2_csirt_or_authority_name,
@@ -231,8 +230,8 @@ def _build_context(
             "due_at": utc_text(delayed.due_at) if delayed else None,
         },
         # The official form, for the reports that are one.
-        "form": dora_form_service.report_text(incident, confirmed_run, customer, stage)
-        if stage in dora_form_service.STAGES
+        "form": BY_STAGE[stage].report_text(incident, confirmed_run, customer, stage)
+        if stage in BY_STAGE
         else None,
         "classification": confirmed_run.results.get(framework, {}),
         "deadline_due_at": utc_text(deadline.due_at) if deadline else None,
@@ -245,26 +244,15 @@ def _build_context(
             "late": _notified_late(incident, deadline.due_at if deadline else None, now),
             "late_heading": LATE_HEADING,
         },
-        "uk": _uk_report(incident, confirmed_run, stage, utc_text) if framework == UK_INCIDENT else None,
+        "uk": {
+            "report": STAGE_LABEL[stage],
+            "regulators": regulators(profile.get("entity_type")),
+            "contact": quoted(customer.uk_regulator_contact),
+            "due": f"{utc_text(deadline.due_at)} UTC" if deadline else "as soon as practicable",
+        }
+        if framework == UK_INCIDENT
+        else None,
         "confirmed_by": confirmed_by,
-    }
-
-
-def _uk_report(
-    incident: Incident,
-    confirmed_run: ClassificationRun,
-    stage: str,
-    utc_text: Callable[[datetime | None], str | None],
-) -> dict:
-    resolved_at = stored_time(incident.facts.get(RESOLVED_AT))
-    profile = clock_service.clock_profile(incident, confirmed_run)
-    return {
-        "report": STAGE_LABEL[stage],
-        "regulators": regulators(profile.get("entity_type")),
-        "status": "resolved" if resolved_at else duty_service.STILL_OPEN,
-        "resolved_at": utc_text(resolved_at),
-        "decided_at": utc_text(clock_service.uk_decided_at(incident)),
-        "withdrawn": confirmed_run.results[UK_INCIDENT]["result"] == "not_reportable",
     }
 
 

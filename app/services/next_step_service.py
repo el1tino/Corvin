@@ -21,11 +21,11 @@ from . import (
     breach_service,
     clock_service,
     dashboard_service,
-    dora_form_service,
     duty_service,
     incident_service,
 )
 from .dashboard_service import DashboardRow, NextAction
+from .report_forms import BY_STAGE
 
 FACT_LABELS = {f.name: f.label for f in FACT_FIELDS}
 _FORM_ORDER = {f.name: i for i, f in enumerate(FACT_FIELDS)}
@@ -80,14 +80,15 @@ def placeholder_name(marker: str) -> str:
 
 
 def _form_gap(incident: Incident, stage: str, config: CustomerConfig | None) -> Gap | None:
-    """What the official DORA form still lacks for the report `stage`."""
-    if config is None or stage not in dora_form_service.STAGES:
-        return None
+    """What the official form still lacks for the report `stage`."""
+    form = BY_STAGE.get(stage)
     run = incident_service.latest_confirmed_run(incident)
-    lacking = len(dora_form_service.missing(incident, run, config, stage))
+    if config is None or form is None or run is None:
+        return None
+    lacking = len(form.missing(incident, run, config, stage))
     if not lacking:
         return None
-    return Gap(f"On the DORA form: {lacking} answer{'' if lacking == 1 else 's'}", "dora-form")
+    return Gap(f"On the {form.name}: {lacking} answer{'' if lacking == 1 else 's'}", form.page)
 
 
 def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: CustomerConfig | None) -> list[Gap]:

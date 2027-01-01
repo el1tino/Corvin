@@ -198,6 +198,22 @@ always filled in, and field 3.25 says "excluding identity theft".
 | How times, durations, percentages and amounts are written | 2025/302 Annex II, section 1 to section 4 | `test_dora_form.py::test_values_are_written_as_annex_ii_asks` |
 | Taking back "major" uses the same form: field 1.1 gives the type, field 2.10 the reasons | 2025/302 Article 5 and Annex II, field 2.10 | `test_dora_form.py::test_a_withdrawal_gives_the_type_the_incident_and_the_reasons` |
 
+## What goes in a report to the FCA and the PRA
+
+The regulators publish the names, the explanations and the lists to choose
+from in their Reporting Fields Document. Corvin has the version of December
+2026 and, for how to fill it in, FCA FG26/3, chapters 6 and 7.
+
+| Rule | Source | Tests |
+|---|---|---|
+| The detailed report has 43 fields, and each phase has its own mandatory ones. What was sent in an earlier phase stays in the later reports | SUP 15 Annex 15.1R and note 1, Regulatory Reporting 25 | `test_uk_form.py::test_the_detailed_report_has_every_row_of_the_annex`, `test_uk_form.py::test_the_detailed_report_asks_more_as_it_goes`, `test_uk_form.py::test_the_lists_to_choose_from_are_as_long_as_the_regulators` |
+| Once the incident is resolved, more of it is mandatory | SUP 15 Annex 15.1R, notes 2 and 3 | `test_uk_form.py::test_what_each_note_of_the_annex_means`, `test_uk_form.py::test_an_incident_that_is_over_has_more_to_say_in_its_first_report` |
+| The impact tolerance only for an important business service, the supplier only when the origin is a third party | SUP 15 Annex 15.1R, notes 5 and 7 | `test_uk_form.py::test_the_tolerance_is_for_an_important_business_service`, `test_uk_form.py::test_an_answer_can_ask_for_more` |
+| A payment service provider gives the customers and transactions affected from the update on. The annex has them as not applicable in the first report; one sentence of FG26/3 asks for them there too once the incident is resolved, so they can be answered early | SUP 15 Annex 15.1R, rows 26 to 30 and note 6 | `test_uk_form.py::test_a_payment_firm_gives_its_figures_in_the_update` |
+| The short report has 16 fields | SUP 15 Annex 15.2R | `test_uk_form.py::test_the_short_report_has_every_row_of_its_annex`, `test_uk_form.py::test_a_firm_that_reports_in_short_has_the_short_form` |
+| The report says which thresholds were met, and by that whom it is for | SUP 15 Annex 15.1R, rows 1 and 3 | `test_uk_form.py::test_the_triggers_say_who_is_told` |
+| Taking a detailed report back is a final report. The rules do not say which of its fields that needs, so Corvin asks for none beyond the first report's and says so | SUP 15.18.9R, PS26/2 chapter 2 | `test_uk_form.py::test_a_withdrawal_is_the_final_report_and_says_so` |
+
 ## Records to keep
 
 | Rule | Source | Tests |

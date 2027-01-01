@@ -5,7 +5,6 @@ from typing import Any
 from sqlalchemy.orm import object_session
 
 from ..clocks import Deadline, DoraClock, GdprClock, Nis2Clock, UkClock
-from ..drafting import dora_form
 from ..models import (
     Approval,
     ClassificationRun,
@@ -17,13 +16,13 @@ from ..models import (
 )
 from ..services import (
     clock_service,
-    dora_form_service,
     incident_lock,
     incident_service,
     profile_service,
     rules_service,
 )
 from ..services.duty_service import Duty
+from ..services.official_form import OfficialForm
 
 
 def serialize_deadline(d: Deadline) -> dict[str, Any]:
@@ -275,21 +274,21 @@ def serialize_incident(incident: Incident) -> dict[str, Any]:
     }
 
 
-def serialize_dora_form(incident: Incident, config: CustomerConfig) -> dict[str, Any]:
+def serialize_form(form: OfficialForm, incident: Incident, config: CustomerConfig) -> dict[str, Any]:
     """The official form for the report that is due. `value` is the text as
     the form writes it and `answer` what PATCH takes; `needed` is null where
     only a person can tell whether the field applies."""
     run = incident_service.latest_confirmed_run(incident)
-    stage = dora_form_service.report_due(incident, run)
-    entries = dora_form_service.entries(incident, run, config, stage)
-    answers = dora_form_service.answers_for(incident)
+    stage = form.report_due(incident, run)
+    assert run is not None  # no report is due without a decision
+    answers = form.answers_for(incident)
     return {
         "incident_id": incident.id,
         "report": stage,
-        "missing": [e.field.number for e in dora_form_service.missing(incident, run, config, stage)],
+        "missing": [e.field.key for e in form.missing(incident, run, config, stage)],
         "fields": [
             {
-                "number": e.field.number,
+                form.key_name: e.field.key,
                 "name": e.field.name,
                 "kind": e.field.kind,
                 "value": e.text,
@@ -299,14 +298,14 @@ def serialize_dora_form(incident: Incident, config: CustomerConfig) -> dict[str,
                     {"source": e.source}
                     if e.field.kind == "given"
                     else {
-                        "answer": answers.get(e.field.number),
-                        "choices": list(dora_form.COUNTRIES)
-                        if e.field.kind == "countries"
-                        else list(e.field.choices),
+                        "answer": answers.get(e.field.key),
+                        "choices": [
+                            choice for _, options in form.choice_groups(e.field) for choice, _ in options
+                        ],
                     }
                 ),
             }
-            for e in entries.values()
+            for e in form.entries(incident, run, config, stage).values()
         ],
     }
 
