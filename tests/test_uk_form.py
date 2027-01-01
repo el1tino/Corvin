@@ -858,9 +858,9 @@ def test_the_regulator_may_leave_out_a_reference(app_client, optional):
 
 
 def _pack(firm="uk_bank", **config) -> str:
-    from app.laws import uk_laws
+    from app.laws import laws_of
 
-    values = {**SETTINGS, "entity_type": firm, "member_state": "GB", "regimes": uk_laws(firm)}
+    values = {**SETTINGS, "entity_type": firm, "member_state": "GB", "regimes": laws_of(firm)}
     config = CustomerConfig(**values, default_timezone="Europe/London", nis2_override_reason="", **config)
     return fallback_service.pack_text(config, now=DETECTED)
 

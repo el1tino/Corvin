@@ -1,7 +1,8 @@
 # Plan: Corvin for Singapore firms
 
-Status: draft of 1 January 2027, waiting for the owner. Building starts after
-the last UK step (the UK GDPR) is merged and this plan is approved.
+Status: approved on 1 January 2027, with both recommendations under "Decided by
+the owner". It is built in the six steps below, before the UK GDPR step, which
+waits for the UK's law site to come back.
 
 ## Why
 
@@ -164,7 +165,9 @@ person's data can be enough.
 Sources: PDPA ss. 26A to 26D; Notification of Data Breaches Regulations 2021,
 regs. 3 to 6 and the Schedule; PDPC guidelines chapter 20.
 
-## For the owner to decide
+## Decided by the owner
+
+Both as recommended.
 
 **1. When does MAS's hour start?** MAS's answers can be read in two ways. One
 says that "upon discovery" means after the firm has established that the

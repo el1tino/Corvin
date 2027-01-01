@@ -507,11 +507,11 @@ def provisional_note(incident: Incident) -> str:
 
 
 def waits_for_awareness(incident: Incident, profile: dict) -> Literal["every", "gdpr"] | None:
-    """Which deadlines a missing awareness time holds up. The UK's incident
-    rules do without it, so for a UK firm it is the GDPR's, until a decision
-    has settled that the GDPR wants no report."""
+    """Which deadlines a missing awareness time holds up. The incident rules
+    of a country with its own laws do without it, so for its firms it is the
+    GDPR's, until a decision has settled that the GDPR wants no report."""
     profile = incident.regulatory_profile or profile
-    if not laws.is_uk(profile.get("entity_type")):
+    if laws.country_of(profile.get("entity_type")) is None:
         return "every"
     decisions = [run.results for run in incident.classification_runs if run.is_confirmed]
     reportable = bool(decisions) and (decisions[-1].get("gdpr") or {}).get("result") == "reportable"

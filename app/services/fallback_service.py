@@ -20,7 +20,7 @@ from ..clocks.utils import to_local
 from ..drafting import dora_form
 from ..drafting.export import PAGE_BREAK, export_to_docx, export_to_pdf
 from ..drafting.generator import PLACEHOLDER_PATTERN, render_deterministic
-from ..laws import UK_INCIDENT, is_uk, law_name, provides_payment_services, regulators, report_kind
+from ..laws import UK_INCIDENT, country_of, law_name, provides_payment_services, regulators, report_kind
 from ..models import CustomerConfig, User
 from ..schemas.config import REGIMES
 from . import applicability_service, dora_form_service, permissions, profile_service, uk_form_service
@@ -185,7 +185,7 @@ def pack_text(config: CustomerConfig, *, now: datetime) -> str:
         else:
             authority, contact = (getattr(config, field) for field in AUTHORITIES[regime])
         contacts += [f"- **{law_name(regime)}:** {authority or missing}", f"- Contact: {contact or missing}"]
-    eu = not is_uk(config.entity_type)
+    eu = country_of(config.entity_type) is None
     made = to_local(now, config.default_timezone).strftime("%Y-%m-%d %H:%M %Z")
     cover = [
         f"# Fallback forms: {config.entity_name or 'incident reporting'}",

@@ -440,17 +440,27 @@ REFERENCE_FLAGS = {
     f"{regime}_reference_optional": f"The {law_name(regime)} authority does"
     for regime in ("dora", "nis2", "gdpr")
 } | {f"{UK_INCIDENT}_reference_optional": "The FCA and the PRA do"}
-# The parts and fields only an EU entity sees, and those only a UK firm does.
-EU_ONLY = {
-    "DORA competent authority",
-    "NIS2 CSIRT or competent authority",
-    "dora_form_entity_type",
-    "dora_parent_lei",
-    "dora_reference_optional",
-    "nis2_reference_optional",
-}
-UK_ONLY = {"The FCA and the PRA", f"{UK_INCIDENT}_reference_optional"} | {
-    field for field in _SETTINGS_FIELDS if field.startswith("uk_")
+# The style of the parts and fields that only an EU entity sees, or only the
+# firms of one country (style.css).
+SHOWN_ONLY = {
+    **dict.fromkeys(
+        (
+            "DORA competent authority",
+            "NIS2 CSIRT or competent authority",
+            "dora_form_entity_type",
+            "dora_parent_lei",
+            "dora_reference_optional",
+            "nis2_reference_optional",
+        ),
+        "eu-only",
+    ),
+    **dict.fromkeys(("The FCA and the PRA", f"{UK_INCIDENT}_reference_optional"), "uk-only"),
+    **{
+        field: f"{country.key}-only"
+        for country in laws.COUNTRIES
+        for field in _SETTINGS_FIELDS
+        if field.startswith(f"{country.key}_")
+    },
 }
 
 
@@ -461,15 +471,12 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
     values["repeats_exempt"] = bool(config.repeats_exempt)
-    for field in profile_service.UK_FIELDS:
+    for field in laws.PROFILE_FIELDS:
         values[field] = bool(getattr(config, field))
     for field in REFERENCE_FLAGS:
         values[field] = bool(getattr(config, field))
     values["retention_days"] = dict(config.retention_days or {})
     return values
-
-
-_UK_FIRMS = {key: firm.label for key, firm in laws.UK_FIRMS.items()}
 
 
 def _render_settings(request, db, user, config, values, errors, status_code=200):
@@ -487,9 +494,8 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         values=values,
         errors=errors,
         entity_types=ENTITY_TYPES,
-        uk_firms=_UK_FIRMS,
-        eu_only=EU_ONLY,
-        uk_only=UK_ONLY,
+        countries=laws.COUNTRIES,
+        shown_only=SHOWN_ONLY,
         report_form=REPORT_FORM,
         regime_labels=list(_REGIME_LABELS.items()),
         reference_flags=REFERENCE_FLAGS,
@@ -543,9 +549,9 @@ def settings_submit(
     # An unticked checkbox is simply absent from the form.
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
     values["repeats_exempt"] = form.get("repeats_exempt") == "true"
-    for field in profile_service.UK_FIELDS:
+    for field in laws.PROFILE_FIELDS:
         values[field] = form.get(field) == "true"
-    if laws.is_uk(values["entity_type"]):
+    if laws.country_of(values["entity_type"]):
         # The boxes for EU law are out of sight then, and may still be ticked.
         values["regimes"] = []
     for field in REFERENCE_FLAGS:
@@ -750,7 +756,7 @@ def incident_detail(
         profile_text=profile_service.describe(profile),
         profile_stale=profile_service.run_is_behind(incident, confirmed_run),
         entity_types=ENTITY_TYPES,
-        uk_firms=_UK_FIRMS,
+        countries=laws.COUNTRIES,
         regime_labels=list(_REGIME_LABELS.items()),
         deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
         anchor_labels=clock_service.ANCHOR_LABELS,
@@ -917,7 +923,7 @@ def incident_profile_submit(
         "regimes": form.getlist("regimes"),
         "nis2_identified_entity": form.get("nis2_identified_entity") == "true",
         "nis2_override_reason": text(form, "nis2_override_reason").strip(),
-        **{field: form.get(field) == "true" for field in profile_service.UK_FIELDS},
+        **{field: form.get(field) == "true" for field in laws.PROFILE_FIELDS},
     }
     try:
         held = profile_service.correct(db, incident, actor=user, changes=changes, reason=text(form, "reason"))

@@ -44,17 +44,19 @@
           {% for key, (label, financial) in entity_types.items() %}
           <option value="{{ key }}"{{ ' selected' if values.entity_type == key }}>{{ label }}</option>
           {% endfor %}
-          <optgroup label="United Kingdom">
-            {% for key, label in uk_firms.items() %}
-            <option value="{{ key }}"{{ ' selected' if values.entity_type == key }}>{{ label }}</option>
+          {% for country in countries %}
+          <optgroup label="{{ country.name }}">
+            {% for key, firm in country.firms.items() %}
+            <option value="{{ key }}"{{ ' selected' if values.entity_type == key }}>{{ firm.label }}</option>
             {% endfor %}
           </optgroup>
+          {% endfor %}
         </select>
         {% if 'entity_type' in errors %}
           <p class="field-msg error" id="entity_type-help">{{ errors.entity_type }}</p>
         {% else %}
           <p class="field-msg" id="entity_type-help"><span class="eu-only">The first seven are financial entities under DORA Article 2(1).</span>
-            <span class="uk-only">Which laws apply follows from the type. Also set the country below to GB.</span></p>
+            {% for country in countries %}<span class="{{ country.key }}-only">Which laws apply follows from the type. Also set the country below to {{ country.code }}.</span>{% endfor %}</p>
         {% endif %}
       </div>
       <fieldset class="field field-regimes eu-only{{ ' field-error' if 'regimes' in errors }}" aria-describedby="regimes-help">
@@ -134,7 +136,7 @@
     {% endif %}
   </fieldset>
 
-  {% macro only(name) %}{{ ' eu-only' if name in eu_only else ' uk-only' if name in uk_only }}{% endmacro %}
+  {% macro only(name) %}{{ ' ' ~ shown_only[name] if name in shown_only }}{% endmacro %}
   {% for title, fields in sections %}
   <fieldset class="card{{ only(title) }}"{% if title == report_form %} id="report-form"{% endif %}>
     {% if title == report_form %}

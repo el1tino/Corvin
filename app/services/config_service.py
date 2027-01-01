@@ -29,9 +29,10 @@ class ConfigValidationError(ValueError):
 
 # The fields that decide which regimes apply, and whether repeats are checked.
 APPLICABILITY_FIELDS = ("entity_type", "regimes", "nis2_override_reason", "repeats_exempt")
-# Held with them when the entity is or becomes a UK firm: half of such a change
-# would leave it under one country's law and another country's time.
-UK_FIELDS = ("member_state", "uk_payment_services", "uk_financial_stability")
+# Held with them when the entity is or becomes a firm of a country with its own
+# laws: half of such a change would leave it under one country's law and another
+# country's time.
+COUNTRY_FIELDS = ("member_state", *laws.PROFILE_FIELDS)
 
 
 class ConfigUpdate(NamedTuple):
@@ -43,18 +44,19 @@ class ConfigUpdate(NamedTuple):
 
 
 def _filled_in(config: CustomerConfig, values: dict[str, Any]) -> dict[str, Any]:
-    """`values` with what a UK firm type settles by itself: its laws and, if
-    none is set, its country."""
+    """`values` with what the firm type of a country with its own laws settles
+    by itself: those laws and, if none is set, the country."""
     entity_type = values.get("entity_type", config.entity_type)
-    if laws.is_uk(entity_type):
-        regimes = laws.uk_laws(entity_type)
+    if country := laws.country_of(entity_type):
+        regimes = laws.laws_of(entity_type)
         if values.get("regimes") not in (None, [], regimes):
             raise ConfigValidationError(
-                "regimes", "The laws of a UK firm follow from the firm type: leave them out"
+                "regimes",
+                f"The laws of a {country.adjective} firm follow from the firm type: leave them out",
             )
         values = {**values, "regimes": regimes}
         if not values.get("member_state", config.member_state):
-            values["member_state"] = laws.UK
+            values["member_state"] = country.code
     member_state = values.get("member_state", config.member_state)
     if (entity_type, member_state) != (config.entity_type, config.member_state) and (
         problem := laws.mismatch(entity_type, member_state)
@@ -117,8 +119,8 @@ def update_customer_config(
         reason = approval_service.required_reason(
             {"settings": f"This would stop {stops} applying"}, reason, held=True
         )
-        uk = laws.is_uk(config.entity_type) or laws.is_uk(values.get("entity_type"))
-        held_fields = APPLICABILITY_FIELDS + (UK_FIELDS if uk else ())
+        own_laws = laws.country_of(config.entity_type) or laws.country_of(values.get("entity_type"))
+        held_fields = APPLICABILITY_FIELDS + (COUNTRY_FIELDS if own_laws else ())
         held_values = {field: changes.pop(field) for field in held_fields if field in changes}
 
     if changes:

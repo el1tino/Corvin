@@ -12,14 +12,15 @@ every classification run:
 - GDPR stands on its own: whether it applies does not depend on DORA or NIS2.
 - With no entity type or no regimes set, all three are evaluated, as before
   this setting existed, and every run carries a warning saying so.
-- A UK firm is under UK law instead: its type says which (app/laws.py).
+- A firm of a country outside the EU is under that country's laws instead: its
+  type says which (app/laws.py).
 
 This module only reads settings; it never changes state.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .. import laws
@@ -82,7 +83,7 @@ def is_dora_financial_entity(entity_type: str | None) -> bool:
 
 
 def entity_type_label(entity_type: str | None) -> str:
-    if firm := laws.UK_FIRMS.get(entity_type or ""):
+    if firm := laws.firm(entity_type):
         return firm.label
     return ENTITY_TYPES[entity_type][0] if entity_type in ENTITY_TYPES else ""
 
@@ -94,7 +95,7 @@ def validate(entity_type: str | None, regimes: Iterable[str]) -> str | None:
     and until both are there nothing is narrowed anyway.
     """
     regimes = set(regimes)
-    if laws.is_uk(entity_type):
+    if laws.country_of(entity_type):
         return None  # they follow from the type
     if laws.UK_INCIDENT in regimes:
         return "FCA and PRA incident reporting applies only to UK firms; choose the laws that apply instead"
@@ -120,9 +121,9 @@ def _not_selected(framework: str) -> FrameworkApplicability:
     )
 
 
-def _assess_uk(entity_type: str) -> Applicability:
+def _uk_frameworks(entity_type: str) -> dict[str, FrameworkApplicability]:
     firm = laws.UK_FIRMS[entity_type]
-    frameworks = {
+    return {
         laws.UK_INCIDENT: FrameworkApplicability(
             True,
             "",
@@ -137,22 +138,27 @@ def _assess_uk(entity_type: str) -> Applicability:
         ),
         "gdpr": FrameworkApplicability(True, "", "The UK GDPR applies to every UK organisation."),
     }
-    return Applicability(
-        configured=True,
-        warning=None,
-        entity_type=entity_type,
-        regimes=tuple(laws.uk_laws(entity_type)),
-        nis2_override_reason="",
-        frameworks=frameworks,
-    )
+
+
+# Each country's own laws, with whether they apply to a firm type and why.
+_FRAMEWORKS: dict[str, Callable[[str], dict[str, FrameworkApplicability]]] = {
+    laws.UNITED_KINGDOM.code: _uk_frameworks,
+}
 
 
 def assess(
     entity_type: str | None, regimes: Iterable[str], nis2_override_reason: str | None
 ) -> Applicability:
     entity_type = entity_type or ""
-    if laws.is_uk(entity_type):
-        return _assess_uk(entity_type)
+    if country := laws.country_of(entity_type):
+        return Applicability(
+            configured=True,
+            warning=None,
+            entity_type=entity_type,
+            regimes=tuple(laws.laws_of(entity_type) or ()),
+            nis2_override_reason="",
+            frameworks=_FRAMEWORKS[country.code](entity_type),
+        )
     regimes = tuple(r for r in laws.EU_LAWS if r in set(regimes or ()))
     override = (nis2_override_reason or "").strip()
 

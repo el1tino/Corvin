@@ -70,7 +70,7 @@ def _started(db, facts=OUTAGE, *, firm="uk_bank", detected=DETECTED, aware=DETEC
         aware=aware,
         entity_type=firm,
         member_state="GB",
-        regimes=laws.uk_laws(firm),
+        regimes=laws.laws_of(firm),
         **config,
     )
 
@@ -640,7 +640,7 @@ def test_a_uk_deadline_is_warned_about_without_an_awareness_time(db_session, mon
 
 
 def _gap_texts(incident):
-    profile = {"entity_type": "uk_bank", "member_state": "GB", "regimes": laws.uk_laws("uk_bank")}
+    profile = {"entity_type": "uk_bank", "member_state": "GB", "regimes": laws.laws_of("uk_bank")}
     return [g.text for g in next_step_service.for_incident(incident, hour(3), profile, None).missing]
 
 

@@ -1,10 +1,13 @@
-"""The laws Corvin knows, what they are called, and which firms the UK's reach.
+"""The laws Corvin knows, what they are called, and which firms they reach.
 
-An entity is under EU law or under UK law, never both: one deployment is one
-legal entity (docs/decisions.md). Its entity type decides. The UK types below
-bring the UK's rules for operational incidents, which start on 18 March 2027
-(FCA Handbook SUP 15.18, PRA Rulebook Regulatory Reporting 25), and the UK
-GDPR. Every other type keeps DORA, NIS2 and the GDPR.
+An entity is under the law of one country or under EU law, never both: one
+deployment is one legal entity (docs/decisions.md). Its entity type decides.
+Each country in COUNTRIES has firm types of its own, which bring its laws.
+Every other type keeps DORA, NIS2 and the GDPR.
+
+The UK's are its rules for operational incidents, which start on 18 March
+2027 (FCA Handbook SUP 15.18, PRA Rulebook Regulatory Reporting 25), and the
+UK GDPR.
 
 Profiles here are the regulatory profiles of app/services/profile_service.py.
 """
@@ -13,9 +16,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
-UK = "GB"
 UK_INCIDENT = "uk_incident"
 EU_LAWS = ("dora", "nis2", "gdpr")
 
@@ -25,6 +27,33 @@ _NAMES = {UK_INCIDENT: "FCA/PRA"}
 def law_name(regime: str) -> str:
     """What a law is called on pages, in reminders and in the audit trail."""
     return _NAMES.get(regime, regime.upper())
+
+
+class Firm(Protocol):
+    """One kind of firm an admin can choose, of a country with its own laws."""
+
+    @property
+    def label(self) -> str: ...
+
+    @property
+    def laws(self) -> list[str]:
+        """What applies to it. An admin does not choose."""
+        ...
+
+
+@dataclass(frozen=True)
+class Country:
+    """A country whose own laws Corvin knows, and not through the EU."""
+
+    code: str  # ISO 3166-1, as in the settings
+    # What the names of its firm types, settings and styles begin with.
+    key: str
+    name: str
+    in_words: str  # its name in a sentence
+    adjective: str
+    firms: Mapping[str, Firm]
+    # What a profile says of its firms only, each yes or no.
+    profile_fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -38,6 +67,10 @@ class UkFirm:
     report: str | None
     pra: bool = False
     payment_services: bool = False
+
+    @property
+    def laws(self) -> list[str]:
+        return [UK_INCIDENT, "gdpr"] if self.report else ["gdpr"]
 
 
 UK_FIRMS: dict[str, UkFirm] = {
@@ -54,14 +87,51 @@ UK_FIRMS: dict[str, UkFirm] = {
 }
 
 
-def is_uk(entity_type: str | None) -> bool:
-    return entity_type in UK_FIRMS
+UNITED_KINGDOM = Country(
+    code="GB",
+    key="uk",
+    name="United Kingdom",
+    in_words="the United Kingdom",
+    adjective="UK",
+    firms=UK_FIRMS,
+    profile_fields=("uk_payment_services", "uk_financial_stability"),
+)
+COUNTRIES = (UNITED_KINGDOM,)
+# Of every country: a profile has those of its own.
+PROFILE_FIELDS = tuple(field for country in COUNTRIES for field in country.profile_fields)
 
 
-def uk_laws(entity_type: str) -> list[str]:
-    """What applies to a UK firm. It follows from its type: an admin does not
-    choose."""
-    return [UK_INCIDENT, "gdpr"] if UK_FIRMS[entity_type].report else ["gdpr"]
+def country_of(entity_type: str | None) -> Country | None:
+    """The country a firm type belongs to. None for one under EU law."""
+    return next((country for country in COUNTRIES if entity_type in country.firms), None)
+
+
+def firm(entity_type: str | None) -> Firm | None:
+    country = country_of(entity_type)
+    return country.firms[entity_type or ""] if country else None
+
+
+def laws_of(entity_type: str | None) -> list[str] | None:
+    """The laws that follow from a firm type. None where an admin chooses."""
+    chosen = firm(entity_type)
+    return chosen.laws if chosen else None
+
+
+def mismatch(entity_type: str | None, member_state: str | None) -> str | None:
+    """Why the country and the entity type do not fit together, if they don't."""
+    if country := country_of(entity_type):
+        fits = member_state == country.code
+        return None if fits else f"A {country.adjective} firm type needs {country.code} as the country"
+    for country in COUNTRIES:
+        if member_state == country.code:
+            return (
+                f"For {country.in_words}, also choose a {country.adjective} firm type: "
+                "EU law does not apply there"
+            )
+    return None
+
+
+# --- the UK's rules for operational incidents --------------------------------------
 
 
 def provides_payment_services(profile: Mapping[str, Any]) -> bool:
@@ -83,15 +153,6 @@ def regulators(entity_type: str | None) -> str:
     if firm is None or firm.report is None:
         return ""
     return "the FCA and the PRA" if firm.pra else "the FCA"
-
-
-def mismatch(entity_type: str | None, member_state: str | None) -> str | None:
-    """Why the country and the entity type do not fit together, if they don't."""
-    if is_uk(entity_type):
-        return None if member_state == UK else "A UK firm type needs GB as the country"
-    if member_state == UK:
-        return "For the United Kingdom, also choose a UK firm type: EU law does not apply there"
-    return None
 
 
 def eased(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
