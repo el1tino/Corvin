@@ -52,6 +52,9 @@ MEMBER_STATE_TIMEZONES = {
     "SI": "Europe/Ljubljana",
     "SK": "Europe/Bratislava",
 }
+# Apart from the list above, which also says where the EU's weekend rule for
+# DORA deadlines applies.
+_OTHER_TIMEZONES = {"GB": "Europe/London"}
 _NO_COUNTRY = "Europe/Brussels"
 
 
@@ -68,7 +71,9 @@ V = TypeVar("V", bound=Version)
 
 def legal_zone(member_state: str | None) -> ZoneInfo:
     """Whose midnight ends a day for the entity."""
-    return ZoneInfo(MEMBER_STATE_TIMEZONES.get((member_state or "").strip().upper(), _NO_COUNTRY))
+    country = (member_state or "").strip().upper()
+    zone = MEMBER_STATE_TIMEZONES.get(country) or _OTHER_TIMEZONES.get(country) or _NO_COUNTRY
+    return ZoneInfo(zone)
 
 
 def legal_day(moment: datetime, member_state: str | None) -> date:

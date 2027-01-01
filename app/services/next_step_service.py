@@ -12,6 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
+from ..laws import law_name
 from ..models import CustomerConfig, DraftStatus, Incident, IncidentStatus
 from ..models.draft import DRAFTED
 from ..schemas.facts import FACT_FIELDS
@@ -101,7 +102,7 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: Customer
         latest = incident_service.latest_classification_run(incident)
         for framework, names in incident_service.missing_facts(latest).items():
             wanted = _listed([fact_label(name) for name in in_form_order(names)])
-            gaps.append(Gap(f"Facts that decide {framework.upper()}: {wanted}", "facts"))
+            gaps.append(Gap(f"Facts that decide {law_name(framework)}: {wanted}", "facts"))
         for check in approval_service.blocking(incident):
             gaps.append(Gap(f"A second person's check: {approval_service.KIND_LABELS[check.kind]}", "checks"))
         for duty in incident_service.open_duties(incident):
@@ -149,7 +150,7 @@ def for_incident(
             action=row.next_action,
             missing=gaps,
             why=why,
-            milestone=f"{nearest.framework.upper()} {nearest.deadline.label.lower()}",
+            milestone=f"{law_name(nearest.framework)} {nearest.deadline.label.lower()}",
             due_at=nearest.deadline.due_at,
             state=OVERDUE if row.is_overdue else STATUTORY,
             basis=nearest.deadline.basis,
@@ -161,7 +162,7 @@ def for_incident(
             action=row.next_action,
             missing=gaps,
             why=why,
-            milestone=f"{provisional.framework.upper()} {provisional.deadline.label.lower()}",
+            milestone=f"{law_name(provisional.framework)} {provisional.deadline.label.lower()}",
             due_at=provisional.deadline.due_at,
             state=PROVISIONAL,
             basis=provisional.deadline.basis,

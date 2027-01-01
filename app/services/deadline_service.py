@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
+from ..laws import law_name
 from ..models import AuditEvent, ClassificationRun, Incident, User
 from . import clock_service
 
@@ -61,7 +62,7 @@ def history(db: Session, incident: Incident) -> list[AuditEvent]:
 
 def _summary(version: int, trigger: str, clocks: dict[str, Any]) -> str:
     listed = [
-        f"{framework.upper()} {d['label'].lower()} due {d['due_at'][:16].replace('T', ' ')} UTC"
+        f"{law_name(framework)} {d['label'].lower()} due {d['due_at'][:16].replace('T', ' ')} UTC"
         + (" (provisional)" if d["provisional"] else "")
         for framework, clock in clocks.items()
         for d in clock["deadlines"]

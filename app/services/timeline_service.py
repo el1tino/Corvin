@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ..clocks.models import FrameworkClock
+from ..laws import law_name
 from ..models import Incident
 from . import clock_service
 from .clock_service import ProvisionalDeadline
@@ -62,7 +63,7 @@ def for_incident(
         if clock.deadlines:
             runs_from(clock.anchor_event, clock.anchor_at)
         for d in clock.deadlines:
-            key, label = (framework, d.label), f"{framework.upper()} {d.label.lower()}"
+            key, label = (framework, d.label), f"{law_name(framework)} {d.label.lower()}"
             if key in sent_at:
                 points.append(Point(label, sent_at[key], SENT))
                 continue
@@ -70,7 +71,7 @@ def for_incident(
             points.append(Point(label, d.due_at, state, unchecked=key in unchecked))
     for p in provisional:
         runs_from(p.anchor_event, p.anchor_at)
-        label = f"{p.framework.upper()} {p.deadline.label.lower()}"
+        label = f"{law_name(p.framework)} {p.deadline.label.lower()}"
         points.append(Point(label, p.deadline.due_at, PROVISIONAL))
 
     if not points:

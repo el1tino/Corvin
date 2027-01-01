@@ -129,6 +129,8 @@ class ProfileCorrectionIn(RequestBody):
     nis2_identified_entity: bool | None = None
     regimes: list[str] | None = None
     nis2_override_reason: str | None = None
+    uk_payment_services: bool | None = None
+    uk_financial_stability: bool | None = None
     reason: str
 
 

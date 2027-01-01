@@ -82,6 +82,7 @@ from ..audit.service import append_event
 from ..clocks.utils import add_calendar_month, to_local
 from ..config import ReminderStage, Settings, get_settings, parse_reminder_stages
 from ..database import get_session_factory, rows_changed
+from ..laws import law_name
 from ..models import (
     Approval,
     ApprovalStatus,
@@ -385,14 +386,14 @@ def find_due_reminders(
 def _compose_signoff(reminder: DueReminder, *, now: datetime, name: str, local: str) -> tuple[str, str]:
     first = reminder.provisional
     assert first is not None  # set for every sign-off reminder
-    what = f"{first.framework.upper()} {first.deadline.label.lower()}"
+    what = f"{law_name(first.framework)} {first.deadline.label.lower()}"
     if reminder.kind == SIGNOFF_PASSED:
         when = dashboard_service.provisional_due(reminder.due_at, now)
         status = f"passed at {local}"
     else:
         when = relative_due(reminder.due_at, now)
         status = f"is at {local} ({when})"
-    regime = first.framework.upper()
+    regime = law_name(first.framework)
     if first.framework in approval_service.undecided_regimes(reminder.incident):
         subject = f"Corvin: {regime} undecided, provisional deadline {when}"
         opening = f"The confirmed classification of incident {name} left {regime} undecided."
@@ -444,7 +445,7 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
     check = next(a for a in reminder.incident.approvals if a.id == reminder.milestone)
     # Who and which regimes, never the reason: like the title, it can
     # describe the breach, and the provider may be outside the EU.
-    regimes = " and ".join(f.upper() for f in check.payload.get("frameworks", [])) or "a regime"
+    regimes = " and ".join(law_name(f) for f in check.payload.get("frameworks", [])) or "a regime"
     if reminder.kind == CHECK_SETTLED_ALONE:
         who = check.emergency_by.full_name if check.emergency_by else "Someone"
         subject = f"Corvin: incident {name}: a decision was settled by one person"
@@ -518,7 +519,7 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
 
     d = reminder.open_deadline
     assert d is not None  # what is left is about a statutory deadline
-    what = f"{d.framework.upper()} {d.deadline.label.lower()}"
+    what = f"{law_name(d.framework)} {d.deadline.label.lower()}"
     when = relative_due(d.deadline.due_at, now)
     subject = f"Corvin: {what} {when}" if reminder.kind == OVERDUE else f"Corvin: {what} due {when}"
     if reminder.kind == OVERDUE:

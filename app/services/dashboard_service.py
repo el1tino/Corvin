@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import ColumnElement, Select, func, or_, select, true
 from sqlalchemy.orm import Session, selectinload
 
+from ..laws import law_name
 from ..models import ClassificationRun, CustomerConfig, DraftStatus, Incident, IncidentStatus
 from ..models.customer_config import SINGLETON_ID
 from ..models.draft import DRAFTED
@@ -116,7 +117,7 @@ def next_action(
     duties = incident_service.open_duties(incident)
     if incident.status is IncidentStatus.CLOSED:
         if incident.closure_exception and nearest is not None:
-            milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
+            milestone = f"{law_name(nearest.framework)} {nearest.deadline.label.lower()}"
             tone = "urgent" if nearest.deadline.due_at < now else "action"
             return NextAction(f"Closed with an exception; {milestone} still open", tone, "drafts")
         if incident.closure_exception and (unsent := [d for d in duties if d.stage]):
@@ -158,7 +159,7 @@ def next_action(
     if (undecided := approval_service.undecided_regimes(incident)) and (
         nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
     ):
-        regimes = " and ".join(f.upper() for f in undecided)
+        regimes = " and ".join(law_name(f) for f in undecided)
         return NextAction(f"Decide {regimes}: facts are missing", signoff, "facts")
 
     reportable = any(r["result"] == "reportable" for r in latest.results.values())
@@ -176,7 +177,7 @@ def next_action(
             return NextAction(duties[0].what, "action", duties[0].section)
         return NextAction("All notifications submitted; close when resolved", "done", "closing")
 
-    milestone = f"{nearest.framework.upper()} {nearest.deadline.label.lower()}"
+    milestone = f"{law_name(nearest.framework)} {nearest.deadline.label.lower()}"
     tone = "urgent" if nearest.deadline.due_at < now else "action"
     if (nearest.framework, nearest.deadline.label) in clock_service.unchecked_milestones(incident):
         return NextAction("Check a recorded submission", tone, "checks")

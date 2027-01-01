@@ -32,12 +32,13 @@ from ..audit.service import append_event
 from ..clocks import dora, gdpr, nis2
 from ..clocks.start_dates import Version, in_force, legal_day
 from ..clocks.utils import add_calendar_month, ensure_utc
+from ..laws import law_name
 from ..models import AuditEvent, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line
 from ..rules_engine import load_ruleset_versions
 from ..rules_engine.models import RuleSet
-from ..schemas.config import REGIMES
+from ..schemas.config import REGIMES, open_regimes
 from . import applicability_service, duty_service, permissions, profile_service
 from .permissions import Action
 
@@ -61,8 +62,15 @@ def ruleset_for(framework: str, incident: Incident, member_state: str | None) ->
     return in_force(RULESETS[framework], legal_day(_decided_at(framework, incident, country), country))
 
 
-def rulesets_for(incident: Incident, member_state: str | None) -> dict[str, RuleSet]:
-    return {framework: ruleset_for(framework, incident, member_state) for framework in RULESETS}
+def rulesets_for(incident: Incident, profile: dict[str, Any]) -> dict[str, RuleSet]:
+    """The rules of the laws of the entity's own country, also of those that do
+    not apply to it."""
+    covers = profile_service.applicability(profile).covers
+    return {
+        framework: ruleset_for(framework, incident, profile.get("member_state"))
+        for framework in RULESETS
+        if covers(framework)
+    }
 
 
 def other_rules_govern(incident: Incident, run: ClassificationRun, member_state: str | None) -> bool:
@@ -142,7 +150,7 @@ class Law:
 
     @property
     def name(self) -> str:
-        return self.regime.upper()
+        return law_name(self.regime)
 
 
 def _date_text(day: date) -> str:
@@ -211,6 +219,8 @@ def overview(db: Session, config: CustomerConfig | None, *, now: datetime | None
 
     laws: list[Law] = []
     for regime in REGIMES:
+        if regime not in RULESETS or not applicability.covers(regime):
+            continue
         versions = _versions(regime, member_state, today)
         check = checks.get(regime)
         checked_at = datetime.fromisoformat(check.payload["checked_at"]) if check else None
@@ -250,7 +260,7 @@ def due_checks(db: Session, config: CustomerConfig | None, *, now: datetime | No
 
 
 def _known(regime: str) -> str:
-    if regime not in REGIMES:
+    if regime not in open_regimes():
         raise RulesPageError("Unknown law")
     return regime
 
@@ -335,7 +345,7 @@ def post_warning(db: Session, regime: str, text: str, *, actor: User) -> None:
     append_event(
         db,
         event_type="rules.warning_posted",
-        summary=f"{actor.display_label()} posted a warning about the {regime.upper()} rules: {text}",
+        summary=f"{actor.display_label()} posted a warning about the {law_name(regime)} rules: {text}",
         payload={"regime": regime, "text": text, "replaces": before["text"] if before else None},
         actor_id=actor.id,
         actor_label=actor.display_label(),
@@ -357,7 +367,7 @@ def remove_warning(db: Session, regime: str, *, actor: User) -> bool:
     append_event(
         db,
         event_type="rules.warning_removed",
-        summary=f"{actor.display_label()} removed the warning about the {regime.upper()} rules",
+        summary=f"{actor.display_label()} removed the warning about the {law_name(regime)} rules",
         payload={"regime": regime, "text": removed["text"]},
         actor_id=actor.id,
         actor_label=actor.display_label(),

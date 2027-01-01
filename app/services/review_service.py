@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
 from ..config import get_settings
+from ..laws import law_name
 from ..models import ClassificationRun, Incident, IncidentStatus
 from ..plain_text import number_text
 
@@ -92,7 +93,7 @@ def material_changes(governing: ClassificationRun, results: dict, facts: dict) -
         after = results.get(framework)
         if after is None or before["result"] == "not_applicable":
             continue
-        name = framework.upper()
+        name = law_name(framework)
         found = len(reasons)
         if after["result"] != before["result"]:
             reasons.append(
