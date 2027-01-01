@@ -43,8 +43,6 @@ from .applicability_service import Applicability
 from .permissions import Action
 
 PROFILE_FIELDS = ("entity_type", "member_state", "nis2_identified_entity", "regimes", "nis2_override_reason")
-# In the profile of a UK firm only (app/laws.py).
-UK_FIELDS = ("uk_payment_services", "uk_financial_stability")
 MIN_REASON_LENGTH = 20
 _MEMBER_STATE = re.compile(r"^([A-Z]{2})?$")
 
@@ -56,14 +54,14 @@ class ProfileCorrectionError(ValueError):
 def fields(profile: dict[str, Any] | None) -> dict[str, Any]:
     """Only the fields that decide applicability and deadlines, normalised."""
     profile = profile or {}
-    if laws.is_uk(profile.get("entity_type")):
+    if country := laws.country_of(profile.get("entity_type")):
         return {
             "entity_type": profile["entity_type"],
-            "member_state": (profile.get("member_state") or laws.UK).upper(),
+            "member_state": (profile.get("member_state") or country.code).upper(),
             "nis2_identified_entity": False,
-            "regimes": laws.uk_laws(profile["entity_type"]),
+            "regimes": laws.laws_of(profile["entity_type"]),
             "nis2_override_reason": "",
-            **{name: bool(profile.get(name)) for name in UK_FIELDS},
+            **{name: bool(profile.get(name)) for name in country.profile_fields},
         }
     return {
         "entity_type": profile.get("entity_type") or "",
@@ -84,7 +82,7 @@ def from_config(config: CustomerConfig | None) -> dict[str, Any]:
             "nis2_identified_entity": config.nis2_identified_entity,
             "regimes": config.regimes,
             "nis2_override_reason": config.nis2_override_reason,
-            **{name: getattr(config, name) for name in UK_FIELDS},
+            **{name: getattr(config, name) for name in laws.PROFILE_FIELDS},
         }
     )
 
@@ -160,10 +158,10 @@ def freeze(incident: Incident, run_profile: dict[str, Any] | None, actor: User, 
 def _validated(current: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
     new = dict(current)
     for name, value in changes.items():
-        if name in PROFILE_FIELDS + UK_FIELDS and value is not None:
+        if name in PROFILE_FIELDS + laws.PROFILE_FIELDS and value is not None:
             new[name] = value
     new = fields(new) | {"entity_type": (new.get("entity_type") or "").strip()}
-    known = new["entity_type"] in ENTITY_TYPES or laws.is_uk(new["entity_type"])
+    known = new["entity_type"] in ENTITY_TYPES or laws.country_of(new["entity_type"])
     if new["entity_type"] and not known:
         raise ProfileCorrectionError(f"Unknown entity type {new['entity_type']!r}")
     if not _MEMBER_STATE.match(new["member_state"]):
@@ -243,8 +241,8 @@ def correct(
 
 
 def _changed(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
-    """The fields that differ. A UK field an EU profile does not have is no."""
-    return [n for n in PROFILE_FIELDS + UK_FIELDS if (old.get(n) or None) != (new.get(n) or None)]
+    """The fields that differ. One that only another country's profile has is no."""
+    return [n for n in PROFILE_FIELDS + laws.PROFILE_FIELDS if (old.get(n) or None) != (new.get(n) or None)]
 
 
 def _changed_text(old: dict[str, Any], new: dict[str, Any]) -> str:
@@ -255,7 +253,7 @@ def _changed_text(old: dict[str, Any], new: dict[str, Any]) -> str:
             return ", ".join(law_name(r) for r in value) or "none"
         if name == "entity_type":
             return applicability_service.entity_type_label(value) or "none"
-        if isinstance(value, bool) or name in UK_FIELDS:
+        if isinstance(value, bool) or name in laws.PROFILE_FIELDS:
             return "yes" if value else "no"
         return str(value) if value else "none"
 

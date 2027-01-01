@@ -64,9 +64,13 @@ The United Kingdom is in: the FCA's and the PRA's incident reporting rules,
 which start on 18 March 2027. Comparing the UK's own GDPR with the EU's text
 is next.
 
-Nothing is built for the others yet. In the order they fit best: Singapore
-and the United States, then the United Arab Emirates once its rules
-are clearer. Each one needs its official texts read first.
+Singapore is being built, in the steps of its
+[plan](plans/singapore-incident-reporting.md). It is not in Settings until
+they are all in.
+
+Nothing is built for the others yet. In the order they fit best: the United
+States, then the United Arab Emirates once its rules are clearer. Each one
+needs its official texts read first.
 
 ## Postponed: Phases 4 and 5
 

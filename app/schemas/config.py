@@ -172,7 +172,7 @@ class CustomerConfigIn(RequestBody):
     @classmethod
     def _known_entity_type(cls, value: str) -> str:
         value = value.strip()
-        known = [*ENTITY_TYPES, *laws.UK_FIRMS]
+        known = [*ENTITY_TYPES, *(name for country in laws.COUNTRIES for name in country.firms)]
         if value and value not in known:
             raise ValueError(f"unknown entity type {value!r}; choose one of {', '.join(known)}")
         return value

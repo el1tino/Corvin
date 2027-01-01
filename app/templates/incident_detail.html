@@ -912,11 +912,13 @@
             {% for key, (label, financial) in entity_types.items() %}
             <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
             {% endfor %}
-            <optgroup label="United Kingdom">
-              {% for key, label in uk_firms.items() %}
-              <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ label }}</option>
+            {% for country in countries %}
+            <optgroup label="{{ country.name }}">
+              {% for key, firm in country.firms.items() %}
+              <option value="{{ key }}"{{ ' selected' if profile.entity_type == key }}>{{ firm.label }}</option>
               {% endfor %}
             </optgroup>
+            {% endfor %}
           </select>
         </div>
         <div class="field">
