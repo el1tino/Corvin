@@ -1,7 +1,7 @@
 {# One second-person check (brief items C6 and H5). Needs item, action_base, tz,
    check_kind_labels, check_status_text, min_reason_length, held_kinds and erasure_kinds. #}
 {% set c = item.check %}
-{% set regimes = c.payload.get('frameworks', [])|map('upper')|join(' and ') %}
+{% set regimes = c.payload.get('frameworks', [])|map('law')|join(' and ') %}
 {% set submission = c.kind == 'submission' %}
 {% set held = c.kind in held_kinds %}
 {% set erasure = c.kind in erasure_kinds %}

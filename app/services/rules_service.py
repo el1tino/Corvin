@@ -32,14 +32,14 @@ from ..audit.service import append_event
 from ..clocks import dora, gdpr, nis2
 from ..clocks.start_dates import Version, in_force, legal_day
 from ..clocks.utils import add_calendar_month, ensure_utc
-from ..laws import law_name
+from ..laws import UK_INCIDENT, law_name
 from ..models import AuditEvent, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line
 from ..rules_engine import load_ruleset_versions
 from ..rules_engine.models import RuleSet
 from ..schemas.config import REGIMES, open_regimes
-from . import applicability_service, duty_service, permissions, profile_service
+from . import applicability_service, duty_service, permissions, profile_service, uk_service
 from .permissions import Action
 
 # Every version, those that have not started yet included.
@@ -66,10 +66,26 @@ def rulesets_for(incident: Incident, profile: dict[str, Any]) -> dict[str, RuleS
     """The rules of the laws of the entity's own country, also of those that do
     not apply to it."""
     covers = profile_service.applicability(profile).covers
-    return {
+    found = {
         framework: ruleset_for(framework, incident, profile.get("member_state"))
         for framework in RULESETS
         if covers(framework)
+    }
+    if UK_INCIDENT in found:
+        found[UK_INCIDENT] = uk_service.tailored(found[UK_INCIDENT], profile)
+    return found
+
+
+def not_started(incident: Incident, profile: dict[str, Any]) -> dict[str, str]:
+    """The laws that start after this incident, each with its first day. Their
+    rules can be tried on it, but other ones were in force."""
+    country = profile.get("member_state") or ""
+    applies = profile_service.applicability(profile).applies
+    first = {law: min(v.applies_from for v in versions) for law, versions in RULESETS.items() if applies(law)}
+    return {
+        law: _date_text(day)
+        for law, day in first.items()
+        if day > legal_day(_decided_at(law, incident, country), country)
     }
 
 
@@ -102,6 +118,15 @@ SOURCES: dict[str, list[tuple[str, str]]] = {
     ],
     "nis2": [("NIS2, Directive 2022/2555", f"{_ELI}dir/2022/2555/oj")],
     "gdpr": [("GDPR, Regulation 2016/679", f"{_ELI}reg/2016/679/oj")],
+    UK_INCIDENT: [
+        ("FCA, PS26/2 with the rules of SUP 15.18", "https://www.fca.org.uk/publication/policy/ps26-2.pdf"),
+        ("FCA guidance, FG26/3", "https://www.fca.org.uk/publication/finalised-guidance/fg26-3.pdf"),
+        (
+            "PRA, PS7/26 with Regulatory Reporting 25 and SS1/26",
+            "https://www.bankofengland.co.uk/prudential-regulation/publication/2026/march/"
+            "operational-incident-and-third-party-reporting-policy-statement",
+        ),
+    ],
 }
 NATIONAL_NIS2_SOURCES = {
     "FI": ("Finland, Act 124/2025", "https://www.finlex.fi/fi/lainsaadanto/2025/124"),
@@ -173,6 +198,7 @@ def _versions(regime: str, member_state: str, today: date) -> list[LawVersion]:
         "dora": dora.LIMITS,
         "nis2": nis2.limits_in(member_state),
         "gdpr": gdpr.LIMITS,
+        UK_INCIDENT: (),
     }[regime]
     rows = [
         LawVersion(
@@ -219,7 +245,7 @@ def overview(db: Session, config: CustomerConfig | None, *, now: datetime | None
 
     laws: list[Law] = []
     for regime in REGIMES:
-        if regime not in RULESETS or not applicability.covers(regime):
+        if not applicability.covers(regime):
             continue
         versions = _versions(regime, member_state, today)
         check = checks.get(regime)

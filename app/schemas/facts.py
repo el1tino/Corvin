@@ -16,12 +16,14 @@ from typing import Any
 from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
 
 from app.audit.jcs import canonicalize
+from app.laws import UK_INCIDENT, law_name
 from app.plain_text import readable
 
 from .base import CLOCK_SKEW, Time
 
 CLIENTS_AFFECTED = "clients_financial_interests_affected"
 RECOVERED_AT = "regular_activities_recovered_at"
+RESOLVED_AT = "uk_resolved_at"
 _TIME = TypeAdapter(Time)
 
 
@@ -78,6 +80,23 @@ class IncidentFacts(BaseModel):
     significant_financial_loss: bool | None = None
     affects_other_persons_considerable_damage: bool | None = None
 
+    # --- UK incident reporting (FCA SUP 15.18.6R(1), PRA Regulatory Reporting
+    # 1.2 and 25.2(1)) ---
+    # An operational incident is one of these two...
+    uk_service_disrupted: bool | None = None
+    uk_data_affected: bool | None = None
+    # ...and is reported when it poses one of these risks. The last two are
+    # the PRA's own (services/uk_service.py says who is asked).
+    uk_consumer_harm: bool | None = None
+    uk_safety_soundness: bool | None = None
+    uk_market_risk: bool | None = None
+    uk_stability_risk: bool | None = None
+    uk_policyholder_risk: bool | None = None
+    # Whether the 4 hours for payment services count (SUP 15.14.18DD).
+    uk_payments_affected: bool | None = None
+    # What the final report's time limit runs from (SUP 15.18.9R).
+    uk_resolved_at: str | None = None
+
     # --- GDPR ---
     personal_data_involved: bool | None = None
     data_subjects_affected_count: int | None = Field(default=None, ge=0)
@@ -108,7 +127,7 @@ class IncidentFacts(BaseModel):
     def _plain_text(cls, value: Any) -> Any:
         return (readable(value).strip() or None) if isinstance(value, str) else value
 
-    @field_validator(RECOVERED_AT, mode="before")
+    @field_validator(RECOVERED_AT, RESOLVED_AT, mode="before")
     @classmethod
     def _utc_time(cls, value: Any) -> Any:
         if value is None or value == "":
@@ -145,6 +164,8 @@ class FactField:
     # What to know before answering, shown with the question.
     advice: str = ""
 
+
+_UK = law_name(UK_INCIDENT)
 
 # One list drives both forms, so every schema field is asked for and a
 # yes/no question always offers "Unknown" (an unticked checkbox used to be
@@ -239,6 +260,79 @@ FACT_FIELDS: tuple[FactField, ...] = (
     FactField("significant_financial_loss", "Significant financial loss", "yesno", "NIS2"),
     FactField(
         "affects_other_persons_considerable_damage", "Considerable damage to other persons", "yesno", "NIS2"
+    ),
+    # What to weigh, and the examples, are the regulators': FCA FG26/3 chapters
+    # 3 and 4, PRA SS1/26 chapter 3.
+    FactField(
+        "uk_service_disrupted",
+        "A service to someone outside the firm was disrupted",
+        "yesno",
+        _UK,
+        advice="Customers, other firms, market participants and the rest of your group all count. "
+        "A planned interruption that goes to plan does not.",
+    ),
+    FactField(
+        "uk_data_affected",
+        "Data of someone outside the firm lost its availability, authenticity, integrity or confidentiality",
+        "yesno",
+        _UK,
+        advice="For example: it cannot be reached, it is wrong or incomplete, or the wrong people saw it.",
+    ),
+    FactField(
+        "uk_consumer_harm",
+        "Risk of intolerable harm to consumers, from which they cannot easily recover",
+        "yesno",
+        _UK,
+        advice="Weigh how many people are affected, how vulnerable they are and how long it lasts. "
+        "Example: a failed upgrade keeps a bank's customers out of its mobile app.",
+    ),
+    FactField(
+        "uk_safety_soundness",
+        "Risk to the safety and soundness of the firm, or of others in the market",
+        "yesno",
+        _UK,
+        advice="Weigh your reputation, your legal duties and contracts, and whether you can still provide "
+        "your services. Example: stolen customer data makes the news and clients begin to leave.",
+    ),
+    FactField(
+        "uk_market_risk",
+        "Risk to market stability, market integrity or confidence in the UK financial system",
+        "yesno",
+        _UK,
+        advice="Weigh the effect on counterparties and other market participants, and on the reputation of "
+        "the financial sector.",
+    ),
+    FactField(
+        "uk_stability_risk",
+        "Risk to the stability of the UK financial system",
+        "yesno",
+        _UK,
+        advice="Weigh knock-on effects on other firms. Example: a payment service fails, payments stall at "
+        "several firms and they run short of cash.",
+    ),
+    FactField(
+        "uk_policyholder_risk",
+        "Risk to the protection of people who are or may become your policyholders",
+        "yesno",
+        _UK,
+        advice="Example: a supplier loses critical data and you cannot pay insurance claims.",
+    ),
+    FactField(
+        "uk_payments_affected",
+        "Your payment services are affected",
+        "yesno",
+        _UK,
+        advice="If so, or while this is unknown, the first report is due within 4 hours of detecting the "
+        "incident.",
+    ),
+    FactField(
+        RESOLVED_AT,
+        "Resolved since",
+        "time",
+        _UK,
+        decides=False,
+        advice="Resolved means that the immediate impact has been dealt with, even if the cause is still "
+        "being repaired.",
     ),
     FactField("personal_data_involved", "Personal data involved", "yesno", "GDPR"),
     FactField("data_subjects_affected_count", "Data subjects affected (count)", "number", "GDPR"),

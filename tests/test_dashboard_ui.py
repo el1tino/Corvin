@@ -8,9 +8,12 @@ from dataclasses import replace
 
 from conftest import PASSWORD, USERS, bearer
 
+from app.api.incident_view import Asked
 from app.api.routes_dashboard import templates
 from app.schemas.facts import FACT_FIELDS
 
+# A UK firm's own questions are in test_uk_rules.py.
+EU_FIELDS = [f for f in FACT_FIELDS if f.group != "FCA/PRA"]
 ASKED = {f.name: f for f in FACT_FIELDS}
 
 
@@ -54,7 +57,7 @@ def test_fact_form_keeps_unknown_answers_unknown(app_client):
     the engine can only ask for an answer it knows it does not have."""
     login(app_client)
     page = app_client.get("/incidents/new").text
-    for f in FACT_FIELDS:
+    for f in EU_FIELDS:
         assert f'name="{f.name}"' in page, f.name
         if f.kind == "yesno":
             select = re.search(
@@ -81,7 +84,7 @@ def test_fact_form_keeps_unknown_answers_unknown(app_client):
 
     # The edit form shows the stored answers, including the unknown ones.
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert all(f.advice in page for f in FACT_FIELDS)
+    assert all(f.advice in page for f in EU_FIELDS)
     select = re.search(r'<select id="edit-reputational_impact".*?</select>', page, re.S).group(0)
     assert '<option value="no" selected>No</option>' in select
     select = re.search(r'<select id="edit-malicious_unauthorised_access".*?</select>', page, re.S).group(0)
@@ -92,12 +95,9 @@ def test_advice_is_tied_to_its_box_for_every_kind_of_question():
     """What to know before answering reaches everyone, also through a screen
     reader, whatever kind of box the answer goes in."""
     fields = [replace(f, advice=f"What to know about {f.name}.") for f in FACT_FIELDS]
-    # Its own environment: Jinja keeps the globals a macro was first used with.
-    env = templates.env.overlay()
-    env.globals = {**env.globals, "fact_fields": fields}
-    form = env.from_string(
-        '{% from "_fact_fields.html" import fact_inputs %}{{ fact_inputs({}, "UTC", "edit-") }}'
-    ).render()
+    form = templates.env.from_string(
+        '{% from "_fact_fields.html" import fact_inputs %}{{ fact_inputs({}, "UTC", asked, "edit-") }}'
+    ).render(asked=[Asked("DORA", "dora", False, tuple(fields))])
     missing = []
     for f in fields:
         tied = re.search(rf'<[^>]* id="edit-{f.name}"[^>]* aria-describedby="([^"]*)"', form)

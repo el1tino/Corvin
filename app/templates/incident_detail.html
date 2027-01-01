@@ -82,6 +82,10 @@
   Its text, facts, drafts and audit content were destroyed with its keys and cannot be recovered. The audit trail
   keeps the erasure, its legal basis, the deadlines and who did what.</p>
 {% endif %}
+{% for law, day in rules_not_started.items() %}
+<p class="flash flash-warn" role="note">The {{ law|law }} rules in Corvin start on {{ day }}, and this incident is
+  from before that. Use the answers here to practise, and report it under the rules of its own day.</p>
+{% endfor %}
 {% for w in rule_warnings %}
 <p class="flash flash-warn" role="note"><strong>Warning about the {{ w.regime|law }} rules:</strong> {{ w.text }}
   <span class="warned-by">Posted by {{ w.posted_by }}, {{ w.posted_at|from_iso|localtime(tz) }}.</span></p>
@@ -305,7 +309,7 @@
           stay. A time that only brings deadlines forward applies at once.</p>
       </div>
       {% endif %}
-      {{ fact_inputs(incident.facts, tz, prefix="edit-", folded=folded_groups) }}
+      {{ fact_inputs(incident.facts, tz, asked, prefix="edit-") }}
       <button class="btn secondary" type="submit">Save facts</button>
     </form>
   </details>
@@ -365,7 +369,7 @@
       <p class="flash flash-warn" role="note">{{ confirm_contested.values()|join('; ') }}.
         Confirming needs a reason, and a second person must check the decision.
         It takes effect at once; until it is checked,
-        {{ confirm_contested.keys()|map('upper')|join(' and ') }} keeps its provisional deadlines.</p>
+        {{ confirm_contested.keys()|map('law')|join(' and ') }} keeps its provisional deadlines.</p>
       <div class="field">
         <label for="confirm-reason">Why is it not reportable?</label>
         <textarea id="confirm-reason" name="reason" rows="3" required minlength="{{ min_reason_length }}"

@@ -7,7 +7,8 @@ isolation from FastAPI/SQLAlchemy.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
 from typing import Any
@@ -181,6 +182,13 @@ class RuleRef:
 LogicNode = Condition | Combinator | AtLeast | RuleRef
 
 
+def _pruned(node: LogicNode, ids: Collection[str]) -> LogicNode:
+    if not isinstance(node, Combinator):
+        return node
+    kept = (c for c in node.children if not (isinstance(c, RuleRef) and c.rule_id in ids))
+    return replace(node, children=tuple(_pruned(c, ids) for c in kept))
+
+
 @dataclass(frozen=True)
 class Rule:
     """One named, explainable criterion within a framework's ruleset."""
@@ -215,6 +223,18 @@ class RuleSet:
     reportable_label: str = ""
     not_reportable_label: str = ""
     needs_human_input_label: str = ""
+
+    def without(self, ids: Collection[str]) -> RuleSet:
+        """This ruleset for someone whom the rules in `ids` do not bind. They
+        also leave the `decision`, where they may only be one of several
+        alternatives: an `any` still has others to choose from."""
+        if not ids:
+            return self
+        return replace(
+            self,
+            rules=tuple(rule for rule in self.rules if rule.id not in ids),
+            decision=self.decision and _pruned(self.decision, ids),
+        )
 
 
 @dataclass

@@ -19,6 +19,8 @@ the rules against the official texts and your national law before real use.
 | NIS2, Directive (EU) 2022/2555 | 18 October 2024, through national law | The articles named here, 22 December 2026 |
 | Finland's Cybersecurity Act 124/2025 | 8 April 2025 | Yes, on Finlex, 18 December 2026; its amendments, 31 December 2026 |
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | The articles named here, 22 December 2026 |
+| FCA Handbook SUP 15.18, made by FCA 2026/6 | 18 March 2027 | Yes, with the guidance FG26/3, 1 January 2027 |
+| PRA Rulebook, Regulatory Reporting 25, made by PRA 2026/7 | 18 March 2027 | Yes, with the expectations in SS1/26, 1 January 2027 |
 
 The official texts come from the EU Publications Office
 (publications.europa.eu), since EUR-Lex refuses automated access. They are
@@ -110,6 +112,23 @@ Corvin follows it.
 | `nis2.affects_other_persons`: considerable damage to others | NIS2 Article 23(3)(b) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
 | `gdpr.breach_occurred`: a personal data breach | GDPR Articles 4(12) and 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |
 | `gdpr.risk_to_individuals`: a risk to people is not unlikely | GDPR Article 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |
+
+## UK incident reporting
+
+Being built, and not offered in Settings yet. The rules start on 18 March
+2027. They set no figures: the firm reports what it reasonably believes meets
+a threshold, so a person answers each question.
+
+| Rule | Source | Tests |
+|---|---|---|
+| The rules cover firms the FCA or the PRA authorises and payment service providers. A UK firm is under these and the GDPR, not under DORA and NIS2 | SUP 15.18.1R, Regulatory Reporting 25.1 | `test_uk_settings.py::test_a_uk_firm_is_assessed_under_uk_law_only`, `test_uk_settings.py::test_a_firm_no_uk_regulator_authorises_has_only_the_gdpr` |
+| Banks, building societies, PRA-designated investment firms, Solvency II insurers, enhanced scope SMCR firms, CASS large firms, payment service providers, investment exchanges, trade repositories and credit rating agencies send the detailed report; the others a short one | SUP 15.18.3R | `test_uk_settings.py::test_who_sends_which_report_to_whom` |
+| `uk_incident.operational_incident`: a service to someone outside the firm was disrupted, or their data was affected; needed for every report. A near miss is not one | SUP 15.18.6R(1), Regulatory Reporting 1.2, FG26/3 section 3.9 | `test_uk_rules.py::test_an_operational_incident_that_meets_one_threshold_is_reported`, `test_uk_rules.py::test_a_risk_without_an_operational_incident_is_not_reported` |
+| `uk_incident.consumer_harm`: risk of intolerable harm to consumers, from which they cannot easily recover | SUP 15.18.6R(1)(a) | `test_uk_rules.py::test_an_operational_incident_that_meets_one_threshold_is_reported` |
+| `uk_incident.safety_and_soundness`: risk to the firm's safety and soundness, or that of other market participants | SUP 15.18.6R(1)(b), Regulatory Reporting 25.2(1)(b) | `test_uk_rules.py::test_an_operational_incident_that_meets_one_threshold_is_reported` |
+| `uk_incident.market`: risk to market stability, market integrity or confidence in the UK financial system | SUP 15.18.6R(1)(c) | `test_uk_rules.py::test_an_operational_incident_that_meets_one_threshold_is_reported` |
+| `uk_incident.financial_stability`: risk to the stability of the UK financial system; asked only of an O-SII and an insurer above the PRA's size limits | Regulatory Reporting 25.2(1)(a) | `test_uk_rules.py::test_the_pras_own_thresholds_bind_the_firms_they_name` |
+| `uk_incident.policyholder_protection`: risk to the protection of policyholders; asked only of insurers | Regulatory Reporting 25.2(1)(c) | `test_uk_rules.py::test_the_pras_own_thresholds_bind_the_firms_they_name` |
 
 ## When a report is due
 

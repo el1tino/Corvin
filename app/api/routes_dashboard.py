@@ -136,7 +136,6 @@ templates.env.globals["version_of"] = incident_lock.version_of
 _BOOL_FACTS = {
     name for name, field in IncidentFacts.model_fields.items() if field.annotation == (bool | None)
 }
-templates.env.globals["fact_fields"] = FACT_FIELDS
 # For _check.html, on the incident and settings pages (brief item C6).
 templates.env.globals["check_status_text"] = approval_service.STATUS_TEXT
 templates.env.globals["check_kind_labels"] = approval_service.KIND_LABELS
@@ -555,8 +554,8 @@ def fallback_forms(
     )
 
 
-def _folded(config: CustomerConfig) -> tuple[str, ...]:
-    return incident_view.folded_groups(profile_service.from_config(config))
+def _asked(config: CustomerConfig) -> list[incident_view.Asked]:
+    return incident_view.asked_of(profile_service.from_config(config))
 
 
 @router.get("/incidents/new")
@@ -573,7 +572,7 @@ def incident_new_page(
         typed={},
         facts={},
         error=None,
-        folded_groups=_folded(config),
+        asked=_asked(config),
     )
 
 
@@ -606,7 +605,7 @@ def incident_new_submit(
             typed=form,
             facts=_facts_from_form(form),
             error=f"Nothing saved. {exc}",
-            folded_groups=_folded(config),
+            asked=_asked(config),
         )
         response.status_code = 422
         return response
@@ -649,7 +648,7 @@ def incident_detail(
         == deciding_facts({**incident.facts, **incident.fact_proposal["facts"]})
     )
     now = datetime.now(UTC)
-    folded = incident_view.folded_groups(profile)
+    asked = incident_view.asked_of(profile)
     clocks = clock_service.compute_incident_clocks(incident, confirmed_run)
     provisional = clock_service.provisional_deadlines(incident, profile)
     return _render(
@@ -661,9 +660,10 @@ def incident_detail(
         next_step=next_step_service.for_incident(incident, now, profile, config),
         dora_form=dora_form_service.status(incident, confirmed_run, config),
         rule_warnings=rules_service.warnings_for(db, incident),
+        rules_not_started=rules_service.not_started(incident, profile),
         fact_groups=incident_view.fact_groups(incident.facts, config.default_timezone),
-        folded_groups=folded,
-        unknown_facts=incident_view.unknown_facts(incident, folded),
+        asked=asked,
+        unknown_facts=incident_view.unknown_facts(incident, asked),
         blocking_checks=approval_service.blocking(incident),
         latest_run=latest_run,
         confirmed_run=confirmed_run,
@@ -870,11 +870,12 @@ def incident_facts_submit(
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
+    asked = incident_view.asked_of(profile_service.governing(db, incident))
     try:
         held = incident_service.update_facts(
             db,
             incident,
-            facts=_validated_facts(form, incident.facts),
+            facts=incident_view.not_shown(incident.facts, asked) | _validated_facts(form, incident.facts),
             detected_at=form_times.read(form, "detected_at", current=incident.detected_at),
             awareness_at=form_times.read(form, "awareness_at", current=incident.awareness_at),
             actor=user,
