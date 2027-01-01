@@ -19,6 +19,9 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   report for several entities (2025/302 Art. 7), a report sent by a third
   party (Art. 6) and the voluntary notice of a cyber threat (Annex III) are
   not covered.
+- The reports to the FCA and the PRA have the fields of their online form,
+  but a person copies them over, and attaches any documents there. Ten
+  affected business services fit in one report.
 - Repeat incidents (2024/1772 Art. 8(2)) are found by the kind of root cause
   chosen at closure, so an incident still open, without one or "not
   established" is not compared. The law asks for the same specific cause, so a

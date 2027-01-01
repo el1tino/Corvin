@@ -30,9 +30,10 @@ class IncidentFactsUpdate(RequestBody):
     seen: str | None = Field(default=None, max_length=64)
 
 
-class DoraFormIn(RequestBody):
-    """Answers on the official DORA form by field number, e.g. {"2.7":
-    "staff"}. null takes an answer away; a field left out keeps its own."""
+class ReportFormIn(RequestBody):
+    """Answers on an official report form, by field number for DORA's, e.g.
+    {"2.7": "staff"}, and by key for the UK's, e.g. {"severity": "High"}.
+    null takes an answer away; a field left out keeps its own."""
 
     answers: dict[str, Any]
 

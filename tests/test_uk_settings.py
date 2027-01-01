@@ -26,11 +26,6 @@ UK_BANK = {"entity_type": "uk_bank", "member_state": "GB"}
 FI_BANK = {"entity_type": "credit_institution", "member_state": "FI", "regimes": ["dora", "gdpr"]}
 
 
-@pytest.fixture()
-def uk_open(monkeypatch):
-    monkeypatch.setattr(laws, "UK_OPEN", True)
-
-
 def _put(client, role="admin", **values):
     return client.patch("/api/config", json=values, headers=bearer(client, role))
 
@@ -101,16 +96,7 @@ def test_the_uk_day_is_londons_and_has_no_weekend_rule():
 # --- settings --------------------------------------------------------------------
 
 
-def test_the_uk_choice_is_not_offered_before_it_is_finished(app_client):
-    assert laws.UK_OPEN is False
-    resp = _put(app_client, **UK_BANK)
-    assert resp.status_code == 422 and "uk_" not in resp.text.replace("'uk_bank'", "")
-    _sign_in(app_client)
-    page = app_client.get("/settings").text
-    assert "uk_" not in page and "FCA" not in page and "United Kingdom" not in page
-
-
-def test_choosing_a_uk_firm_type_brings_its_laws(app_client, uk_open):
+def test_choosing_a_uk_firm_type_brings_its_laws(app_client):
     resp = _put(app_client, **UK_BANK)
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -119,7 +105,7 @@ def test_choosing_a_uk_firm_type_brings_its_laws(app_client, uk_open):
     assert list(body["applicability"]["frameworks"]) == ["uk_incident", "gdpr"]
 
 
-def test_the_country_is_filled_in_when_it_is_empty(app_client, uk_open):
+def test_the_country_is_filled_in_when_it_is_empty(app_client):
     assert _put(app_client, entity_type="uk_fca_firm").json()["member_state"] == "GB"
 
 
@@ -133,12 +119,12 @@ def test_the_country_is_filled_in_when_it_is_empty(app_client, uk_open):
         ({"entity_type": "other", "regimes": ["uk_incident"]}, "only to UK firms"),
     ],
 )
-def test_country_type_and_laws_have_to_agree(app_client, uk_open, values, words):
+def test_country_type_and_laws_have_to_agree(app_client, values, words):
     resp = _put(app_client, **values)
     assert resp.status_code == 422 and words in resp.text, resp.text
 
 
-def test_an_entity_in_gb_with_an_eu_type_keeps_what_it_has(app_client, uk_open):
+def test_an_entity_in_gb_with_an_eu_type_keeps_what_it_has(app_client):
     from app.database import get_session_factory
 
     with get_session_factory()() as db:
@@ -152,7 +138,7 @@ def test_an_entity_in_gb_with_an_eu_type_keeps_what_it_has(app_client, uk_open):
     assert resp.json()["applicability"]["frameworks"]["dora"]["applies"] is True
 
 
-def test_moving_to_the_uk_is_held_for_a_second_person(app_client, uk_open):
+def test_moving_to_the_uk_is_held_for_a_second_person(app_client):
     assert _put(app_client, **FI_BANK).status_code == 200
     resp = _put(app_client, **UK_BANK)
     assert resp.status_code == 422 and "DORA" in resp.text  # no reason given
@@ -167,7 +153,7 @@ def test_moving_to_the_uk_is_held_for_a_second_person(app_client, uk_open):
     assert "DORA" in check["summary"] or "DORA" in str(check)
 
 
-def test_the_move_applies_once_a_second_admin_agrees(app_client, uk_open):
+def test_the_move_applies_once_a_second_admin_agrees(app_client):
     from app.database import get_session_factory
     from app.models import Role, User
 
@@ -196,7 +182,7 @@ def test_the_move_applies_once_a_second_admin_agrees(app_client, uk_open):
 # --- incidents and their profile ---------------------------------------------------
 
 
-def test_a_confirmed_incident_keeps_eu_law_when_the_entity_moves(app_client, uk_open):
+def test_a_confirmed_incident_keeps_eu_law_when_the_entity_moves(app_client):
     _put(app_client, **FI_BANK)
     compliance = bearer(app_client, "compliance")
     confirmed = post_webhook(app_client)["id"]
@@ -239,12 +225,12 @@ def test_law_names():
 # --- the settings page ---------------------------------------------------------------
 
 
-def test_the_settings_page_shows_a_uk_firm_its_own_choices(app_client, uk_open):
+def test_the_settings_page_shows_a_uk_firm_its_own_choices(app_client):
     _sign_in(app_client)
     page = app_client.get("/settings").text
     for name in ("uk_payment_services", "uk_financial_stability"):
         assert f'name="{name}"' in page
-    assert "set the member state below to GB" in page
+    assert "set the country below to GB" in page
     form = {
         "entity_type": "uk_bank",
         "member_state": "gb",
@@ -266,7 +252,7 @@ def test_the_settings_page_shows_a_uk_firm_its_own_choices(app_client, uk_open):
 # --- what a UK firm's incidents are assessed under -----------------------------------
 
 
-def test_a_uk_firms_incident_is_not_run_through_eu_law(app_client, uk_open):
+def test_a_uk_firms_incident_is_not_run_through_eu_law(app_client):
     _put(app_client, **UK_BANK)
     compliance = bearer(app_client, "compliance")
     incident_id = post_webhook(app_client)["id"]
@@ -289,7 +275,7 @@ def _correct(client, incident_id, **changes):
     )
 
 
-def test_a_confirmed_profile_can_be_corrected_to_a_uk_firm_by_two_people(app_client, uk_open):
+def test_a_confirmed_profile_can_be_corrected_to_a_uk_firm_by_two_people(app_client):
     _put(app_client, **FI_BANK)
     incident_id = post_webhook(app_client)["id"]
     classify_and_confirm(app_client, incident_id, bearer(app_client, "compliance"))
@@ -300,16 +286,6 @@ def test_a_confirmed_profile_can_be_corrected_to_a_uk_firm_by_two_people(app_cli
     body = approve_checks(app_client, incident_id)
     assert body["regulatory_profile"]["entity_type"] == "uk_bank"
     assert body["regulatory_profile"]["regimes"] == ["uk_incident", "gdpr"]
-
-
-def test_a_profile_cannot_name_uk_law_before_it_is_finished(app_client):
-    _put(app_client, **FI_BANK)
-    incident_id = post_webhook(app_client)["id"]
-    classify_and_confirm(app_client, incident_id, bearer(app_client, "compliance"))
-    resp = _correct(app_client, incident_id, **UK_BANK)
-    assert resp.status_code == 422 and "Unknown entity type" in resp.text
-    resp = _correct(app_client, incident_id, regimes=["dora", "uk_incident"])
-    assert resp.status_code == 422 and "Unknown regime" in resp.text
 
 
 # --- doing less takes a second person --------------------------------------------------
@@ -337,7 +313,7 @@ def test_what_a_change_would_ease(before, after, words):
     assert laws.eased(after, before) == []
 
 
-def test_unticking_payment_services_is_held(app_client, uk_open):
+def test_unticking_payment_services_is_held(app_client):
     _put(app_client, **UK_BANK, uk_payment_services=True)
     assert _put(app_client, uk_payment_services=False).status_code == 422
     resp = _put(app_client, uk_payment_services=False, reason="The payments business was sold")

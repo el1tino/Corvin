@@ -29,6 +29,7 @@ class CustomerConfig(Base):
 
     # The entity's own part of the official DORA form (fields 1.3 to 1.14 of
     # Implementing Regulation 2025/302, Annex I; app/drafting/dora_form.py).
+    # The UK form takes the LEI, the contacts and the parent's name from here too.
     dora_lei: Mapped[str] = mapped_column(String(20), default="", server_default="")
     # Empty where the entity type below says it already.
     dora_form_entity_type: Mapped[str] = mapped_column(String(100), default="", server_default="")
@@ -71,6 +72,14 @@ class CustomerConfig(Base):
     # UK firms only (app/laws.py).
     uk_payment_services: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     uk_financial_stability: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    uk_regulator_contact: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    # What the UK form asks besides the above (app/drafting/uk_form.py).
+    uk_frn: Mapped[str] = mapped_column(String(7), default="", server_default="")
+    uk_parent_frn: Mapped[str] = mapped_column(String(7), default="", server_default="")
+    uk_contact_role: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    uk_contact_department: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    uk_second_contact_role: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    uk_second_contact_department: Mapped[str] = mapped_column(String(200), default="", server_default="")
 
     # Whether the authority may leave a report without a reference or receipt
     # (brief item H1). Off: a submission recorded without one is unverified.
@@ -78,6 +87,9 @@ class CustomerConfig(Base):
     dora_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     nis2_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     gdpr_reference_optional: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    uk_incident_reference_optional: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
 
     # How long each kind of record is kept, in days (brief item H5, owner
     # answer 15): {"incidents": 3650, "webhook_payloads": 90}. A missing or

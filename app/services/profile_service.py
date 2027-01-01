@@ -30,7 +30,7 @@ from ..audit.service import append_event
 from ..laws import law_name
 from ..models import Approval, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
-from ..schemas.config import ENTITY_TYPES, REGIMES, open_regimes
+from ..schemas.config import ENTITY_TYPES, REGIMES
 from . import (
     applicability_service,
     approval_service,
@@ -163,7 +163,7 @@ def _validated(current: dict[str, Any], changes: dict[str, Any]) -> dict[str, An
         if name in PROFILE_FIELDS + UK_FIELDS and value is not None:
             new[name] = value
     new = fields(new) | {"entity_type": (new.get("entity_type") or "").strip()}
-    known = new["entity_type"] in ENTITY_TYPES or (laws.UK_OPEN and laws.is_uk(new["entity_type"]))
+    known = new["entity_type"] in ENTITY_TYPES or laws.is_uk(new["entity_type"])
     if new["entity_type"] and not known:
         raise ProfileCorrectionError(f"Unknown entity type {new['entity_type']!r}")
     if not _MEMBER_STATE.match(new["member_state"]):
@@ -172,7 +172,7 @@ def _validated(current: dict[str, Any], changes: dict[str, Any]) -> dict[str, An
         problem := laws.mismatch(new["entity_type"], new["member_state"])
     ):
         raise ProfileCorrectionError(problem)
-    unknown = set(changes.get("regimes") or []) - set(open_regimes())
+    unknown = set(changes.get("regimes") or []) - set(REGIMES)
     if unknown:
         raise ProfileCorrectionError(f"Unknown regime(s): {', '.join(sorted(unknown))}")
     if problem := applicability_service.validate(new["entity_type"], new["regimes"]):

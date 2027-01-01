@@ -38,7 +38,7 @@ from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line
 from ..rules_engine import load_ruleset_versions
 from ..rules_engine.models import RuleSet
-from ..schemas.config import REGIMES, open_regimes
+from ..schemas.config import REGIMES
 from . import applicability_service, duty_service, permissions, profile_service, uk_service
 from .permissions import Action
 
@@ -286,7 +286,7 @@ def due_checks(db: Session, config: CustomerConfig | None, *, now: datetime | No
 
 
 def _known(regime: str) -> str:
-    if regime not in open_regimes():
+    if regime not in REGIMES:
         raise RulesPageError("Unknown law")
     return regime
 

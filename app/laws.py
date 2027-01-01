@@ -19,10 +19,6 @@ UK = "GB"
 UK_INCIDENT = "uk_incident"
 EU_LAWS = ("dora", "nis2", "gdpr")
 
-# The UK choice stays hidden until the questions, the deadlines and the report
-# form are all in (docs/plans/uk-incident-reporting-steps.md).
-UK_OPEN = False
-
 _NAMES = {UK_INCIDENT: "FCA/PRA"}
 
 
@@ -93,7 +89,7 @@ def mismatch(entity_type: str | None, member_state: str | None) -> str | None:
     """Why the country and the entity type do not fit together, if they don't."""
     if is_uk(entity_type):
         return None if member_state == UK else "A UK firm type needs GB as the country"
-    if member_state == UK and UK_OPEN:
+    if member_state == UK:
         return "For the United Kingdom, also choose a UK firm type: EU law does not apply there"
     return None
 

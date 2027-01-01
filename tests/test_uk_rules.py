@@ -26,11 +26,6 @@ EVERYONE = {"uk_consumer_harm", "uk_safety_soundness", "uk_market_risk"}
 UK_FACTS = [f.name for f in FACT_FIELDS if f.group == laws.law_name(laws.UK_INCIDENT)]
 
 
-@pytest.fixture()
-def uk_open(monkeypatch):
-    monkeypatch.setattr(laws, "UK_OPEN", True)
-
-
 def _result(facts, profile):
     [ruleset] = rules_service.RULESETS[laws.UK_INCIDENT]
     return evaluate_framework(facts, uk_service.tailored(ruleset, profile))
@@ -126,7 +121,7 @@ def _names(page):
     return {f.name for f in FACT_FIELDS if f'name="{f.name}"' in page}
 
 
-def test_a_uk_firm_is_asked_about_uk_law_and_the_gdpr_only(app_client, uk_open):
+def test_a_uk_firm_is_asked_about_uk_law_and_the_gdpr_only(app_client):
     _start(app_client, **BANK)
     incident_id = post_webhook(app_client)["id"]
     asked = {f.name for f in FACT_FIELDS if f.group == "GDPR"} | (set(UK_FACTS) - uk_service.not_asked(BANK))
@@ -136,7 +131,7 @@ def test_a_uk_firm_is_asked_about_uk_law_and_the_gdpr_only(app_client, uk_open):
         assert "<legend>NIS2" not in page and "no figures" in page
 
 
-def test_an_eu_entity_is_not_asked_about_uk_law(app_client, uk_open):
+def test_an_eu_entity_is_not_asked_about_uk_law(app_client):
     _start(app_client, entity_type="credit_institution", member_state="FI", regimes=["dora", "gdpr"])
     for path in ("/incidents/new", f"/incidents/{post_webhook(app_client)['id']}"):
         page = app_client.get(path).text
@@ -144,7 +139,7 @@ def test_an_eu_entity_is_not_asked_about_uk_law(app_client, uk_open):
         assert "FCA" not in page
 
 
-def test_saving_the_form_keeps_facts_it_did_not_ask_about(app_client, uk_open):
+def test_saving_the_form_keeps_facts_it_did_not_ask_about(app_client):
     """An alert, or the time before the entity moved, left facts of another
     country's law. The form does not show their boxes, so it must not clear
     them."""
@@ -159,7 +154,7 @@ def test_saving_the_form_keeps_facts_it_did_not_ask_about(app_client, uk_open):
     assert "personal_data_involved" not in after["facts"]  # shown, and left on Unknown
 
 
-def test_a_decision_is_recorded_under_the_uk_rules(app_client, uk_open):
+def test_a_decision_is_recorded_under_the_uk_rules(app_client):
     _start(app_client, **BANK)
     facts = {**INCIDENT, **NO_RISK, "uk_consumer_harm": True, "personal_data_involved": False}
     incident_id = post_webhook(app_client, {"title": "App outage", "facts": facts})["id"]
@@ -172,14 +167,14 @@ def test_a_decision_is_recorded_under_the_uk_rules(app_client, uk_open):
     assert "FCA/PRA" in page and "UK_INCIDENT" not in page and "uk_incident." not in page.split("<form")[0]
 
 
-def test_the_rules_page_lists_the_uk_rules_for_a_uk_firm(app_client, uk_open):
+def test_the_rules_page_lists_the_uk_rules_for_a_uk_firm(app_client):
     _start(app_client, **BANK)
     page = app_client.get("/rules").text
     assert "18 March 2027" in page and "fca.org.uk" in page and "bankofengland.co.uk" in page
     assert "DORA" not in page
 
 
-def test_deciding_against_a_report_for_an_operational_incident_needs_a_second_person(app_client, uk_open):
+def test_deciding_against_a_report_for_an_operational_incident_needs_a_second_person(app_client):
     """A service was disrupted, and a person judged that no threshold is met:
     the decision that can hide a report gets a reason and a check."""
     _start(app_client, **BANK)
@@ -213,7 +208,7 @@ def test_the_rules_can_be_tried_before_they_start(detected, early):
     assert rules_service.not_started(Incident(detected_at=detected), eu) == {}
 
 
-def test_an_incident_from_before_the_start_date_says_so(app_client, uk_open):
+def test_an_incident_from_before_the_start_date_says_so(app_client):
     _start(app_client, **BANK)
     alert = {"title": "App outage", "detected_at": "2026-12-01T10:00:00+00:00"}
     page = app_client.get(f"/incidents/{post_webhook(app_client, alert)['id']}").text

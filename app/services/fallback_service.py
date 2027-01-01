@@ -15,23 +15,62 @@ from datetime import UTC, datetime, timedelta
 
 from ..clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
 from ..clocks import dora as dora_clocks
+from ..clocks import uk as uk_clocks
 from ..clocks.utils import to_local
 from ..drafting import dora_form
 from ..drafting.export import PAGE_BREAK, export_to_docx, export_to_pdf
 from ..drafting.generator import PLACEHOLDER_PATTERN, render_deterministic
+from ..laws import UK_INCIDENT, is_uk, law_name, provides_payment_services, regulators, report_kind
 from ..models import CustomerConfig, User
-from . import applicability_service, dora_form_service, permissions
-from .clock_service import FRAMEWORK_STAGES
+from ..schemas.config import REGIMES
+from . import applicability_service, dora_form_service, permissions, profile_service, uk_form_service
+from .clock_service import FRAMEWORK_STAGES, STAGE_LABEL, UK_FINAL, UK_FIRST, UK_UPDATE
 from .permissions import Action
 
 GAP = "_" * 24
 _WRITING_LINES = "\n".join(["_" * 80] * 4)
 
+# The settings that name each authority and say how to reach it. Which
+# regulators a UK firm has follows from its type.
 AUTHORITIES = {
-    "dora": ("DORA", "dora_authority_name", "dora_authority_contact"),
-    "nis2": ("NIS2", "nis2_csirt_or_authority_name", "nis2_csirt_or_authority_contact"),
-    "gdpr": ("GDPR", "gdpr_supervisory_authority_name", "gdpr_supervisory_authority_contact"),
+    "dora": ("dora_authority_name", "dora_authority_contact"),
+    "nis2": ("nis2_csirt_or_authority_name", "nis2_csirt_or_authority_contact"),
+    "gdpr": ("gdpr_supervisory_authority_name", "gdpr_supervisory_authority_contact"),
 }
+
+_DORA_CHANNELS = (
+    " For DORA, Implementing Regulation (EU) 2025/302 (use of secure electronic channels) lets you report by "
+    "other secure means agreed with the authority."
+)
+_DORA_ADVICE = (
+    "- Weekends and bank holidays can move some DORA deadlines. Without Corvin to work that out, keep to the "
+    "time on the form.",
+    "- If a DORA report can't be sent in time, tell the authority before its time limit and say why "
+    "(Delegated Regulation (EU) 2025/301, Article 5(3)).",
+)
+
+
+def _uk_bases(config: CustomerConfig) -> dict[str, str]:
+    now = datetime.now(UTC)
+    clock = uk_clocks.compute_uk_clock(
+        now, now, payment_services=False, phased=True, is_working_day=lambda day: True
+    )
+    first = clock.deadlines[0].basis
+    if provides_payment_services(profile_service.from_config(config)):
+        first = f"{uk_clocks.first_report_for_payment_services(now).basis}. If they are not: {first}"
+    limits = uk_clocks.limits_for(now)
+    return {
+        UK_FIRST: first,
+        UK_UPDATE: (
+            "as soon as practicable after a significant change, such as the incident being resolved "
+            "(SUP 15.18.8R)"
+        ),
+        UK_FINAL: (
+            f"{limits.final_working_days} working days after the day it was resolved (SUP 15.18.9R, "
+            f"Regulatory Reporting 25.4). If that is impracticable, as soon as it can be, within "
+            f"{limits.final_at_most_working_days} working days"
+        ),
+    }
 
 
 def _bases(member_state: str) -> dict[str, str]:
@@ -73,12 +112,24 @@ def _to_write_on(form: str) -> str:
     return "\n".join(lines)
 
 
+def _official_form(stage: str, config: CustomerConfig) -> str | None:
+    if stage in dora_form.REPORTS:
+        return dora_form_service.blank_text(config, stage)
+    if stage in FRAMEWORK_STAGES[UK_INCIDENT]:
+        return uk_form_service.blank_text(config, stage, short=_sends_short_report(config))
+    return None
+
+
+def _sends_short_report(config: CustomerConfig) -> bool:
+    return report_kind(profile_service.from_config(config)) == "short"
+
+
 def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
     fields = (
         "entity_name",
         "member_state",
         "gdpr_dpo_contact",
-        *(f for _, *pair in AUTHORITIES.values() for f in pair),
+        *(field for pair in AUTHORITIES.values() for field in pair),
     )
     form = render_deterministic(
         stage,
@@ -94,7 +145,13 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
                     "classified_as_major_at",
                 )
             ),
-            "form": dora_form_service.blank_text(config, stage) if stage in dora_form.REPORTS else None,
+            "form": _official_form(stage, config),
+            "uk": {
+                "report": STAGE_LABEL[stage],
+                "regulators": regulators(config.entity_type),
+                "contact": config.uk_regulator_contact,
+                "due": "as soon as practicable" if stage == UK_UPDATE else None,
+            },
             "classification": {"explanations": [GAP * 3] * 3},
             "deadline_due_at": None,
             "deadline_basis": basis,
@@ -118,17 +175,17 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
 
 def pack_text(config: CustomerConfig, *, now: datetime) -> str:
     applies = applicability_service.for_config(config)
-    # The UK's official form is not in Corvin yet, so there is none to print.
-    regimes = [regime for regime in AUTHORITIES if applies.applies(regime)]
-    bases = _bases(config.member_state)
+    regimes = [regime for regime in REGIMES if applies.applies(regime)]
+    bases = _bases(config.member_state) | _uk_bases(config)
+    missing = f"{GAP} (not set in Settings)"
     contacts = []
     for regime in regimes:
-        name, authority, contact = AUTHORITIES[regime]
-        missing = f"{GAP} (not set in Settings)"
-        contacts += [
-            f"- **{name}:** {getattr(config, authority) or missing}",
-            f"- Contact: {getattr(config, contact) or missing}",
-        ]
+        if regime == UK_INCIDENT:
+            authority, contact = regulators(config.entity_type), config.uk_regulator_contact
+        else:
+            authority, contact = (getattr(config, field) for field in AUTHORITIES[regime])
+        contacts += [f"- **{law_name(regime)}:** {authority or missing}", f"- Contact: {contact or missing}"]
+    eu = not is_uk(config.entity_type)
     made = to_local(now, config.default_timezone).strftime("%Y-%m-%d %H:%M %Z")
     cover = [
         f"# Fallback forms: {config.entity_name or 'incident reporting'}",
@@ -140,13 +197,9 @@ def pack_text(config: CustomerConfig, *, now: datetime) -> str:
         "- Write down now: when the incident was detected, when you became aware of it and when you "
         "classified it, each with its time zone.",
         "- If the portal is down, phone the authority, ask which other secure way it accepts, and note who "
-        "said so and when. For DORA, Implementing Regulation (EU) 2025/302 (use of secure electronic "
-        "channels) lets you report by other secure means agreed with the authority. It may ask you to send "
-        "the report again through the portal later.",
-        "- Weekends and bank holidays can move some DORA deadlines. Without Corvin to work that out, keep to "
-        "the time on the form.",
-        "- If a DORA report can't be sent in time, tell the authority before its time limit and say why "
-        "(Delegated Regulation (EU) 2025/301, Article 5(3)).",
+        f"said so and when.{_DORA_CHANNELS if eu else ''} It may ask you to send the report again through "
+        "the portal later.",
+        *(_DORA_ADVICE if eu else ()),
         "- Keep a copy of exactly what you sent, and any receipt.",
         "- When Corvin is back, enter the incident with the real times, make the draft, and record it as "
         "sent with the time and the receipt.",
@@ -158,6 +211,8 @@ def pack_text(config: CustomerConfig, *, now: datetime) -> str:
         "check the forms against the authority's own template.*",
     ]
     stages = [stage for regime in regimes for stage in FRAMEWORK_STAGES[regime]]
+    if _sends_short_report(config):  # once, so there is nothing to follow
+        stages = [stage for stage in stages if stage not in (UK_UPDATE, UK_FINAL)]
     forms = [_blank_form(stage, config, bases[stage]) for stage in stages]
     return f"\n{PAGE_BREAK}\n".join(["\n".join(cover), *forms])
 

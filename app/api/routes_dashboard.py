@@ -46,6 +46,7 @@ from ..models import (
 from ..models.audit_event import AuditEvent
 from ..notifications import build_notifiers
 from ..page_messages import redirect
+from ..plain_text import sentence_case
 from ..schemas.config import ENTITY_TYPES, MAX_RETENTION_DAYS, RETENTION_TYPES, CustomerConfigIn
 from ..schemas.facts import (
     FACT_FIELDS,
@@ -61,7 +62,6 @@ from ..services import (
     clock_service,
     dashboard_service,
     deadline_service,
-    dora_form_service,
     draft_service,
     duty_service,
     erasure_service,
@@ -81,6 +81,7 @@ from ..services import (
 )
 from ..services.config_service import ConfigValidationError, settings_checks, update_customer_config
 from ..services.permissions import Action
+from ..services.report_forms import FORMS
 from ..services.user_service import end_sessions
 from . import form_times, incident_view
 from .deps import get_customer_config
@@ -108,6 +109,7 @@ templates.env.filters["from_iso"] = datetime.fromisoformat
 templates.env.filters["in_box"] = form_times.in_box
 templates.env.filters["stored_time"] = stored_time
 templates.env.filters["law"] = law_name
+templates.env.filters["sentence_case"] = sentence_case
 templates.env.filters["explained"] = incident_view.explained
 templates.env.filters["placeholder_name"] = next_step_service.placeholder_name
 templates.env.globals["stage_labels"] = clock_service.STAGE_LABEL
@@ -352,13 +354,14 @@ def _repeats(db: Session, config: CustomerConfig) -> dict[str, Any] | None:
 
 # --- settings (admin) --------------------------------------------------------
 
+REPORT_FORM = "Report form"
 _CONTACT_HINT = "A phone number helps most when the portal is down. Printed on the fallback forms."
 SETTINGS_SECTIONS = [
     (
         "Organisation",
         [
             ("entity_name", "Legal entity name", "Appears on every notification draft."),
-            ("member_state", "Member state", "Two-letter ISO code, e.g. NL."),
+            ("member_state", "Country", "Two-letter ISO code, e.g. NL. The United Kingdom is GB."),
             (
                 "default_timezone",
                 "Display timezone",
@@ -374,8 +377,19 @@ SETTINGS_SECTIONS = [
         ],
     ),
     (
-        "DORA report form",
+        "The FCA and the PRA",
         [
+            (
+                "uk_regulator_contact",
+                "Contact",
+                "Your supervisor, or the contact centre if you have none. " + _CONTACT_HINT,
+            ),
+        ],
+    ),
+    (
+        REPORT_FORM,
+        [
+            ("uk_frn", "Firm Reference Number (FRN)", "6 or 7 digits."),
             ("dora_lei", "LEI code of this entity", "20 letters and digits."),
             (
                 "dora_form_entity_type",
@@ -385,11 +399,16 @@ SETTINGS_SECTIONS = [
             ("dora_contact_name", "First contact person", "Who the authority asks about a report."),
             ("dora_contact_email", "Their email", ""),
             ("dora_contact_phone", "Their telephone", "With the country code, e.g. +358 9 123 4567."),
+            ("uk_contact_role", "Their job role", ""),
+            ("uk_contact_department", "Their department", ""),
             ("dora_second_contact_name", "Second contact person or team", ""),
             ("dora_second_contact_email", "Their email", ""),
             ("dora_second_contact_phone", "Their telephone", ""),
+            ("uk_second_contact_role", "Their job role", ""),
+            ("uk_second_contact_department", "Their department", ""),
             ("dora_parent_name", "Ultimate parent company", "Only if this entity belongs to a group."),
             ("dora_parent_lei", "LEI code of the parent", ""),
+            ("uk_parent_frn", "FRN of the parent", "Only if it has one."),
         ],
     ),
     (
@@ -413,11 +432,24 @@ SETTINGS_SECTIONS = [
     ),
 ]
 _SETTINGS_FIELDS = [field for _, fields in SETTINGS_SECTIONS for field, _, _ in fields]
-# The sections about EU law, which a UK firm does not see.
-EU_SECTIONS = ("DORA competent authority", "DORA report form", "NIS2 CSIRT or competent authority")
 _REGIME_LABELS = {regime: law_name(regime) for regime in laws.EU_LAWS}
 # Per authority: may a report go without a reference or receipt (brief item H1)?
-REFERENCE_FLAGS = {f"{key}_reference_optional": label for key, label in _REGIME_LABELS.items()}
+REFERENCE_FLAGS = {
+    f"{regime}_reference_optional": f"The {law_name(regime)} authority does"
+    for regime in ("dora", "nis2", "gdpr")
+} | {f"{UK_INCIDENT}_reference_optional": "The FCA and the PRA do"}
+# The parts and fields only an EU entity sees, and those only a UK firm does.
+EU_ONLY = {
+    "DORA competent authority",
+    "NIS2 CSIRT or competent authority",
+    "dora_form_entity_type",
+    "dora_parent_lei",
+    "dora_reference_optional",
+    "nis2_reference_optional",
+}
+UK_ONLY = {"The FCA and the PRA", f"{UK_INCIDENT}_reference_optional"} | {
+    field for field in _SETTINGS_FIELDS if field.startswith("uk_")
+}
 
 
 def _settings_values(config: CustomerConfig) -> dict[str, Any]:
@@ -435,8 +467,7 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     return values
 
 
-def _uk_firms() -> dict[str, str]:
-    return {key: firm.label for key, firm in laws.UK_FIRMS.items()} if laws.UK_OPEN else {}
+_UK_FIRMS = {key: firm.label for key, firm in laws.UK_FIRMS.items()}
 
 
 def _render_settings(request, db, user, config, values, errors, status_code=200):
@@ -454,8 +485,10 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         values=values,
         errors=errors,
         entity_types=ENTITY_TYPES,
-        uk_firms=_uk_firms(),
-        eu_sections=EU_SECTIONS,
+        uk_firms=_UK_FIRMS,
+        eu_only=EU_ONLY,
+        uk_only=UK_ONLY,
+        report_form=REPORT_FORM,
         regime_labels=list(_REGIME_LABELS.items()),
         reference_flags=REFERENCE_FLAGS,
         retention_types=RETENTION_TYPES,
@@ -658,7 +691,9 @@ def incident_detail(
         config,
         incident=incident,
         next_step=next_step_service.for_incident(incident, now, profile, config),
-        dora_form=dora_form_service.status(incident, confirmed_run, config),
+        report_forms=[
+            status for form in FORMS if (status := form.status(incident, confirmed_run, config)) is not None
+        ],
         rule_warnings=rules_service.warnings_for(db, incident),
         rules_not_started=rules_service.not_started(incident, profile),
         fact_groups=incident_view.fact_groups(incident.facts, config.default_timezone),
@@ -712,7 +747,7 @@ def incident_detail(
         profile_text=profile_service.describe(profile),
         profile_stale=profile_service.run_is_behind(incident, confirmed_run),
         entity_types=ENTITY_TYPES,
-        uk_firms=_uk_firms(),
+        uk_firms=_UK_FIRMS,
         regime_labels=list(_REGIME_LABELS.items()),
         deadline_versions=_deadline_versions(deadline_service.history(db, incident)),
         anchor_labels=clock_service.ANCHOR_LABELS,

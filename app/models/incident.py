@@ -119,6 +119,8 @@ class Incident(Base, UUIDPk, Timestamped):
     # What a person answered on the official DORA form, by field number
     # (app/services/dora_form_service.py): {"2.7": "staff", "2.9": true, ...}.
     dora_form: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # The same for the form of the FCA and the PRA, by the keys of app/drafting/uk_form.py.
+    uk_form: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # The later day a second person agreed to for the UK final report (clocks/uk.py).
     uk_final_expected_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Set when the incident was erased (brief item H5, app/services/erasure_service.py):

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
 from ..database import get_db
 from ..models import CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
+from ..services.official_form import OfficialForm
+from ..services.report_forms import BY_PAGE
 
 
 def get_incident_or_404(
@@ -28,3 +30,8 @@ def get_customer_config(db: Session = Depends(get_db)) -> CustomerConfig:
         db.commit()
         db.refresh(config)
     return config
+
+
+def requested_form(request: Request) -> OfficialForm:
+    """The official report form whose page or API address this is."""
+    return BY_PAGE[request.url.path.rpartition("/")[2]]

@@ -129,12 +129,13 @@ def login(client, role):
 def test_compliance_asks_a_second_person_checks_and_the_incident_is_erased(app_client, tmp_path):
     other = _incident(app_client, "Lost laptop in Tampere")
     incident_id = _closed(app_client)
-    # A person can be named on the official DORA form too.
+    # A person can be named on an official report form too.
     from app.database import get_session_factory
     from app.models import Incident
 
     with get_session_factory()() as db:
         db.get(Incident, incident_id).dora_form = {"2.4": "Jane's mailbox was opened."}
+        db.get(Incident, incident_id).uk_form = {"description": "Jane's mailbox was opened."}
         db.commit()
     resp = _ask(app_client, incident_id)
     assert resp.status_code == 202, resp.text
@@ -456,7 +457,7 @@ KEPT = {
 CLEARED = {
     "incidents": {
         "title", "description", "source_reference", "source_key", "raw_payload", "review_reasons",
-        "fact_proposal", "closure_justification", "dora_form",
+        "fact_proposal", "closure_justification", "dora_form", "uk_form",
     },
     "classification_runs": set(),
     "drafts": {
