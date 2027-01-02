@@ -25,7 +25,7 @@ warn_redundant_casts = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-# Only the screenshot script needs it, so it is not a dependency (README).
+# Only the README's pictures and the tour need it (requirements-tour.txt).
 module = "playwright.*"
 ignore_missing_imports = true
 

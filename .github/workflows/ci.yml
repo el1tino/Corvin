@@ -64,7 +64,8 @@ jobs:
         if: success() || failure()
         run: |
           pip install "$(grep '^pip-audit==' requirements-dev.txt)"
-          pip-audit -r requirements.txt -r requirements-dev.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
+          pip-audit -r requirements.txt -r requirements-dev.txt -r requirements-tour.txt \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   # What an auditor has: the script, an export and the keys. Corvin and its
   # dependencies are not installed.
