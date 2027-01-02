@@ -1,9 +1,13 @@
 name: CI
 
+# Once per change: on the pull request, and again on main after the merge. A
+# branch without a pull request runs nothing until someone presses Run
+# workflow.
 on:
-  push:
-    branches: ["**"]
   pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
