@@ -14,6 +14,11 @@ runs the legal deadline clocks, drafts the notifications, and
 keeps a tamper-evident record of decisions and actions. It does not contain or
 fix incidents: your incident-response tools keep doing that.
 
+**Who it's for:** any company in the EU, the UK or Singapore that handles
+personal data and has to know when a breach must be reported. Financial firms
+get the most: DORA, and the UK's and Singapore's financial rules, with their
+deadlines and official forms.
+
 > Corvin is decision support. A named person confirms every classification
 > before any clock or draft counts, and the shipped rules need sign-off from
 > your own legal team before real use.
@@ -121,8 +126,8 @@ For real use, see [Run it for real](#run-it-for-real) and
   the signer and every checkpoint store could re-sign history. Timestamps by
   an outside authority show when that was done, once you
   [set one up](docs/timestamps.md).
-- **Some reporting flows are not built yet.** For example: NIS2 progress
-  reports. See [docs/roadmap.md](docs/roadmap.md).
+- **Some reporting flows are not built.** For example: NIS2 progress reports,
+  and a data processor's duty to tell its client.
 
 The full list: [docs/limitations.md](docs/limitations.md).
 
