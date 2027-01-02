@@ -539,6 +539,7 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
     _refuse_call(draft)
     if draft.submitted_at is None:
         raise DraftNotAllowedError("Only a submitted draft needs a correction; edit this one directly")
+    newer = dora_form_service.newer_report(draft.incident, draft)
     correction = Draft(
         incident_id=draft.incident_id,
         framework=draft.framework,
@@ -564,6 +565,7 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
         summary=(
             f"{actor.display_label()} started a correction of {draft.stage.value} "
             f"v{draft.version} as v{correction.version}"
+            + (f", although {newer.stage.value} v{newer.version} was sent later" if newer else "")
         ),
         payload={
             "draft_id": correction.id,
@@ -571,6 +573,7 @@ def start_correction(db: Session, draft: Draft, *, actor: User) -> Draft:
             "stage": draft.stage.value,
             "version": correction.version,
             "content_sha256": sha256_hex(correction.content),
+            **({"newer_report_id": newer.id} if newer else {}),
         },
         incident_id=draft.incident_id,
         actor_id=actor.id,

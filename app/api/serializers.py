@@ -16,6 +16,7 @@ from ..models import (
 )
 from ..services import (
     clock_service,
+    dora_form_service,
     incident_lock,
     incident_service,
     profile_service,
@@ -158,6 +159,8 @@ def serialize_classification_run(run: ClassificationRun) -> dict[str, Any]:
 
 
 def serialize_draft(draft: Draft) -> dict[str, Any]:
+    newer = dora_form_service.newer_report(draft.incident, draft)
+
     def iso(dt):
         return dt.isoformat() if dt else None
 
@@ -188,6 +191,8 @@ def serialize_draft(draft: Draft) -> dict[str, Any]:
         "submission_verified": draft.submission_verified,
         "authority_answered_at": iso(draft.authority_answered_at),
         "authority_note": draft.authority_note,
+        # A DORA report sent after this one: a correction belongs in that one.
+        "newer_report_id": newer.id if newer else None,
         # Only on drafts made before AI rewording was removed: "accepted", by
         # whom, or "pending", which can no longer be approved or exported.
         "polish_review": draft.polish_review,

@@ -633,6 +633,11 @@
     <a class="btn{{ ' secondary' if not lacking }}" href="/incidents/{{ incident.id }}/{{ status.form.page }}">{{ 'Fill in' if lacking and can('edit_facts') and not locked else 'Open' }} the {{ status.form.name }}</a>
   </div>
   {% endfor %}
+  {% if changed_lei and not locked %}
+  <p class="flash flash-warn" role="note">The last DORA report gave the LEI code {{ changed_lei }}, and Settings now say
+    {{ lei_now }}. The authority recognises the incident by this code, so use the earlier one in its reports
+    (European supervisors' guidance of 16 September 2026, point 6).</p>
+  {% endif %}
   {% for fw, stages in available_stages.items() if can('generate_draft') %}
   <h3>{{ fw|law }}</h3>
   <div class="btn-row mb-16">
@@ -736,9 +741,19 @@
       <pre tabindex="0" class="draft-text">{{ draft.content }}</pre>
     </details>
     {% if can('start_correction') %}
+    {% set newer = newer_reports[draft.id] %}
+    {% if newer %}
+    <details>
+      <summary>Start a correction</summary>
+      <p class="flash flash-warn" role="note">Correct the latest report instead: <a href="#draft-{{ newer.id }}">{{ draft_name(newer) }}</a>.
+        A correction should hold everything reported so far (European supervisors' guidance of 16 September 2026, point 5).</p>
+    {% endif %}
     <form method="post" action="/incidents/{{ incident.id }}/drafts/{{ draft.id }}/correction">
-      <button class="btn secondary" type="submit">Start a correction (new version)</button>
+      <button class="btn secondary" type="submit">{{ 'Correct this older one anyway' if newer else 'Start a correction (new version)' }}</button>
     </form>
+    {% if newer %}
+    </details>
+    {% endif %}
     {% endif %}
     {% elif not can('edit_draft') %}
     <details>

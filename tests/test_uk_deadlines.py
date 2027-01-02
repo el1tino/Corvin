@@ -41,6 +41,7 @@ from app.services import (
     reminder_service,
     timeline_service,
 )
+from app.services.uk_form_service import FORM as UK_FORM
 
 DETECTED = datetime(2026, 10, 5, 8, 0, tzinfo=UTC)  # a Monday
 NO_RISK = {"uk_consumer_harm": False, "uk_safety_soundness": False, "uk_market_risk": False}
@@ -525,6 +526,75 @@ def test_a_threshold_met_after_the_report_is_an_update(db_session, monkeypatch):
     # A threshold no longer met is not one.
     _again(db_session, monkeypatch, incident, user, {"uk_safety_soundness": False}, at=12)
     assert _owed(incident) == [None]
+
+
+@pytest.mark.parametrize("at_first", ["Unknown", None])
+def test_an_origin_found_after_the_report_is_an_update(db_session, monkeypatch, at_first):
+    """FG26/3 7.10: the firm identifies the origin. The first report may
+    leave it out, so a blank counts like "Unknown"."""
+    user, incident = _confirmed(db_session, monkeypatch)
+    UK_FORM.save(db_session, incident, {"origin": at_first}, actor=user)
+    _send(db_session, incident, FIRST, user, hour(5))
+    UK_FORM.save(db_session, incident, {"severity": "High"}, actor=user)
+    assert _owed(incident) == [None]
+    UK_FORM.save(db_session, incident, {"origin": "Third Party"}, actor=user)
+    assert _owed(incident) == [UPDATE, None]
+    assert "the origin is now known" in incident_service.open_duties(incident)[0].what
+    _send(db_session, incident, UPDATE, user, hour(9))
+    assert _owed(incident) == [None]
+
+
+def test_saving_the_same_origin_again_asks_for_one_update(db_session, monkeypatch):
+    user, incident = _confirmed(db_session, monkeypatch)
+    _send(db_session, incident, FIRST, user, hour(5))
+    for answers in (
+        {"origin": "Internal"},
+        {"origin": "Internal"},
+        {"origin": "External"},
+        {"severity": "Low"},
+    ):
+        UK_FORM.save(db_session, incident, answers, actor=user)
+        assert _owed(incident) == [UPDATE, None]
+    _send(db_session, incident, UPDATE, user, hour(9))
+    UK_FORM.save(db_session, incident, {"origin": "External"}, actor=user)
+    assert _owed(incident) == [None]
+
+
+def test_an_origin_the_regulators_know_is_not_one(db_session, monkeypatch):
+    user, incident = _confirmed(db_session, monkeypatch)
+    UK_FORM.save(db_session, incident, {"origin": "External"}, actor=user)
+    assert UPDATE not in _owed(incident)  # nothing was sent yet
+    _send(db_session, incident, FIRST, user, hour(5))
+    assert _owed(incident) == [None]
+    # It is put right in the next report. Nothing new was found out.
+    UK_FORM.save(db_session, incident, {"origin": "Unknown"}, actor=user)
+    assert _owed(incident) == [None]
+
+
+def test_the_final_report_settles_an_origin_too(db_session, monkeypatch):
+    user, incident = _confirmed(db_session, monkeypatch)
+    _send(db_session, incident, FIRST, user, hour(5))
+    _resolve(db_session, incident, user, hour(26))
+    UK_FORM.save(db_session, incident, {"origin": "Internal"}, actor=user)
+    [duty] = [d for d in incident_service.open_duties(incident) if d.stage == UPDATE]
+    assert duty.what.endswith(": the incident is resolved and the origin is now known")
+    _send(db_session, incident, FINAL, user, hour(27))
+    assert _owed(incident) == []
+
+
+def test_an_origin_means_nothing_for_the_short_report(db_session, monkeypatch):
+    user, incident = _confirmed(db_session, monkeypatch, firm="uk_fca_firm")
+    _send(db_session, incident, FIRST, user, hour(5))
+    UK_FORM.save(db_session, incident, {"origin": "Internal"}, actor=user)
+    assert _owed(incident) == []
+
+
+def test_an_origin_means_nothing_once_it_is_not_reportable(db_session, monkeypatch):
+    user, incident = _confirmed(db_session, monkeypatch)
+    _send(db_session, incident, FIRST, user, hour(5))
+    UK_FORM.save(db_session, incident, {"origin": "Internal"}, actor=user)
+    _again(db_session, monkeypatch, incident, user, {"uk_consumer_harm": False}, at=8)
+    assert UPDATE not in _owed(incident)  # the withdrawal is owed instead
 
 
 def test_withdrawing_a_detailed_report_means_finalising_it(db_session, monkeypatch):

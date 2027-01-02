@@ -64,6 +64,7 @@ from ..services import (
     clock_service,
     dashboard_service,
     deadline_service,
+    dora_form_service,
     draft_service,
     duty_service,
     erasure_service,
@@ -801,6 +802,9 @@ def incident_detail(
         mas_discovery=clock_service.first_detected(incident)[1] if mas_call and mas_call["state"] else None,
         # The record of a phone call is on its own card.
         drafts=[draft for draft in incident.drafts if not draft.is_call],
+        newer_reports={d.id: dora_form_service.newer_report(incident, d) for d in incident.drafts},
+        changed_lei=dora_form_service.changed_lei(incident, config),
+        lei_now=config.dora_lei,
         after=_review_after(incident, confirmed_run, now),
         missing_facts=_labelled_missing_facts(latest_run),
         open_obligations=incident_service.open_obligations(incident),
