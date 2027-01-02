@@ -1,10 +1,11 @@
 """The generic JSON webhook intake (brief item H2).
 
-Any SIEM, EDR or scanner that can sign a call the Standard Webhooks way can
-post an alert here; see webhook_auth for the signature and README for the
-contract. Only `schema_version` and `title` are required. A fact the
-classification engine needs but does not get comes back as "needs human
-input" rather than rejecting the incident.
+Any SIEM, EDR or scanner that can sign a call the Standard Webhooks way, or
+send a key, can post an alert here; see webhook_auth for both and
+docs/webhook-contract.md for the format. Only `schema_version` and `title`
+are required (and `source_reference` with a key). A fact the classification
+engine needs but does not get comes back as "needs human input" rather than
+rejecting the incident.
 """
 
 from __future__ import annotations
@@ -64,11 +65,17 @@ def _problems(exc: ValidationError) -> str:
     )
 
 
-def _claims_problem(payload: WebhookIncidentIn, source: str, now: datetime) -> str | None:
-    if payload.source_system is not None and payload.source_system != source:
+def _claims_problem(payload: WebhookIncidentIn, call: webhook_auth.Call, now: datetime) -> str | None:
+    if payload.source_system is not None and payload.source_system != call.source:
+        proof = "sent with the key" if call.message_id is None else "signed with the secret"
         return (
-            f"source_system names {payload.source_system!r}, but the call was signed with the secret "
-            f"of {source!r}; the source is the signer"
+            f"source_system names {payload.source_system!r}, but the call was {proof} of {call.source!r}; "
+            "the source is whoever that belongs to"
+        )
+    if call.message_id is None and payload.source_reference is None and not payload.test:
+        return (
+            "source_reference: required for a call that isn't signed. Without it, the same alert sent "
+            "twice would be two incidents"
         )
     for name in ("detected_at", "awareness_at"):
         claimed = getattr(payload, name)
@@ -103,7 +110,8 @@ def _handle(db: Session, headers: Mapping[str, str], body: bytes | None, setting
             message_id=exc.message_id,
             detail=str(exc),
         )
-        return _refuse(401, str(exc))
+        # Some clients hold their Basic sign-in back until they are asked for it.
+        return _refuse(401, str(exc), **{"WWW-Authenticate": 'Basic realm="Corvin webhook"'})
 
     def refused(outcome: DeliveryOutcome, code: int, detail: str, *, quarantine: bool = False) -> None:
         webhook_service.log(
@@ -124,7 +132,7 @@ def _handle(db: Session, headers: Mapping[str, str], body: bytes | None, setting
         refused(DeliveryOutcome.RATE_LIMITED, 429, detail)
         return _refuse(429, detail, **{"Retry-After": "60"})
 
-    first = webhook_service.accepted_delivery(db, call.source, call.message_id)
+    first = webhook_service.accepted_delivery(db, call.source, call.message_id) if call.message_id else None
     if first is not None:
         return _repeat(webhook_service.replay(db, first, body=body, now=now))
 
@@ -134,7 +142,7 @@ def _handle(db: Session, headers: Mapping[str, str], body: bytes | None, setting
         detail = _problems(exc)
         refused(DeliveryOutcome.INVALID, 422, detail, quarantine=True)
         return _refuse(422, detail)
-    if (problem := _claims_problem(payload, call.source, now)) is not None:
+    if (problem := _claims_problem(payload, call, now)) is not None:
         refused(DeliveryOutcome.INVALID, 422, problem, quarantine=True)
         return _refuse(422, problem)
 
@@ -169,18 +177,20 @@ def _handle(db: Session, headers: Mapping[str, str], body: bytes | None, setting
     status_code=status.HTTP_201_CREATED,
     responses={
         200: {"description": "A replay of an accepted message, or a repeat of an alert already received"},
-        401: {"description": "No valid signature from a configured source, or a stale timestamp"},
+        401: {"description": "No valid signature or key of a configured source, or a stale timestamp"},
         413: {"description": "Over WEBHOOK_MAX_BODY_BYTES"},
         422: {"description": "Invalid payload (kept in the delivery log for a person to look at)"},
         429: {"description": "Over the source's calls a minute"},
     },
 )
 async def receive_incident(request: Request, db: Session = Depends(get_db)) -> JSONResponse:
-    """Signed alert intake.
+    """Alert intake.
 
     Sign the raw body with the source's secret the Standard Webhooks way
-    (headers `webhook-id`, `webhook-timestamp`, `webhook-signature`). The
-    incident's source is the source whose secret signed it. The sender's
+    (headers `webhook-id`, `webhook-timestamp`, `webhook-signature`). A
+    sender that can't sign sends its name and key as HTTP Basic sign-in, and
+    must then give every alert a `source_reference`. The incident's source
+    is the one whose secret or key it was. The sender's
     `detected_at` and `awareness_at` are kept as claims: the awareness time
     starts at receipt until a named person confirms or moves it.
 
@@ -207,8 +217,9 @@ def list_deliveries(
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.VIEW_AUDIT_TRAIL)),
 ) -> dict:
-    """Every webhook call, newest first: outcome, source (None when no
-    secret verified), time, body hash, and the body of an invalid payload
-    from a known source (quarantined)."""
+    """Every webhook call, newest first: outcome, source (None when it did
+    not prove one), whether it was signed or came with a key, time, body
+    hash, and the body of an invalid payload from a known source
+    (quarantined)."""
     found = webhook_service.deliveries(db, outcome=outcome, source=source, limit=limit)
     return {"deliveries": [serialize_delivery(d) for d in found]}

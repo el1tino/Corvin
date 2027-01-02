@@ -42,6 +42,15 @@ can retry safely. Bodies over `WEBHOOK_MAX_BODY_BYTES` (256 KiB) get `413`; a
 source over its limit gets `429` with `Retry-After: 60`, and the limit is
 counted in the database, so it holds across restarts and workers.
 
+A sender that can't sign is given `api_keys` (`whkey_` and at least 32 random
+letters, digits, `-` or `_`; two while one is being replaced) instead of
+`secrets`, and sends HTTP Basic sign-in in place of the three `webhook-`
+headers: its name in `WEBHOOK_SOURCES` as the user name, the key as the
+password. Such a call has no message ID, so `source_reference` is required and
+does its work: the same one again is the same incident. A key proves who calls,
+not that the content is unchanged or the call new, so sign if you can. A call
+with any `webhook-` header is judged by its signature alone.
+
 `detected_at` and `awareness_at` are the sender's claims, kept as
 `claimed_detected_at` and `claimed_awareness_at` next to `received_at`. The
 incident's `awareness_at` starts at `received_at`; `detected_at` is the claim,
@@ -55,14 +64,14 @@ Singapore's laws don't ask when a firm became aware, so there `awareness_at`
 stays empty, and `detected_at` is the earliest of the two claims and receipt.
 
 With `"test": true` a call is checked like any other and answers `200` with
-the `source` it was signed by, and no incident is opened. `unknown_facts` in
+the `source` it came from, and no incident is opened. `unknown_facts` in
 an answer names the facts Corvin does not have, such as a misspelled one: they
 are kept, but decide nothing.
 
 Every call is logged with its outcome (`accepted`, `duplicate`, `test`,
-`unauthorized`, `invalid`, `too_large`, `rate_limited`), the source that
-signed it (none when no secret verified), the time and the SHA-256 of the
-body. An invalid payload from a known source is kept for a person to look at;
+`unauthorized`, `invalid`, `too_large`, `rate_limited`), the source it came
+from (none when it proved none), whether that source signed it (`signed`), the
+time and the SHA-256 of the body. An invalid payload from a known source is kept for a person to look at;
 nothing else of a call is kept beyond its hash. Compliance and admins read the
 log on the Audit page and with `GET /api/webhook-deliveries` (`outcome`,
 `source`, `limit`).

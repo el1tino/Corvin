@@ -124,5 +124,8 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   is adequate for a single-instance MVP and called out in code.
 - The webhook's per-source limit counts in the database without a lock, so
   a burst arriving at once on several workers can overshoot it slightly.
-  Calls that fail the signature check are logged but not limited: put a
+  Calls without a good signature or key are logged but not limited: put a
   reverse proxy limit in front of the endpoint if it faces the internet.
+- Elastic and Microsoft Sentinel can't sign their alerts, so they send a key.
+  That shows who sent an alert, not that nobody changed it on the way, so it is
+  only as safe as the https connection and the place the key is kept.

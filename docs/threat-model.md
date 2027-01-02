@@ -13,7 +13,7 @@ open. Updated 22 December 2026.
 - **Decisions and evidence.** Classifications, who confirmed them,
   deadlines, submitted notifications and authority receipts. Their value
   depends on nobody being able to change them quietly.
-- **Secrets.** The JWT key, webhook secrets, the checkpoint signing key or
+- **Secrets.** The JWT key, webhook secrets and keys, the checkpoint signing key or
   signer token, and the daily check's token.
 
 ## Who might attack
@@ -29,7 +29,7 @@ open. Updated 22 December 2026.
 ## Where the trust boundaries are
 
 - **Into Corvin:**
-  - alert sources post signed webhooks;
+  - alert sources post signed webhooks, or send a key if they can't sign;
   - browsers use a session cookie, and API clients use a bearer token.
 - **Out of Corvin:**
   - the database;
@@ -41,7 +41,7 @@ open. Updated 22 December 2026.
 
 | Threat | What Corvin does | What is still open |
 |---|---|---|
-| Forged, replayed or oversized alerts | A secret per source and a timestamped signature; replays are refused, and a duplicate alert returns the existing incident. The source comes from whichever secret verified, never from the payload. There is a size limit, invalid payloads are quarantined, and limits are set per source. | |
+| Forged, replayed or oversized alerts | A secret per source and a timestamped signature; replays are refused, and a duplicate alert returns the existing incident. The source comes from whichever secret verified, never from the payload. There is a size limit, invalid payloads are quarantined, and limits are set per source. | A source that can't sign (Elastic, Sentinel) sends a key with every call. Whoever gets that key can send alerts under its name until it is replaced; the Audit page marks these calls as not signed. |
 | Hostile text inside an alert | It is plain text everywhere: pages escape it and a strict Content Security Policy blocks inline script, PDF and Word exports open no file or address named in it, Slack gets it without mentions or links, and in a draft it cannot start a section or fill in a field. Reportability is decided by rules, and no AI reads the text. | Spreadsheet formula escaping only matters if a CSV export is added. |
 | Password guessing or a stolen password | bcrypt hashes. An account locks after repeated failures, and attempts from one address are capped. Sessions last 8 hours and end at logout, at a password reset and when an account is deactivated. | No two-factor sign-in yet. |
 | Requests forged from another site | The cookie is SameSite=Lax, form posts get an origin check, and framing is blocked. | No CSRF tokens (the origin check covers form posts). |
@@ -77,7 +77,7 @@ checkpoints in its log. A changed or shortened past no longer fits those.
 
 1. Treat the breach as an incident. It may itself be reportable under DORA
    and GDPR.
-2. Rotate every secret: the JWT key, webhook secrets, both database
+2. Rotate every secret: the JWT key, webhook secrets and keys, both database
    passwords, the signer token and
    key (see [audit-signer.md](audit-signer.md)).
 3. Verify the trail against checkpoints held outside the breached hosts.

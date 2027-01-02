@@ -31,12 +31,17 @@ class WebhookIncidentIn(BaseModel):
     source_system: str | None = Field(
         default=None,
         description=(
-            "Optional. The source is the one whose secret signed the call; if this is given it must "
-            "name that source, or the call is refused"
+            "Optional. The source is the one whose secret signed the call, or whose key came with it; "
+            "if this is given it must name that source, or the call is refused"
         ),
     )
     source_reference: str | None = Field(
-        default=None, max_length=200, description="The sending system's own event/alert ID, for correlation"
+        default=None,
+        max_length=200,
+        description=(
+            "The sending system's own event/alert ID: the same one again is the same incident. Required "
+            "for a call that comes with a key instead of a signature"
+        ),
     )
     detected_at: Time | None = Field(
         default=None, description="The sender's detection time, kept as its claim; not after receipt"
