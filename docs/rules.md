@@ -21,7 +21,7 @@ the rules against the official texts and your national law before real use.
 | GDPR, Regulation (EU) 2016/679 | 25 May 2018 | The articles named here, 22 December 2026 |
 | FCA Handbook SUP 15.18, made by FCA 2026/6 | 18 March 2027 | Yes, with the guidance FG26/3, 1 January 2027 |
 | PRA Rulebook, Regulatory Reporting 25, made by PRA 2026/7 | 18 March 2027 | Yes, with the expectations in SS1/26, 1 January 2027 |
-| Singapore, MAS Notice FSM-N05 for banks | 10 May 2024 | Yes, with the circular MAS/TCRS/2025/08 and MAS's FAQ, 1 January 2027 |
+| Singapore, MAS Notices FSM-N03, FSM-N05, FSM-N13 and FSM-N21 | 10 May 2024; 6 November 2024 for digital payment token services (FSM-N13) | Yes, the one for banks with the circular MAS/TCRS/2025/08 and MAS's FAQ on 1 January 2027, the other three on 2 January 2027 |
 | Singapore, Personal Data Protection Act 2012, Part 6A | 1 February 2021 | Yes, with the Notification of Data Breaches Regulations 2021 and the PDPC's guidelines of 29 April 2026, 1 January 2027 |
 
 The official texts come from the EU Publications Office
@@ -148,20 +148,24 @@ limit in days ends with its last day in London.
 
 ## Singapore incident reporting
 
-MAS has a notice for each kind of firm it regulates; Corvin has the one for
-banks. It sets no figures, so a person answers each question.
+MAS has a notice for each kind of firm it regulates. Corvin has those for
+insurers (FSM-N03), banks (FSM-N05), payment systems and digital payment
+tokens (FSM-N13) and capital markets firms (FSM-N21). They say the same in the
+same paragraphs, so the rules below name only the paragraph. They set no
+figures, so a person answers each question.
 
 | Rule | Source | Tests |
 |---|---|---|
-| `mas_incident.malfunction_or_security_incident`: a critical system failed or there was a security breach; needed for every report | Notice FSM-N05 paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
-| `mas_incident.operations`: a severe and widespread impact on the firm's operations | Notice FSM-N05 paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
-| `mas_incident.customers`: it materially impacts the service to customers | Notice FSM-N05 paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
-| All three deadlines run from discovering the incident, which Corvin takes as detecting it. They show before the decision too, and no weekend or holiday moves one | Notice FSM-N05 paragraphs 7 and 8, MAS's FAQ answer 14 | `test_mas_clock.py::test_the_hour_the_day_and_the_fortnight_run_from_discovery`, `test_mas_clock.py::test_no_weekend_or_holiday_moves_one`, `test_sg_deadlines.py::test_the_deadlines_show_from_the_first_minute_as_provisional` |
-| Where the firm only ascertained later that the incident meets the criteria, they run from then, once a second person agreed | Notice FSM-N05 paragraph 7, MAS's FAQ answer 12, and the owner's [decision](decisions.md) | `test_sg_deadlines.py::test_a_later_discovery_counts_once_a_second_person_agrees` |
-| `mas_call`: by phone, as soon as possible and within 1 hour. It waits for no classification and no approval; a second person checks the record afterwards | Notice FSM-N05 paragraph 7 | `test_mas_call.py::test_it_is_recorded_before_any_decision_and_checked_afterwards` |
+| Which notice a firm is under, and which firms each one covers | Paragraph 1 of each notice. Left out: firms with another payment licence (FSM-N13 doesn't name them), and exchanges, clearing houses, trade repositories and benchmark firms (FSM-N21 paragraph 7 points to other regulations) | `test_sg_settings.py::test_a_firm_with_a_notice_is_under_mas_and_the_pdpa_only`, `test_sg_settings.py::test_a_firm_type_says_whom_its_notice_covers`, `test_sg_deadlines.py::test_each_kind_of_firm_reads_its_own_notice` |
+| `mas_incident.malfunction_or_security_incident`: a critical system failed or there was a security breach; needed for every report | Notices, paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
+| `mas_incident.operations`: a severe and widespread impact on the firm's operations | Notices, paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
+| `mas_incident.customers`: it materially impacts the service to customers | Notices, paragraph 2 | `test_sg_deadlines.py::test_an_incident_is_reportable_for_what_it_is_and_what_it_does` |
+| All three deadlines run from discovering the incident, which Corvin takes as detecting it. They show before the decision too, and no weekend or holiday moves one | Notices, paragraphs 7 and 8, MAS's FAQ answer 14 | `test_mas_clock.py::test_the_hour_the_day_and_the_fortnight_run_from_discovery`, `test_mas_clock.py::test_no_weekend_or_holiday_moves_one`, `test_sg_deadlines.py::test_the_deadlines_show_from_the_first_minute_as_provisional` |
+| Where the firm only ascertained later that the incident meets the criteria, they run from then, once a second person agreed | Notices, paragraph 7, MAS's FAQ answer 12, and the owner's [decision](decisions.md) | `test_sg_deadlines.py::test_a_later_discovery_counts_once_a_second_person_agrees` |
+| `mas_call`: by phone, as soon as possible and within 1 hour. It waits for no classification and no approval; a second person checks the record afterwards | Notices, paragraph 7 | `test_mas_call.py::test_it_is_recorded_before_any_decision_and_checked_afterwards` |
 | Whom to call, and what to say | Circular MAS/TCRS/2025/08 paragraphs 5 and 6 | `test_mas_call.py::test_whom_to_call_follows_mas_office_hours`, `test_mas_call.py::test_the_sheet_fills_in_what_corvin_knows` |
 | `mas_initial`: within 24 hours, for an incident discovered since 1 February 2026. This is MAS's guidance; the notice has no such limit, and the page says so | Circular MAS/TCRS/2025/08 paragraph 8 | `test_mas_clock.py::test_the_initial_report_has_a_limit_since_february_2026`, `test_mas_clock.py::test_each_deadline_names_its_source` |
-| `mas_final`: within 14 days, or the later day that MAS allowed, once a second person agreed | Notice FSM-N05 paragraph 8 | `test_sg_deadlines.py::test_a_later_final_report_that_mas_allowed`, `test_mas_clock.py::test_a_later_day_that_mas_allowed` |
+| `mas_final`: within 14 days, or the later day that MAS allowed, once a second person agreed | Notices, paragraph 8 | `test_sg_deadlines.py::test_a_later_final_report_that_mas_allowed`, `test_mas_clock.py::test_a_later_day_that_mas_allowed` |
 
 ### Personal data breaches in Singapore
 
@@ -279,7 +283,7 @@ MAS-Tx.
 |---|---|---|
 | The form has these fields, tables and lists, with these names, in this order | Circular MAS/TCRS/2025/08 paragraph 7, and the template | `test_mas_form.py::test_the_form_has_every_field_of_the_template_in_its_order`, `test_mas_form.py::test_the_tables_have_the_templates_columns_and_rows`, `test_mas_form.py::test_the_lists_to_choose_from_are_as_long_as_mas_has_them` |
 | The initial report needs part A, and takes what is known of part B. The final one needs both | Circular MAS/TCRS/2025/08 paragraph 7, and the template | `test_mas_form.py::test_the_initial_report_asks_for_part_a`, `test_mas_form.py::test_what_is_known_of_part_b_goes_into_the_initial_report_too`, `test_mas_form.py::test_the_final_report_asks_for_both_parts` |
-| MAS was notified when it was phoned, and the time of discovery is the one the deadlines run from | Notice FSM-N05 paragraph 7, and the template's A2.3 | `test_mas_form.py::test_the_notification_is_the_recorded_phone_call`, `test_mas_form.py::test_the_time_of_discovery_is_the_one_the_deadlines_run_from` |
+| MAS was notified when it was phoned, and the time of discovery is the one the deadlines run from | Notices, paragraph 7, and the template's A2.3 | `test_mas_form.py::test_the_notification_is_the_recorded_phone_call`, `test_mas_form.py::test_the_time_of_discovery_is_the_one_the_deadlines_run_from` |
 | The initial report is asked for since 1 February 2026 | Circular MAS/TCRS/2025/08 paragraph 8 | `test_mas_form.py::test_before_february_2026_mas_expected_no_initial_report` |
 | Part C, the technical traces of a cyber attack, stays on MAS's own file | Circular MAS/TCRS/2025/08 paragraph 7, and the template | `test_mas_form.py::test_the_page_leaves_part_c_to_mas_own_file` |
 

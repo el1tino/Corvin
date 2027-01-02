@@ -137,9 +137,17 @@ SOURCES: dict[str, list[tuple[str, str]]] = {
         ),
     ],
     MAS_INCIDENT: [
-        (
-            "Notice FSM-N05 for banks",
-            "https://www.mas.gov.sg/regulation/notices/notice-fsm-n05",
+        *(
+            (
+                f"Notice {number} for {firms}",
+                f"https://www.mas.gov.sg/regulation/notices/notice-{number.lower()}",
+            )
+            for number, firms in (
+                ("FSM-N03", "insurers"),
+                ("FSM-N05", "banks"),
+                ("FSM-N13", "payment systems and digital payment tokens"),
+                ("FSM-N21", "capital markets firms"),
+            )
         ),
         (
             "Circular MAS/TCRS/2025/08",

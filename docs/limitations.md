@@ -36,11 +36,21 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   person has to notice the others, which the incident page lists.
 - A UK firm is under the UK's own GDPR. Corvin works from the EU's text and
   links to it, and the UK's has not been compared with it yet.
-- In Singapore Corvin has MAS's notice for banks (FSM-N05). MAS has one for
-  each kind of firm it regulates, and the others have not been read: an
-  insurer, a payment firm or a capital markets firm gets no MAS deadlines.
-  The changes that MAS proposed in June 2026 (consultation P012-2026) are not
-  in either: no final version was out on 1 January 2027.
+- In Singapore Corvin has four of MAS's twelve notices: for insurers
+  (FSM-N03), banks (FSM-N05), payment systems and digital payment tokens
+  (FSM-N13) and capital markets firms (FSM-N21). The others have not been
+  read, so for example a finance company, a money broker or a financial
+  adviser gets no MAS deadlines.
+- The notice for payment firms covers designated payment systems and digital
+  payment token services. MAS's FAQ says that it covers all licensees; the
+  notice itself does not say so, and Corvin follows the notice. Another firm
+  with a payment licence should ask MAS which rules it is under.
+- Exchanges, clearing houses, trade repositories and benchmark firms are under
+  the notice for capital markets firms, but for some incidents it points to
+  other regulations (paragraph 7), which have not been read. Corvin doesn't
+  offer them as a kind of firm.
+- The changes that MAS proposed in June 2026 (consultation P012-2026) are not
+  in: no final version was found on 2 January 2027.
 - For a firm in Singapore Corvin does not cover MAS's separate form for fraud
   and suspicious activity (due within 5 working days), the duties of owners
   of critical information infrastructure to the Cyber Security Agency, or the

@@ -1,7 +1,8 @@
 # Plan: Corvin for Singapore firms
 
 Status: approved on 1 January 2027, with both recommendations under "Decided by
-the owner", and built in the six steps below. What is under "To check before it
+the owner", and built in the six steps below. Insurers, payment firms and
+capital markets firms followed on 2 January 2027. What is under "To check before it
 ships" is still open and stands in [limitations](../limitations.md).
 
 ## Why
@@ -85,7 +86,7 @@ Each of these goes into `limitations.md`.
                        Personal Data Protection Act (PDPA)
 
 The firm types come from MAS's own list of twelve, each with its notice
-number. A type is offered once its notice has been read; today that is banks.
+number. A type is offered once its notice has been read.
 "Not regulated by MAS" is offered too, and brings the PDPA only.
 
 ### Must MAS be told?
@@ -201,14 +202,17 @@ Say so if any of these is wrong:
 
 ## To check before it ships
 
-- **The other eleven notices.** Only the one for banks has been read. MAS's
-  FAQ describes the same hour and the same 14 days for all twelve, but that
-  is not their own text. Payment firms (FSM-N13), insurers (FSM-N03) and
-  capital markets firms (FSM-N21) matter most.
+- **The other eight notices.** Those for banks (FSM-N05), insurers (FSM-N03),
+  payment firms (FSM-N13) and capital markets firms (FSM-N21) have been read.
+  MAS's FAQ describes the same hour and the same 14 days for all twelve, but
+  that is not their own text.
+- **The regulations behind the notice for capital markets firms.** For some
+  incidents it points exchanges, clearing houses, trade repositories and
+  benchmark firms to other regulations (paragraph 7).
 - **Digital token service providers** have a newer notice (FSM-N30) that the
   FAQ does not list yet.
 - **MAS's proposed changes** of June 2026 (consultation P012-2026). No final
-  version was found on 1 January 2027. They are meant to start 12 months
+  version was found on 2 January 2027. They are meant to start 12 months
   after they are final, and would come in as a new version with its own date.
 - **The PDPC's online form.** The law says what it must contain; the form
   itself has not been seen.
@@ -275,7 +279,10 @@ Read on 1 January 2027, the MAS and Statutes Online documents as downloaded
 by the owner.
 
 - MAS, [Notice FSM-N05](https://www.mas.gov.sg/regulation/notices/notice-fsm-n05)
-  on technology risk management for banks, in force since 10 May 2024
+  on technology risk management for banks, in force since 10 May 2024, and
+  the same for [insurers](https://www.mas.gov.sg/regulation/notices/notice-fsm-n03),
+  [payment firms](https://www.mas.gov.sg/regulation/notices/notice-fsm-n13) and
+  [capital markets firms](https://www.mas.gov.sg/regulation/notices/notice-fsm-n21)
 - MAS, [Circular MAS/TCRS/2025/08](https://www.mas.gov.sg/regulation/circulars/circular-on-financial-institution-incident-reporting)
   on incident reporting, 16 December 2025
 - MAS, [Incident Reporting Template](https://www.mas.gov.sg/regulation/forms-and-templates/incident-reporting-template),

@@ -1,7 +1,7 @@
 version: 1
 framework: mas_incident
 applies_from: 2024-05-10  # the effective date of MAS's notices
-title: "Relevant incident under MAS's Notices on Technology Risk Management (banks: FSM-N05, paragraph 2)"
+title: "Relevant incident under MAS's Notices on Technology Risk Management (paragraph 2 of each)"
 disclaimer: >
   The notices set no figures. A relevant incident is a system malfunction or
   an IT security incident that has a severe and widespread impact on the

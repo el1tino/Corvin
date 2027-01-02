@@ -1,6 +1,7 @@
 """Singapore's financial regulator MAS: the time limits of its Notices on
-Technology Risk Management (for banks FSM-N05, in force since 10 May 2024)
-and of its circular MAS/TCRS/2025/08.
+Technology Risk Management (in force since 10 May 2024) and of its circular
+MAS/TCRS/2025/08. There is a notice for each kind of firm (app/laws.py), with
+the same limits in the same paragraphs.
 
 - Phone call: as soon as possible, within 1 hour of discovering the incident
   (notice, paragraph 7).

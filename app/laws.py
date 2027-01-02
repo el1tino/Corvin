@@ -109,6 +109,24 @@ class SgFirm:
 
 SG_FIRMS: dict[str, SgFirm] = {
     "sg_bank": SgFirm("Bank in Singapore", "FSM-N05"),
+    "sg_insurer": SgFirm(
+        "Insurer licensed in Singapore, other than a captive or marine mutual insurer", "FSM-N03"
+    ),
+    # MAS's FAQ says "all licensees" for this one. The notice itself covers
+    # only these, so any other firm with a payment licence is left out.
+    "sg_payment_firm": SgFirm(
+        "Designated payment system operator or settlement institution, or digital payment token service "
+        "provider, in Singapore",
+        "FSM-N13",
+    ),
+    # The notice also covers exchanges, clearing houses, trade repositories
+    # and benchmark firms. For some of their incidents it points to other
+    # regulations (paragraph 7), which have not been read.
+    "sg_capital_markets_firm": SgFirm(
+        "Capital markets services licence holder, or approved trustee of a collective investment scheme, "
+        "in Singapore",
+        "FSM-N21",
+    ),
     "sg_other": SgFirm("Organisation in Singapore not regulated by MAS", None),
 }
 

@@ -850,7 +850,7 @@ def put_off_final_report(
     because it can't be sent within 30 working days: give the day it will be,
     at most 60 after it was resolved (SUP 15.18.9R(2), Regulatory Reporting
     25.4(2)). In Singapore, because MAS allowed a longer period than 14 days
-    (Notice FSM-N05, paragraph 8). It moves a deadline later, so a second
+    (paragraph 8 of its notices). It moves a deadline later, so a second
     person has to agree; the check is returned. An earlier day than the one
     agreed before applies at once."""
     permissions.require(actor, Action.EDIT_FACTS)
