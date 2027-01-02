@@ -95,15 +95,20 @@ def told(
     incident: Incident, run: ClassificationRun, profile: Mapping[str, Any], stage: str
 ) -> tuple[list[str], str]:
     """Which of the two regulators gets this report, and where that comes
-    from. While nobody has said whose soundness is at risk, both do."""
+    from. While nobody has said whose soundness is at risk, both do. One that
+    has an earlier report gets the later ones too (SUP 15.18.8R and 15.18.9R,
+    Regulatory Reporting 25.3 and 25.4)."""
     firm = UK_FIRMS.get(profile.get("entity_type") or "")
     both = ("FCA", "PRA") if firm is not None and firm.pra else ("FCA",)
     triggers = _triggers(incident, run, stage)
     for_rule = {rule: _TRIGGERS[rule][1] for rule in triggers}
     if _SOUNDNESS in for_rule and incident.facts.get(OWN_SOUNDNESS) is False:
         for_rule[_SOUNDNESS] = ("FCA",)
+    get_it = {a for them in for_rule.values() for a in them}
+    for report in duty_service.uk_reports(incident, UK_FIRST, UK_UPDATE):
+        get_it |= uk_form.sent_to(report.content)
     asked = OWN_SOUNDNESS not in uk_service.not_asked(profile, incident.facts)
-    return [a for a in both if any(a in them for them in for_rule.values())], "Facts" if asked else "Corvin"
+    return [a for a in both if a in get_it], "Facts" if asked else "Corvin"
 
 
 def _from_records(

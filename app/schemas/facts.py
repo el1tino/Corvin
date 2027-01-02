@@ -360,7 +360,7 @@ FACT_FIELDS: tuple[FactField, ...] = (
         _UK,
         decides=False,
         advice="The PRA asks about your firm alone. Answer No if only others in the market are at risk: the "
-        "report then goes to the FCA only.",
+        "report then goes to the FCA only, unless the PRA already has one.",
     ),
     FactField(
         "uk_market_risk",

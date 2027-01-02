@@ -190,11 +190,14 @@ def test_the_settings_page_shows_a_singapore_firm_its_own_choices(app_client):
 
 
 def test_a_singapore_profile_has_no_other_countrys_questions():
-    sg = profile_service.fields({**SG_BANK, "uk_payment_services": True, "nis2_identified_entity": True})
+    sg = profile_service.fields(
+        {**SG_BANK, "uk_payment_services": True, "nis2_identified_entity": True, "nis2_trust_services": True}
+    )
     assert sg == {
         "entity_type": "sg_bank",
         "member_state": "SG",
         "nis2_identified_entity": False,
+        "nis2_trust_services": False,
         "regimes": ["mas_incident", "pdpa"],
         "nis2_override_reason": "",
     }

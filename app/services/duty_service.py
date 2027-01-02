@@ -415,7 +415,7 @@ def _changes_untold(incident: Incident, run: ClassificationRun) -> list[str]:
         found.append("the incident is resolved")
     if uk_thresholds(run) - uk_thresholds(clock_service.decision_at(incident, sent_at(last))):
         found.append("it meets a threshold that it did not meet before")
-    elif incident.facts.get(OWN_SOUNDNESS) is True and uk_form.ONLY_TO_THE_FCA in last.content.splitlines():
+    elif incident.facts.get(OWN_SOUNDNESS) is True and uk_form.sent_to(last.content) == {"FCA"}:
         found.append("the PRA must be told as well")
     origin = (incident.uk_form or {}).get("origin")
     told = any(line in last.content for line in uk_form.ORIGIN_NAMED)

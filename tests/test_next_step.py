@@ -200,7 +200,7 @@ def test_facts_of_a_regime_that_does_not_apply_are_folded_away_but_kept(client):
     incident_id = _create(client, facts={**MAJOR, "severe_operational_disruption": True})
     page = client.get(f"/incidents/{incident_id}").text
     form = page.split(f'action="/incidents/{incident_id}/facts"')[1].split("</form>")[0]
-    folded = re.search(r"<details[^>]*>\s*<summary>NIS2.*?</details>", form, re.S)
+    folded = re.search(r"<details[^>]*>\s*<summary>NIS2.*?</fieldset>\n</details>", form, re.S)
     assert folded and 'name="severe_operational_disruption"' in folded.group(0)
     assert not re.search(r"<summary>(DORA|GDPR)", form)
 

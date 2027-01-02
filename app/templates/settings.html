@@ -129,7 +129,7 @@
     </dl>
     {% if applicability_configured %}
     <div class="field{{ ' field-error' if 'reason' in errors }}">
-      <label for="reason">Reason for a change that stops a regime or the repeat check</label>
+      <label for="reason">Reason for a change that stops a regime, the repeat check or the 24 hours for trust services</label>
       <textarea id="reason" name="reason" maxlength="5000" rows="2" aria-describedby="reason-help">{{ values.get('reason', '') }}</textarea>
       {% if 'reason' in errors %}
         <p class="field-msg error" id="reason-help">{{ errors.reason }}</p>
