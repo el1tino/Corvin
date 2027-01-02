@@ -8,7 +8,7 @@ from ..auth.deps import api_permission
 from ..database import get_db
 from ..models import CustomerConfig, Draft, Incident, User
 from ..schemas.incident import AuthorityAnswerIn, DraftApproveIn, DraftGenerateIn, DraftUpdateIn, SubmissionIn
-from ..services import draft_service
+from ..services import dora_form_service, draft_service
 from ..services.permissions import Action
 from .deps import get_customer_config, get_incident_or_404
 from .serializers import serialize_draft
@@ -68,12 +68,14 @@ def start_correction_endpoint(
     db: Session = Depends(get_db),
     user: User = Depends(api_permission(Action.START_CORRECTION)),
 ) -> dict:
-    """Start a correction of a submitted draft as a new version."""
+    """Start a correction of a submitted draft as a new version. Under DORA
+    `newer_report_id` names the report it should have been, if this is not it."""
+    newer = dora_form_service.newer_report(draft.incident, draft)
     try:
         correction = draft_service.start_correction(db, draft, actor=user)
     except draft_service.DraftNotAllowedError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-    return serialize_draft(correction)
+    return {**serialize_draft(correction), "newer_report_id": newer.id if newer else None}
 
 
 @router.post("/{draft_id}/approve")

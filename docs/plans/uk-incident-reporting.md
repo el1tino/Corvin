@@ -135,8 +135,8 @@ Sources: SUP 15.18.6R(1); FG26/3 chapters 3 and 4; PRA Regulatory Reporting
   reminder if nobody has decided 24 hours after detection. The text says that
   this is Corvin's reminder, not a legal limit.
 - **An update** is owed, and blocks closing the incident, when the incident
-  is resolved after the first report was sent, or when a new threshold is
-  met. It has no date. Anyone who may write reports can send one at any time,
+  is resolved after the first report was sent, when a new threshold is met,
+  or when its origin is found. It has no date. Anyone who may write reports can send one at any time,
   and the page lists the regulators' examples of a significant change. If the
   incident was resolved before the first report, none is owed.
 - **The final report** is due at the end of the 30th working day after the

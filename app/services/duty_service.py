@@ -30,8 +30,9 @@ Under the UK's rules for operational incidents, a firm that sends the
 detailed report:
 
 - updates it after a significant change, and once the incident is resolved
-  (FCA SUP 15.18.8R, PRA Regulatory Reporting 25.3). Corvin sees two of
-  those changes for itself: it is resolved, or it meets another threshold;
+  (FCA SUP 15.18.8R, PRA Regulatory Reporting 25.3). Corvin sees three of
+  those changes for itself: it is resolved, it meets another threshold, or
+  its origin is found;
 - finishes it, which also withdraws it (FCA PS26/2, chapter 2), so Corvin
   asks when the incident was resolved. That last report says what the review
   after the incident found (SUP 15 Annex 15.1R), so the review comes first.
@@ -397,6 +398,10 @@ def _changes_untold(incident: Incident, run: ClassificationRun) -> list[str]:
         found.append("the incident is resolved")
     if uk_thresholds(run) - uk_thresholds(clock_service.decision_at(incident, sent_at(last))):
         found.append("it meets a threshold that it did not meet before")
+    origin = (incident.uk_form or {}).get("origin")
+    told = any(line in last.content for line in uk_form.ORIGIN_NAMED)
+    if origin not in (None, uk_form.ORIGIN_UNKNOWN) and not told:
+        found.append("the origin is now known")
     return found
 
 

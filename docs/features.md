@@ -193,6 +193,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     reference or receipt. The follow-up clocks run from the authority's
     time. A rejection opens that deadline again until a correction is sent;
     the clocks that run from the rejected report keep running from it.
+    Starting a correction of an older DORA report points to the latest one,
+    which is the one to correct.
 18. **A sender only claims its times.** The detection and awareness times an
     alert carries are kept as the sender's claims next to the moment it
     arrived. The awareness time starts at receipt until a named person
@@ -309,8 +311,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     whether the incident risks intolerable harm to consumers, or the firm's
     soundness or the market. A reportable incident has its first report due 24 hours after
     that decision, as the regulators expect, or 4 hours after detection for
-    payment services. When it is resolved, or meets another threshold, an
-    update is owed. The final report is due 30 working days after the day it was
+    payment services. When it is resolved, meets another threshold, or its
+    origin is found, an update is owed. The final report is due 30 working days after the day it was
     resolved; a later day takes a reason and a second person. A small firm
     sends one short report. Each report is the regulators' own form, asked
     once and filled in as far as Corvin knows, and the page says which of

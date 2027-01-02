@@ -17,7 +17,7 @@ from ..drafting import dora_form
 from ..drafting.dora_form import FIGURES, NO_IMPACT, NOT_AVAILABLE
 from ..drafting.form import NO, YES, Entry, FormField
 from ..drafting.generator import quoted
-from ..models import ClassificationRun, CustomerConfig, DraftStage, Incident
+from ..models import ClassificationRun, CustomerConfig, Draft, DraftStage, Incident
 from ..plain_text import number_text, readable
 from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, stored_time
 from . import clock_service, duty_service
@@ -79,6 +79,46 @@ def initial_reference(incident: Incident) -> str | None:
         if first is not None and draft.stage is DraftStage.DORA_INITIAL and draft.submitted_at == first:
             return draft.authority_reference
     return None
+
+
+# --- what was sent already ------------------------------------------------------------
+
+
+def _sent_reports(incident: Incident) -> list[Draft]:
+    """The DORA reports the authority got, earliest first."""
+    order = list(dora_form.REPORTS)
+    found = [d for d in incident.drafts if d.stage.value in order and clock_service.stands(incident, d)]
+    return sorted(found, key=lambda d: (d.submitted_at, order.index(d.stage.value), d.version))
+
+
+def newer_report(incident: Incident, draft: Draft) -> Draft | None:
+    """The latest report, when `draft` is an older one: a correction is a new
+    version of the latest report and holds everything in it (ESA operational
+    instructions, 16 September 2026, point 5). That is guidance, so it is
+    only pointed out.
+
+    None for a report the authority rejected, until that one is sent again:
+    its deadline stays open until then.
+    """
+    sent = _sent_reports(incident)
+    if draft not in sent or draft is sent[-1]:
+        return None
+    later = sent[sent.index(draft) + 1 :]
+    if clock_service.answered_no(draft) and all(d.stage != draft.stage for d in later):
+        return None
+    return sent[-1]
+
+
+def changed_lei(incident: Incident, config: CustomerConfig) -> str | None:
+    """The code of the entity in the last report sent, when Settings have
+    another one now. It identifies the incident, so it stays the same until
+    the final report (the same instructions, point 6)."""
+    sent = _sent_reports(incident)
+    if not sent or any(d.stage is DraftStage.DORA_FINAL for d in sent):
+        return None
+    start = f"- **{dora_form.BY_NUMBER['1.3'].lead}** "
+    told = next((x.removeprefix(start) for x in sent[-1].content.splitlines() if x.startswith(start)), None)
+    return told if told and config.dora_lei and told != config.dora_lei else None
 
 
 def defaults(incident: Incident) -> dict[str, Any]:

@@ -31,9 +31,10 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   England's rules for payment systems and clearing houses, Lloyd's special
   arrangements, or the general duty to tell the regulators what they would
   expect to hear (FCA Principle 11, PRA Fundamental Rule 7).
-- Corvin sees two of the significant changes that call for an update to the
-  UK regulators: the incident is resolved, or it meets another threshold. A
-  person has to notice the others, which the incident page lists.
+- Corvin sees three of the significant changes that call for an update to the
+  UK regulators: the incident is resolved, it meets another threshold, or
+  someone fills in its origin on the form. A person has to notice the others,
+  which the incident page lists.
 - A UK firm is under the UK's own GDPR. Corvin works from the EU's text and
   links to it, and the UK's has not been compared with it yet.
 - In Singapore Corvin has four of MAS's twelve notices: for insurers
