@@ -115,11 +115,14 @@ The firm type in Settings decides which laws apply, and a UK firm never sees
 DORA or NIS2. Each country's own form is its own list of fields behind one
 shared form page.
 
-**What it costs.** One deployment is under EU or UK law, not both, which
+**What it costs.** One deployment is under the law of one place, which
 follows from one legal entity per deployment. Some places name the laws one
-by one and get one more name for each country. Rebuilding Corvin around
-"country packs" was left until a second country outside the EU shows what
-they would need.
+by one and get one more name for each country.
+
+**Since then.** Singapore came in the same way, with two laws of its own.
+What it shares with the UK is a list of firm types, laws that follow from the
+type, questions and settings that only its firms see, and a form page. That is
+one small table in `app/laws.py`, so "country packs" were not built.
 
 ## What the owner decided
 

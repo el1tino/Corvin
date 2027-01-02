@@ -228,7 +228,9 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     for a closed incident to be erased, naming one of three legal bases (the
     retention period ended, GDPR Art. 5(1)(e); an erasure request was upheld,
     Art. 17(1); personal data entered by mistake, Art. 5(1)(c)) and writing a
-    note, and a different person must agree; there is no emergency path.
+    note, and a different person must agree; there is no emergency path. For
+    a firm in Singapore the first and the last rest on PDPA section 25; that
+    law gives no right to have data erased.
     Any other check still open on the incident comes first, because nobody
     could answer it afterwards. Erasing clears the incident's text, facts,
     drafts and checks, destroys its audit keys, ends its reminders, and is
@@ -322,6 +324,32 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     can't be closed without a compliance user's reason. A UK firm that sends
     the detailed report writes the same on the regulators' form, and Corvin
     reminds it once the incident is resolved.
+
+30. **A bank in Singapore.** MAS wants to hear of a serious incident by phone
+    within an hour of its discovery, so the incident page opens with the time
+    left, whom to call at that hour of the day and what to say. The call
+    waits for no decision and no approval: a compliance user records it, and
+    a second person checks the record. Three questions settle whether MAS must
+    be told. They have no figures, so a person answers them, next to MAS's
+    own examples. The initial report is due 24 hours after discovery, which
+    is MAS's guidance, and the final one after 14 days; a later day that MAS
+    allowed takes a reason and a second person. Discovery is the time of
+    detection. When it only became clear later how serious the incident was,
+    that time counts once a second person agrees. Both reports follow MAS's
+    Incident Reporting Template, with the answers in its order and wording,
+    ready to copy into its Excel file.
+
+31. **Data breaches in Singapore.** The questions are the PDPA's: whether the
+    breach stayed inside the organisation, whether the data is on the
+    official list, which Corvin shows, and whether significant harm is
+    likely for another reason. It is notifiable when such harm is likely or
+    500 people are affected. No deadline runs before that decision, so
+    Corvin asks for it without delay and names the 30 days that the PDPC's
+    guidelines give for it. The PDPC is then told within three calendar
+    days, and the people affected at the same time or later. Four reasons
+    allow or order a firm not to tell them (section 26D(5) to (7)); one
+    counts once a second person agrees. The breach register also shows each
+    step of the assessment.
 
 ## More screenshots
 

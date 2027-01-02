@@ -129,11 +129,7 @@ SINGAPORE = Country(
     adjective="Singapore",
     firms=SG_FIRMS,
 )
-# Every country Corvin has firm types for, and those that can be chosen.
-# Singapore can once all the steps of docs/plans/singapore-incident-reporting.md
-# that it needs are in; then the two are one again.
-ALL_COUNTRIES = (UNITED_KINGDOM, SINGAPORE)
-COUNTRIES = (UNITED_KINGDOM,)
+COUNTRIES = (UNITED_KINGDOM, SINGAPORE)
 # Of every country: a profile has those of its own.
 PROFILE_FIELDS = tuple(field for country in COUNTRIES for field in country.profile_fields)
 
@@ -152,6 +148,13 @@ def laws_of(entity_type: str | None) -> list[str] | None:
     """The laws that follow from a firm type. None where an admin chooses."""
     chosen = firm(entity_type)
     return chosen.laws if chosen else None
+
+
+def asks_awareness(entity_type: str | None) -> bool:
+    """Whether any law of this firm counts from when it became aware of an
+    incident. Singapore's count from detecting it, or from a decision."""
+    applying = laws_of(entity_type)
+    return applying is None or any(law not in WITHOUT_AWARENESS for law in applying)
 
 
 def mismatch(entity_type: str | None, member_state: str | None) -> str | None:

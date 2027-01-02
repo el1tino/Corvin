@@ -26,6 +26,7 @@ from ..laws import (
     MAS_INCIDENT,
     PDPA,
     UK_INCIDENT,
+    asks_awareness,
     country_of,
     law_name,
     mas_notice,
@@ -300,8 +301,9 @@ def pack_text(config: CustomerConfig, *, now: datetime) -> str:
             if MAS_INCIDENT in regimes
             else ()
         ),
-        "- Write down now: when the incident was detected, when you became aware of it and when you "
-        "classified it, each with its time zone.",
+        "- Write down now: when the incident was detected"
+        + (", when you became aware of it" if asks_awareness(config.entity_type) else "")
+        + " and when you classified it, each with its time zone.",
         "- If the portal is down, phone the authority, ask which other secure way it accepts, and note who "
         f"said so and when.{_DORA_CHANNELS if eu else ''} It may ask you to send the report again through "
         "the portal later.",

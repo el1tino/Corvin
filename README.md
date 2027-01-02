@@ -9,8 +9,8 @@
 
 **The compliance system of record beside your security operations.** Corvin
 takes incidents from a SIEM, EDR or a manual form, works out whether they must
-be reported under DORA, NIS2, GDPR or the UK's rules for financial firms, runs
-the legal deadline clocks, drafts the notifications, and
+be reported under DORA, NIS2 and GDPR, or under the UK's or Singapore's rules,
+runs the legal deadline clocks, drafts the notifications, and
 keeps a tamper-evident record of decisions and actions. It does not contain or
 fix incidents: your incident-response tools keep doing that.
 
@@ -29,8 +29,8 @@ fix incidents: your incident-response tools keep doing that.
 ## At a glance
 
 - **Rules as data.** The rules of DORA (Delegated Regulation 2024/1772), NIS2,
-  GDPR and the UK's FCA and PRA live in versioned YAML, each citing its article
-  and the day it applies from.
+  GDPR, the UK's FCA and PRA, and Singapore's MAS and PDPA live in versioned
+  YAML, each citing its article and the day it applies from.
   Every result says which rules fired and which facts are still missing. A
   Rules page asks a person to compare them with the law every three months.
 - **Deadline clocks that hold up.** Each clock runs from the right legal event,
@@ -39,7 +39,8 @@ fix incidents: your incident-response tools keep doing that.
   Finnish NIS2 law.
 - **Reports on the official form.** A DORA report is the law's own numbered
   fields (Implementing Regulation 2025/302), a UK report the fields of the FCA's
-  and the PRA's online form, in their order and wording. Corvin fills in what
+  and the PRA's online form, a report to MAS those of its template, in their
+  order and wording. Corvin fills in what
   it knows, asks for the rest once and says what is missing.
 - **A second person for the risky calls.** A borderline "not reportable", a
   recorded submission, a clock override and an erasure each need someone else
@@ -65,7 +66,11 @@ fix incidents: your incident-response tools keep doing that.
 - **For UK firms too.** Banks, insurers, payment firms and every other firm the
   FCA authorises get the rules that start on 18 March 2027, with their own
   questions, deadlines and form.
-- **Tested.** Over 1,600 tests on SQLite and Postgres with 97% coverage, plus a
+- **For Singapore too.** A bank sees from the first minute that MAS wants a
+  phone call within the hour, whom to call and what to say, then MAS's two
+  reports. Data breaches follow the PDPA, also for a firm that MAS does not
+  regulate.
+- **Tested.** Over 2,000 tests on SQLite and Postgres with 98% coverage, plus a
   JavaScript cross-check of the hash format, all in CI. A table ties
   [each legal rule to its article and its test](docs/rules.md).
 
@@ -138,6 +143,13 @@ March 2027:
 | Rules | Reportable when... | Clocks | Runs from |
 |---|---|---|---|
 | **FCA and PRA** (SUP 15.18, Regulatory Reporting 25) | A service to someone outside the firm, or their data, is affected AND there is a risk of intolerable harm to consumers, or to the firm's soundness or the market. No figures: a person judges | First *as soon as practicable*: **24h** expected, **4h** for payment services · Update after a significant change · Final **30 working days** | The decision that it is reportable, detection for payment services; the final report from the day it was resolved |
+
+A firm in Singapore has these in the place of all of the above:
+
+| Rules | Reportable when... | Clocks | Runs from |
+|---|---|---|---|
+| **MAS** (Notice FSM-N05, for banks) | A critical system failed or security was breached AND operations suffer a severe and widespread impact, or the service to customers a material one. No figures: a person judges | Phone call **1h** · Initial report **24h** (MAS's guidance) · Final **14 days** | Detection, or finding out later how serious it is once a second person agrees |
+| **PDPA** (sections 26A to 26D) | Personal data breach that affects 500 people or more, or is likely to do someone significant harm | PDPC **3 calendar days** · The people affected with it or after it, if significant harm is likely | The decision that it is notifiable |
 
 One incident can be reportable under more than one regime at the same time:
 a DORA major incident can also be a GDPR personal data breach. For financial

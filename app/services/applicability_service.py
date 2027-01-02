@@ -97,7 +97,7 @@ def validate(entity_type: str | None, regimes: Iterable[str]) -> str | None:
     regimes = set(regimes)
     if laws.country_of(entity_type):
         return None  # they follow from the type
-    for country in laws.ALL_COUNTRIES:
+    for country in laws.COUNTRIES:
         own = {law for firm in country.firms.values() for law in firm.laws} - set(laws.EU_LAWS)
         if wrong := sorted(own & regimes):
             return (

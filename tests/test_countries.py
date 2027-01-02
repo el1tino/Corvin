@@ -14,8 +14,7 @@ from app.schemas.config import ENTITY_TYPES, REGIMES
 from app.services import applicability_service, profile_service
 
 STYLES = (Path(__file__).parent.parent / "app/static/style.css").read_text()
-FIRMS = [(country, name) for country in laws.ALL_COUNTRIES for name in country.firms]
-pytestmark = pytest.mark.usefixtures("singapore")
+FIRMS = [(country, name) for country in laws.COUNTRIES for name in country.firms]
 
 
 def test_the_firm_type_says_which_country_it_is():
@@ -37,7 +36,7 @@ def test_the_laws_follow_from_the_firm_type():
     assert laws.laws_of("uk_other") == ["gdpr"]
 
 
-@pytest.mark.parametrize("country", laws.ALL_COUNTRIES)
+@pytest.mark.parametrize("country", laws.COUNTRIES)
 def test_the_pages_know_how_to_hide_what_is_about_another_country(country):
     chosen = f'option[value^="{country.key}_"]:checked'
     assert STYLES.count(chosen) == 2, "one rule hides the EU's questions, one this country's"
@@ -55,7 +54,7 @@ def test_the_country_and_the_firm_type_go_together(country, name):
 
 @pytest.mark.parametrize("country, name", FIRMS)
 def test_a_profile_has_the_questions_of_its_own_country_only(country, name):
-    asked = {field for other in laws.ALL_COUNTRIES for field in other.profile_fields}
+    asked = {field for other in laws.COUNTRIES for field in other.profile_fields}
     profile = profile_service.fields({"entity_type": name, "regimes": ["dora"], **dict.fromkeys(asked, 1)})
     assert profile["regimes"] == laws.laws_of(name) and profile["member_state"] == country.code
     assert {field for field in asked if field in profile} == set(country.profile_fields)

@@ -56,7 +56,9 @@
           <p class="field-msg error" id="entity_type-help">{{ errors.entity_type }}</p>
         {% else %}
           <p class="field-msg" id="entity_type-help"><span class="eu-only">The first seven are financial entities under DORA Article 2(1).</span>
-            {% for country in countries %}<span class="{{ country.key }}-only">Which laws apply follows from the type. Also set the country below to {{ country.code }}.</span>{% endfor %}</p>
+            {% for country in countries %}<span class="{{ country.key }}-only">Which laws apply follows from the type. Also set the country below to {{ country.code }} and check the time zone.</span>{% endfor %}
+            <span class="sg-only">Corvin has the rules of MAS for banks only. Another firm that MAS regulates, such as an insurer
+              or a payment firm, has a notice of its own, and Corvin will not say when it must tell MAS.</span></p>
         {% endif %}
       </div>
       <fieldset class="field field-regimes eu-only{{ ' field-error' if 'regimes' in errors }}" aria-describedby="regimes-help">
@@ -140,10 +142,10 @@
   {% for title, fields in sections %}
   <fieldset class="card{{ only(title) }}"{% if title == report_form %} id="report-form"{% endif %}>
     {% if title == report_form %}
-    <legend><span class="eu-only">DORA report form</span><span class="uk-only">FCA/PRA report form</span>{% if singapore %}<span class="sg-only">MAS report form</span>{% endif %}</legend>
-    <p class="muted">The part of the official form (<span class="eu-only">Implementing Regulation 2025/302, Annex I</span><span class="uk-only">FCA Handbook, SUP 15 Annex 15</span>{% if singapore %}<span class="sg-only">MAS's Incident Reporting Template</span>{% endif %}) that is the same in
+    <legend><span class="eu-only">DORA report form</span><span class="uk-only">FCA/PRA report form</span><span class="sg-only">MAS report form</span></legend>
+    <p class="muted">The part of the official form (<span class="eu-only">Implementing Regulation 2025/302, Annex I</span><span class="uk-only">FCA Handbook, SUP 15 Annex 15</span><span class="sg-only">MAS's Incident Reporting Template</span>) that is the same in
       every report. The second contact can be a team.</p>
-    {% elif title == breaches and singapore %}
+    {% elif title == breaches %}
     <legend><span class="not-sg">{{ title }}</span><span class="sg-only">Personal data breaches</span></legend>
     {% else %}
     <legend>{{ title }}</legend>

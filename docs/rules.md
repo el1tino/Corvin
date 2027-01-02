@@ -148,10 +148,8 @@ limit in days ends with its last day in London.
 
 ## Singapore incident reporting
 
-Singapore is not offered in Settings until its last
-[step](plans/singapore-incident-reporting.md) is in. MAS has a notice for each
-kind of firm; Corvin has read the one for banks. It sets no figures, so a
-person answers each question.
+MAS has a notice for each kind of firm it regulates; Corvin has the one for
+banks. It sets no figures, so a person answers each question.
 
 | Rule | Source | Tests |
 |---|---|---|

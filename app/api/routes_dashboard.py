@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlencode
@@ -476,7 +475,7 @@ SHOWN_ONLY = {
     ),
     **{
         field: f"{country.key}-only"
-        for country in laws.ALL_COUNTRIES
+        for country in laws.COUNTRIES
         for field in _SETTINGS_FIELDS
         if field.startswith(f"{country.key}_")
     },
@@ -507,12 +506,6 @@ SHOWN_ONLY = {
 }
 
 
-def _offered(names: Iterable[str]) -> list[str]:
-    """Without what is for a country that cannot be chosen yet."""
-    hidden = set() if laws.SINGAPORE in laws.COUNTRIES else {"sg-only"}
-    return [name for name in names if SHOWN_ONLY.get(name) not in hidden]
-
-
 def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values: dict[str, Any] = {field: getattr(config, field) for field in _SETTINGS_FIELDS}
     values["entity_type"] = config.entity_type or ""
@@ -529,7 +522,6 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
 
 
 def _render_settings(request, db, user, config, values, errors, status_code=200):
-    offered = set(_offered(_SETTINGS_FIELDS))
     settings = get_settings()
     response = _render(
         request,
@@ -539,11 +531,7 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         checks=_check_items(user, settings_checks(db)),
         # The reason field matters only once applicability is set up.
         applicability_configured=applicability_service.for_config(config).configured,
-        sections=[
-            (title, [field for field in fields if field[0] in offered])
-            for title, fields in SETTINGS_SECTIONS
-            if _offered([title])
-        ],
+        sections=SETTINGS_SECTIONS,
         form_entity_types=dora_form.ENTITY_TYPES,
         values=values,
         errors=errors,
@@ -552,9 +540,8 @@ def _render_settings(request, db, user, config, values, errors, status_code=200)
         shown_only=SHOWN_ONLY,
         report_form=REPORT_FORM,
         breaches=BREACHES,
-        singapore=laws.SINGAPORE in laws.COUNTRIES,
         regime_labels=list(_REGIME_LABELS.items()),
-        reference_flags={name: REFERENCE_FLAGS[name] for name in _offered(REFERENCE_FLAGS)},
+        reference_flags=REFERENCE_FLAGS,
         retention_types=RETENTION_TYPES,
         max_retention_days=MAX_RETENTION_DAYS,
         # Judged on the form's values, so a re-rendered form stays consistent.
@@ -651,8 +638,14 @@ def fallback_forms(
     )
 
 
-def _asked(config: CustomerConfig) -> list[incident_view.Asked]:
-    return incident_view.asked_of(profile_service.from_config(config))
+def _new_incident_asks(config: CustomerConfig) -> dict[str, Any]:
+    """What the page for a new incident asks this firm."""
+    profile = profile_service.from_config(config)
+    return {
+        "asked": incident_view.asked_of(profile),
+        "asks_awareness": laws.asks_awareness(config.entity_type),
+        "under_mas": laws.mas_notice(profile) is not None,
+    }
 
 
 @router.get("/incidents/new")
@@ -669,7 +662,7 @@ def incident_new_page(
         typed={},
         facts={},
         error=None,
-        asked=_asked(config),
+        **_new_incident_asks(config),
     )
 
 
@@ -702,7 +695,7 @@ def incident_new_submit(
             typed=form,
             facts=_facts_from_form(form),
             error=f"Nothing saved. {exc}",
-            asked=_asked(config),
+            **_new_incident_asks(config),
         )
         response.status_code = 422
         return response
@@ -798,6 +791,8 @@ def incident_detail(
         provisional_note=clock_service.provisional_note(incident),
         no_awareness_note=clock_service.no_awareness_note(incident, provisional),
         waits_for_awareness=clock_service.waits_for_awareness(incident, profile),
+        # A time that is there stays on the page, to be corrected.
+        asks_awareness=incident.awareness_at is not None or laws.asks_awareness(profile.get("entity_type")),
         decide_first=clock_service.decide_first(incident, profile),
         uk=_uk_reports(incident, confirmed_run),
         later_final=_later_final(incident, clocks),

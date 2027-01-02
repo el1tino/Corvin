@@ -44,8 +44,6 @@ from app.services import (
 from app.services.draft_service import AlreadySubmittedError, DraftNotAllowedError
 from app.services.permissions import PermissionDenied
 
-pytestmark = pytest.mark.usefixtures("singapore")
-
 TIM = {"caller": "Cara Tan, Head of Compliance", "answered_by": "Duty Officer Lim"}
 
 

@@ -64,9 +64,9 @@ The United Kingdom is in: the FCA's and the PRA's incident reporting rules,
 which start on 18 March 2027. Comparing the UK's own GDPR with the EU's text
 is next.
 
-Singapore is being built, in the steps of its
-[plan](plans/singapore-incident-reporting.md). It is not in Settings until
-they are all in.
+Singapore is in for banks and for firms that MAS does not regulate
+([plan](plans/singapore-incident-reporting.md)). Insurers, payment firms and
+capital markets firms follow once MAS's notices for them have been read.
 
 Nothing is built for the others yet. In the order they fit best: the United
 States, then the United Arab Emirates once its rules are clearer. Each one

@@ -23,7 +23,7 @@ from ..audit.service import append_event
 from ..clocks import FrameworkClock, MasClock, UkClock
 from ..clocks.uk import in_words
 from ..clocks.utils import ensure_utc
-from ..laws import MAS_INCIDENT, UK_INCIDENT, WITHOUT_AWARENESS, law_name, mas_notice
+from ..laws import MAS_INCIDENT, UK_INCIDENT, WITHOUT_AWARENESS, asks_awareness, law_name, mas_notice
 from ..models import (
     Approval,
     ClassificationRun,
@@ -407,7 +407,9 @@ def receive_webhook_incident(
     The sender only claims its times (brief item H2). Both claims are kept;
     the awareness time starts at receipt until a named person confirms or
     moves it (confirm_awareness), and the detection time is the claimed one,
-    never later than receipt.
+    never later than receipt. A firm whose laws don't ask when it became
+    aware gets the detection time only: the earliest the sender claims, or
+    receipt.
 
     The same source_system and source_reference returns the incident that
     alert already created, logs the repeat and changes nothing on it. Two
@@ -421,6 +423,12 @@ def receive_webhook_incident(
     which takes over the source_key; the two name each other.
     """
     key = source_key(source_system, source_reference)
+    detected_at = min(claimed_detected_at, received_at) if claimed_detected_at else None
+    awareness_at: datetime | None = received_at
+    config = db.get(CustomerConfig, SINGLETON_ID)
+    if not asks_awareness(config.entity_type if config else None):
+        known = (claimed_detected_at, claimed_awareness_at, received_at)
+        detected_at, awareness_at = min(at for at in known if at is not None), None
     for _attempt in range(_DELIVERY_ATTEMPTS):
         earlier = None
         existing = _find_by_source_key(db, key) if key is not None else None
@@ -446,8 +454,8 @@ def receive_webhook_incident(
                 source_key=key,
                 raw_payload=raw_payload,
                 facts=facts,
-                detected_at=min(claimed_detected_at, received_at) if claimed_detected_at else None,
-                awareness_at=received_at,
+                detected_at=detected_at,
+                awareness_at=awareness_at,
                 received_at=received_at,
                 claimed_detected_at=claimed_detected_at,
                 claimed_awareness_at=claimed_awareness_at,
