@@ -172,7 +172,8 @@ def test_the_next_step_agrees_with_the_dashboard(client):
 def test_facts_read_like_the_form_and_list_what_is_unknown(client):
     incident_id = _create(client, facts={**MAJOR, "affected_clients_pct": 12.5})
     page = client.get(f"/incidents/{incident_id}").text
-    shown = page.split('id="facts"')[1].split("<details")[0]
+    shown = page.split('id="facts"')[1].split("Edit facts and times")[0]
+    assert shown.count("<details open>") == 1  # what is known, until someone has confirmed what it means
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", shown))
     assert "Successful, malicious and unauthorised access" in text and "Yes" in text and "No" in text
     assert "12.5" in text and "True" not in text and "affected clients pct" not in text
@@ -239,7 +240,7 @@ def test_a_reportable_incident_without_an_awareness_time_cannot_be_closed(client
     assert "Set the awareness time" in text and "No deadline is open" not in text
     page = client.get(f"/incidents/{incident_id}").text
     assert "No statutory deadline is open" not in page and "None after awareness" not in page
-    closing = re.search(r'<section class="card" id="closing".*?</section>', page, re.S).group(0)
+    closing = page.split('id="closing"')[1].split("</section>")[0]
     assert "awareness time" in closing and "<form" not in closing
 
     url = f"/api/incidents/{incident_id}/close"

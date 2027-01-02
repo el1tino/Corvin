@@ -781,7 +781,7 @@ def test_the_page_says_what_the_regulators_form_does_itself(app_client, reportab
     assert "Duration of the incident: filled in by the regulators&#39; online form." in page
     assert "Any supplementary documents: attached in the regulators&#39; online form" in page
     # Corvin counts only what it fills in itself: nothing in the last part.
-    assert "fields)" not in page.split("Incident closure")[1].split("Answer early")[0]
+    assert "Filled in by Corvin" not in page.split("Incident closure")[1]
     assert 'name="duration"' not in page and 'name="documents"' not in page
     assert "Answer early" in page
 

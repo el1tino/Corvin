@@ -359,7 +359,7 @@ def test_the_page_asks_a_person_to_confirm_and_can_take_the_senders_time(app_cli
     incident_id = _post(app_client, _payload()).json()["id"]
     _login(app_client)
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "The awareness time has not been confirmed by a person" in page
+    assert "Nobody has confirmed the awareness time" in page
     assert "Alert received" in page and "from phishing-scanner" in page
     assert 'name="use" value="claim"' in page
 
@@ -410,5 +410,5 @@ def test_an_alert_from_before_the_claims_were_kept_says_the_sender_set_its_time(
         db.commit()
     _login(app_client)
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "The sending system set it, before Corvin kept senders" in page
-    assert "It is the time the alert arrived" not in page
+    assert "The sending system set it." in page
+    assert "This is when the alert arrived" not in page

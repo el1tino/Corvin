@@ -533,30 +533,27 @@ NO_AWARENESS_NOTE = (
     "The awareness time is not recorded, so these run from detection, the earliest awareness can be."
 )
 UK_DECIDE_NOTE = (
-    "{regime} has no deadline until someone decides whether the incident is reportable, so decide as soon as "
-    "you can. Once it is found reportable, the first report is expected as soon as practicable, and within "
-    "{hours} hours of that decision."
+    "No deadline runs under {regime} until someone decides whether this is reportable, so decide as soon as "
+    "you can. If it is, the first report is expected as soon as practicable, and within {hours} hours of the "
+    "decision."
 )
 PDPA_DECIDE_NOTE = (
-    "The PDPA has no deadline until someone decides whether a breach must be reported, so decide without "
-    "delay. The PDPC expects that generally within {days} days, by {by}. That is its guideline, not a legal "
-    "limit, and if it takes longer you have to be able to explain why. Once the breach is found notifiable, "
-    "the PDPC must be told within {limit} calendar days."
+    "No deadline runs under the PDPA until someone decides whether the breach must be reported, so decide "
+    "without delay. The PDPC expects that within {days} days, by {by}: its guideline, not a legal limit, but "
+    "be ready to explain why it took longer. If the breach is notifiable, the PDPC must be told within "
+    "{limit} calendar days."
 )
 PROVISIONAL_NOTE = (
-    "No one has confirmed the classification yet, so no deadline clock runs. These are the earliest the "
-    "deadlines can fall if the incident is reportable: provisional, not a confirmed legal deadline. "
-    "Confirming the classification replaces them with the real clocks."
+    "No one has confirmed the classification yet. These are the earliest dates possible if the incident is "
+    "reportable: provisional, not a confirmed legal deadline."
 )
 CHECK_PENDING_NOTE = (
-    "The confirmed decision found these regimes not reportable, but a second person has not checked that "
-    "decision yet, or disagreed with it. Until it is settled, these are the earliest the deadlines can fall "
-    "if the regime is reportable after all: provisional, not a confirmed legal deadline."
+    "These were found not reportable, but a second person has not agreed. Until that is settled, these are "
+    "the earliest dates possible: provisional, not a confirmed legal deadline."
 )
 UNDECIDED_NOTE = (
-    "The confirmed classification left {regimes} undecided, because facts are missing. Until that is "
-    "decided, these are the earliest the deadlines can fall if it is reportable: provisional, not a "
-    "confirmed legal deadline. Add the facts, then run and confirm the classification again."
+    "Missing facts left {regimes} undecided. Add them, then run and confirm the classification again. Until "
+    "then these are the earliest dates possible: provisional, not a confirmed legal deadline."
 )
 
 

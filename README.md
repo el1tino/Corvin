@@ -173,7 +173,7 @@ the tool drafts and exports, and a person submits.
     <td width="50%"><img src="docs/screenshots/incident.png" alt="Incident page"><br>
       <sub>An incident: the time left, the next step, and every law's deadlines on one line</sub></td>
     <td width="50%"><img src="docs/screenshots/clocks.png" alt="Deadline clocks"><br>
-      <sub>Deadline clocks, each with its legal basis and the weekend rule applied</sub></td>
+      <sub>Deadline clocks, with the law behind each date one click away</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/audit-trail.png" alt="Audit trail page"><br>

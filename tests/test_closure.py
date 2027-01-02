@@ -109,7 +109,7 @@ def test_the_dashboard_offers_no_plain_close_and_refuses_one(app_client):
     incident_id = _confirmed(app_client)
     _login(app_client, "analyst")
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "Closing this incident" in page and "DORA initial notification" in page
+    assert "Close this incident" in page and "DORA initial notification" in page
     assert ">Close incident</button>" not in page
     assert "A compliance or admin user can close it" in page
     assert 'name="exception"' not in page
@@ -179,7 +179,7 @@ def test_the_dashboard_exception_form_and_the_register(app_client):
 
     page = app_client.get(f"/incidents/{incident_id}").text
     assert "Closure exception" in page and JUSTIFICATION in page
-    assert "reminders keep running until each submission is recorded" in page
+    assert "They still apply, and the reminders go on" in page
 
     register = app_client.get("/dashboard?view=exceptions").text
     assert f"/incidents/{incident_id}" in register

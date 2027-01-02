@@ -95,7 +95,7 @@ STEPS = [
         "Corvin compares the facts with the laws that apply to this bank: DORA for IT incidents and "
         "GDPR for personal data. Until then it shows the earliest day each report could be due.",
         "The classification, not run yet, above the provisional deadlines.",
-        "Run classification engine",
+        "Run classification",
     ),
     Step(
         "why", 1, "Yes, and here is why",
@@ -289,7 +289,7 @@ def photograph(browser: Browser, base: str, folder: Path) -> None:
     press(claim)
 
     classification = page.locator("#classification")
-    run = page.get_by_role("button", name="Run classification engine")
+    run = page.get_by_role("button", name="Run classification", exact=True)
     camera.take("check", classification, run)
     press(run)
     camera.take("why", classification)

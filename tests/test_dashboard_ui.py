@@ -155,7 +155,7 @@ def test_full_walkthrough_through_the_html_forms(app_client):
 
     app_client.post(f"{url}/classify", follow_redirects=False)
     page = app_client.get(url).text
-    assert "I confirm this classification" in page
+    assert "Confirm this classification as " in page
     run_id = re.search(r'name="run_id" value="([^"]+)"', page).group(1)
 
     # Editing facts invalidates the pending run.
@@ -194,7 +194,7 @@ def test_full_walkthrough_through_the_html_forms(app_client):
         follow_redirects=False,
     )
     assert "Draft%20updated" in resp.headers["location"]
-    assert "no open placeholders" in app_client.get(url).text
+    assert "open placeholder" not in app_client.get(url).text
 
     resp = app_client.post(f"{url}/drafts/{draft_id}/export", data={"fmt": "pdf"})
     assert resp.status_code == 200 and resp.content[:5] == b"%PDF-"

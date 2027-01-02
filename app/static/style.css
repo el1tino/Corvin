@@ -90,6 +90,9 @@ summary.spaced { margin-top: 12px; }
 summary + p { margin-top: 8px; }
 details + details { margin-top: 12px; }
 summary h2 { display: inline; color: var(--ink); }
+/* A whole section behind its heading. */
+.folded > summary + * { margin-top: 12px; }
+.folded > summary .muted { margin-left: 6px; }
 
 code { font-family: var(--mono); background: var(--violet-tint); padding: 1px 5px; border-radius: 3px; font-size: 0.85em; overflow-wrap: anywhere; }
 
@@ -165,6 +168,7 @@ main:focus { outline: none; }
 .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .btn-row .btn { margin-top: 0; }
 details + .btn-row { margin-top: 16px; }
+.repeats details { margin-top: 16px; }
 .btn-row + .muted { margin-top: 8px; }
 .btn-ghost-dark { color: var(--violet); }
 :is(.band, .topbar) .btn { background: var(--lavender); border-color: var(--lavender); color: var(--midnight); }
@@ -386,6 +390,8 @@ h2 + form.inline .btn { margin-top: 2px; }
 .next-plain { font-size: 1.375rem; }
 .next-basis { font-size: 0.875rem; margin: 0; max-width: 62ch; }
 .next-basis a { white-space: nowrap; }
+.next-basis summary, .next-basis summary:hover { color: var(--lavender); }
+.next-basis p { color: var(--soft-lit); margin: 4px 0 0; }
 .next-gaps h3 { margin: 0 0 6px; }
 .next-missing { list-style: none; margin: 0; padding: 0; }
 .next-missing li { position: relative; padding: 5px 0 5px 20px; line-height: 1.4; }
@@ -455,7 +461,7 @@ section[id], div[id], article[id] { scroll-margin-top: 20px; }
 
 .case-file section.review { background: var(--amber-tint); }
 .review .overdue { color: var(--red); }
-.review-reasons, .missing-facts { margin: 8px 0; padding-left: 20px; }
+.review-reasons, .missing-facts, .unknown-facts { margin: 8px 0; padding-left: 20px; }
 .review-compare, .proposal { margin: 10px 0 14px; }
 .review-compare tr.changed > * { font-weight: 700; }
 .proposal-actions { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: flex-start; }
@@ -474,7 +480,13 @@ section[id], div[id], article[id] { scroll-margin-top: 20px; }
 .deadline.passed { font-weight: 600; }
 .deadline-note { display: block; margin: 3px 0 0; font-size: 0.8125rem; font-weight: 400; line-height: 1.45; color: var(--ink-soft); max-width: 36ch; }
 .deadline-moved { color: var(--amber); }
-.clock-source { margin: 0 0 12px; }
+.basis > p, .basis > dl { font-size: 0.875rem; color: var(--ink-soft); max-width: 78ch; margin: 8px 0 0; }
+.basis dt { font-weight: 600; color: var(--ink); margin-top: 8px; }
+.basis dd { margin: 0; }
+.also-due { margin: 16px 0 0; }
+.also-due h3 { margin: 0; }
+.also-due ul { margin: 6px 0; padding-left: 20px; }
+.also-due p { margin: 0; }
 .clock-table { margin-bottom: 8px; }
 .clock-table td:nth-child(3) { white-space: nowrap; }
 .deadline-history li { margin-bottom: 8px; }
@@ -705,6 +717,8 @@ section[id], div[id], article[id] { scroll-margin-top: 20px; }
   .badge::before, .action-done::before, .line li::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .case { display: block; }
   body { background: none; }
+  /* On paper nobody can click: the law behind each date is printed with it. */
+  .basis::details-content { content-visibility: visible; block-size: auto; }
 }
 
 /* --- small utilities ------------------------------------------------------------

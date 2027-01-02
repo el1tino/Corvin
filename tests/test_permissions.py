@@ -177,7 +177,7 @@ def test_messages_name_who_may_act():
 def test_analyst_page_offers_no_drafting_buttons(app_client, world):
     app_client.post("/login", data={"username": USERS["analyst"][0], "password": PASSWORD})
     page = app_client.get(f"/incidents/{world['incident_id']}").text
-    assert "need a compliance or" in page
+    assert "Only a compliance or admin user can draft" in page
     drafts = f"/incidents/{world['incident_id']}/drafts"
     for action in ("/submitted", "/export", "/edit", "/approve", "/authority-answer"):
         assert re.search(re.escape(drafts) + r"/[^\"]+" + re.escape(action), page) is None, action

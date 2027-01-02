@@ -128,7 +128,7 @@ def test_a_uk_firm_is_asked_about_uk_law_and_the_gdpr_only(app_client):
     for path in ("/incidents/new", f"/incidents/{incident_id}"):
         page = app_client.get(path).text
         assert _names(page) == asked, path
-        assert "<legend>NIS2" not in page and "no figures" in page
+        assert "<legend>NIS2" not in page and "reasonably believe" in page
 
 
 def test_an_eu_entity_is_not_asked_about_uk_law(app_client):
@@ -212,4 +212,4 @@ def test_an_incident_from_before_the_start_date_says_so(app_client):
     _start(app_client, **BANK)
     alert = {"title": "App outage", "detected_at": "2026-12-01T10:00:00+00:00"}
     page = app_client.get(f"/incidents/{post_webhook(app_client, alert)['id']}").text
-    assert "The FCA/PRA rules in Corvin start on 18 March 2027" in page
+    assert "from before 18 March 2027, when the FCA/PRA rules in Corvin start" in " ".join(page.split())

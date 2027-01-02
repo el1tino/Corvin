@@ -65,7 +65,7 @@ def test_saving_facts_leaves_times_nobody_touched_alone(client):
     assert (after["detected_at"], after["awareness_at"]) == (before["detected_at"], before["awareness_at"])
     assert after["awareness_confirmed_by"] is None
     assert "incident.timestamps_changed" not in _events(client, incident_id)
-    assert "not been confirmed by a person" in client.get(f"/incidents/{incident_id}").text
+    assert "Nobody has confirmed the awareness time" in client.get(f"/incidents/{incident_id}").text
 
 
 def test_confirming_the_time_as_shown_confirms_it_and_changes_nothing(client):

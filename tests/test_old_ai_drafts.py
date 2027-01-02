@@ -121,7 +121,7 @@ def test_the_page_says_what_an_old_draft_is(app_client, review):
     card = page.split(f'id="draft-{draft_id}"')[1]  # the incident's only draft
     export = f"/incidents/{incident['id']}/drafts/{draft_id}/export"
     if review == "pending":
-        assert "Nobody accepted" in card and "Generate a new version" in card
+        assert "nobody accepted it" in card and "Draft it again" in card
         assert export not in card
     else:
         assert "AI-reworded text accepted by" in card and who in card and export in card

@@ -57,8 +57,8 @@ You need signed checkpoints first: `AUDIT_SIGNING_KEY`, or better a
    Corvin does not start with only one of them, without signed checkpoints, or
    with a file that holds no certificate.
    With Docker Compose, mount the file into the `web` service first.
-5. **Sign a checkpoint** on the Audit page. "Independent time" there names the
-   authority and the time of the last stamp.
+5. **Sign a checkpoint**: open *Signed checkpoints* on the Audit page.
+   "Independent time" there names the authority and the time of the last stamp.
 
 ## Check the stamps
 

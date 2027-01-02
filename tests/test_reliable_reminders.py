@@ -586,7 +586,7 @@ def test_the_settings_page_shows_stages_retries_contacts_and_heartbeat(app_clien
     get_settings.cache_clear()
     html = app_client.get("/settings").text
     assert "halfway through the time limit, 2 hours before, 30 minutes before and when it passes" in html
-    assert "up to 6 tries per channel" in html
+    assert "Up to 6 tries per channel" in html
     assert "<dt>Deputy</dt><dd>none set: escalation skips this step</dd>" in html
     assert "<dt>Management</dt><dd>webhook, after 15 minutes</dd>" in html  # no deputy: first step
     assert "<dt>Heartbeat</dt><dd>called after every run</dd>" in html

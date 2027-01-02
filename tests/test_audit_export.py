@@ -143,7 +143,9 @@ def test_checkpoints_are_off_without_a_key(app_client):
     assert resp.status_code == 409 and "AUDIT_SIGNING_KEY" in resp.json()["detail"]
     assert full_export(app_client)["public_key"] is None
     page = app_client.get("/audit", headers=bearer(app_client, "compliance")).text
-    assert "Signed checkpoints" in page and "Off." in page and "AUDIT_SIGNING_KEY" in page
+    assert (
+        '<h2>Signed checkpoints</h2> <span class="muted">off</span>' in page and "AUDIT_SIGNING_KEY" in page
+    )
     assert 'action="/audit/checkpoint"' not in page
 
 
@@ -183,7 +185,9 @@ def test_the_audit_page_signs_and_downloads_a_checkpoint(app_client, signing, tm
     monkeypatch.delenv("AUDIT_SIGNING_KEY")
     get_settings.cache_clear()
     page = app_client.get("/audit").text
-    assert "Off." in page and f"The last checkpoint was at event #{checkpoint['seq']}, signed 20" in page
+    assert (
+        ">off</span>" in page and f"The last checkpoint was at event #{checkpoint['seq']}, signed 20" in page
+    )
 
 
 def test_only_compliance_and_admin_sign_checkpoints_from_the_page(app_client, signing):

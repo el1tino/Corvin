@@ -336,7 +336,7 @@ def test_the_uk_page_shows_what_the_form_says(app_client):
     section = page.split('id="post-incident"')[1].split("</section>")[0]
     assert "Not answered yet" in section and f"/incidents/{incident_id}/uk-form" in section
     assert "DORA" not in section and "<form" not in section
-    assert "asked for once the incident is resolved" in section
+    assert "once the incident is resolved" in section
 
 
 def test_the_uk_page_stops_announcing_what_is_answered(app_client):

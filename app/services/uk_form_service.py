@@ -122,10 +122,7 @@ def _from_records(
 
 class UkForm(OfficialForm):
     name = "FCA/PRA form"
-    about = (
-        "The fields of the form for operational incidents (FCA Handbook, SUP 15 Annex 15), to copy into the "
-        "regulators' online form."
-    )
+    about = "Copy it into the regulators' online form (FCA Handbook, SUP 15 Annex 15)."
     used_by = "every report you send uses"
     page = "uk-form"
     column = "uk_form"

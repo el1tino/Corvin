@@ -605,7 +605,7 @@ def test_the_page_says_what_each_early_question_belongs_to(app_client):
     _sign_in(app_client, "analyst")
     url = f"/incidents/{incident_id}/mas-form"
     page = app_client.get(url).text
-    assert "both reports use it" in " ".join(page.split())
+    assert "both reports use the answers" in " ".join(page.split())
     assert page.index("<h3>Affected system 1</h3>") < page.index('name="system1.name"')
     assert page.index("<h3>Root cause 1</h3>") < page.index('name="cause1.type"')
     # A follow-up comes after its question.

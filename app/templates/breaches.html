@@ -5,11 +5,10 @@
   <div>
     <h1>Breach register</h1>
     {% if breach_law == 'pdpa' %}
-    <p class="muted">Every personal data breach, reported or not, with how it was assessed, its effects and what was done
-      about it. The PDPC tells organisations to keep this (Advisory Guidelines on Key Concepts, paragraph 20.5).</p>
+    <p class="muted">Every personal data breach, reported or not. The PDPC tells organisations to keep this (Advisory
+      Guidelines on Key Concepts, paragraph 20.5).</p>
     {% else %}
-    <p class="muted">Every personal data breach, reported or not, with its facts, its effects and what was done about it.
-      GDPR Article 33(5) asks for this, and the authority may ask to see it.</p>
+    <p class="muted">Every personal data breach, reported or not (GDPR Article 33(5)).</p>
     {% endif %}
   </div>
   {% if can('export_breaches') %}

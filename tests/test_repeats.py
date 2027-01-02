@@ -420,7 +420,7 @@ def test_the_pages_link_the_incidents_both_ways(app_client, db):
     for member in (first, second):
         assert f'href="/incidents/{member.id}"' in page and member.title in page
         assert f'href="/incidents/{combined.id}"' in app_client.get(f"/incidents/{member.id}").text
-    assert "Article 8(2)" in page and "added up" in page
+    assert "Article 8(2)" in page and "add up their figures" in page
     assert "the last of these incidents was detected" in page and "The sending system set it" not in page
     assert "specific cause" in page  # not only Corvin's broad category (2025/302 field 4.2)
     shown = app_client.get(f"/api/incidents/{combined.id}", headers=bearer(app_client, "analyst")).json()

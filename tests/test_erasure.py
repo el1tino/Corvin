@@ -265,7 +265,7 @@ def test_the_incident_page_offers_erasure_and_shows_it_afterwards(app_client):
     )
     assert resp.status_code == 303
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "Erasure of this incident" in page and "Waiting for a second person" in page
+    assert "Erasure of this incident" in page and "Nothing is erased until a second person agrees" in page
 
     login(app_client, "admin")
     [(check_id,)] = _rows("SELECT id FROM approvals WHERE kind = 'incident_erasure'")
@@ -742,7 +742,8 @@ def test_payload_erasure_through_the_audit_page(app_client, monkeypatch):
     resp = app_client.post("/audit/retention/webhook-payloads", data={"note": NOTE}, follow_redirects=False)
     assert resp.status_code == 303 and "msg=" in resp.headers["location"]
     page = app_client.get("/audit").text
-    assert "Erasure of quarantined webhook payloads" in page and "Waiting for a second person" in page
+    assert "Erasure of quarantined webhook payloads" in page
+    assert "Nothing is erased until a second person agrees" in page
     [(check_id,)] = _rows("SELECT id FROM approvals WHERE kind = 'webhook_payload_erasure'")
 
     login(app_client, "admin")
@@ -787,7 +788,7 @@ def test_an_erased_incident_page_offers_no_changes(app_client):
     page = app_client.get(f"/incidents/{incident_id}").text
     assert "This incident was erased" in page
     main = page.split("<main", 1)[1]  # the menu's log-out form comes before it
-    for offer in ("Edit facts", "Run classification engine", "Ask for this incident", 'method="post"'):
+    for offer in ("Edit facts", "Run classification", "Ask for this incident", 'method="post"'):
         assert offer not in main, offer
     # A form posted anyway is refused with a message, and changes nothing.
     resp = app_client.post(f"/incidents/{incident_id}/classify", follow_redirects=False)

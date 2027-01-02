@@ -103,7 +103,7 @@ def test_time_from_awareness_to_major_is_shown(app_client):
     app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
     page = app_client.get(f"/incidents/{incident_id}").text
     assert "Classified as DORA major" in page and "after awareness" in page
-    assert "Runs from classified as major" in page
+    assert "The clock runs from classified as major" in page
 
 
 # --- C1: deadline versions ---------------------------------------------------------
@@ -261,7 +261,10 @@ def test_compliance_corrects_a_frozen_profile_and_the_deadlines_follow(app_clien
 
     app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "Version 2: Credit institution" in page and "earlier profile version" in page
+    assert (
+        "Version 2: Credit institution" in page
+        and "The confirmed classification used an earlier version" in page
+    )
     dashboard = app_client.get("/dashboard").text
     assert "Profile corrected: re-run classification" in dashboard
 

@@ -40,6 +40,7 @@ class Block:
 
     title: str
     shown: list[Entry] = field(default_factory=list)
+    optional: list[Entry] = field(default_factory=list)  # the report can go without
     early: list[Entry] = field(default_factory=list)  # asked in a later report
     folded: list[Entry] = field(default_factory=list)  # cannot apply
 
@@ -48,13 +49,19 @@ def _blocks(form: OfficialForm, questions: list[Entry], errors: dict[str, str]) 
     blocks = []
     for title, entries in groupby(questions, key=lambda entry: entry.field.group):
         block = Block(title)
+        beside = block.shown
         for entry in entries:
             if entry.field.key in errors:
                 block.shown.append(entry)
             elif not entry.due and entry.needed is None:
                 block.early.append(entry)
+            elif not form.is_shown(entry):
+                block.folded.append(entry)
             else:
-                (block.shown if form.is_shown(entry) else block.folded).append(entry)
+                # "Only if ..." is about the question before it, so it stays with that one.
+                if not entry.field.only_if:
+                    beside = block.optional if entry.needed is None else block.shown
+                beside.append(entry)
         blocks.append(block)
     return blocks
 

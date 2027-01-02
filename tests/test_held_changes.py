@@ -408,7 +408,7 @@ def test_the_settings_page_shows_and_decides_a_held_change(app_client):
     assert "held for a second person" in unquote(resp.headers["location"]).lower()
 
     page = app_client.get("/settings").text
-    assert "Waiting for a second person" in page and "GDPR would stop applying" in page
+    assert "Not applied until a second person agrees" in page and "GDPR would stop applying" in page
     assert "the team only saw it in the evening" in page and 'name="reason"' in page
     dashboard = app_client.get("/dashboard").text
     assert "A change to Settings waits for a second person" in dashboard

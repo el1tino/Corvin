@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Users</h1>
-    <p class="muted">Who can sign in, and what they may do. Every change is recorded in the audit trail.</p>
+    <p class="muted">Who can sign in, and what they may do.</p>
   </div>
 </div>
 {% endblock %}
@@ -43,17 +43,16 @@
     </div>
     <div class="field">
       <label for="role">Role</label>
-      <select id="role" name="role" aria-describedby="role-help">
+      <select id="role" name="role">
         {% for value, label, hint in roles %}
           <option value="{{ value.value }}"{{ ' selected' if values.role == value.value }}>{{ label }}: {{ hint }}</option>
         {% endfor %}
       </select>
-      <p class="field-msg" id="role-help">Admins can also add users and change settings.</p>
     </div>
     <div class="field">
       <label for="password">Temporary password</label>
       <input type="password" id="password" name="password" minlength="{{ min_password }}" required autocomplete="new-password" aria-describedby="password-help">
-      <p class="field-msg" id="password-help">At least {{ min_password }} characters. Pass it on securely; they choose their own at first sign-in.</p>
+      <p class="field-msg" id="password-help">At least {{ min_password }} characters. They choose their own at first sign-in.</p>
     </div>
   </div>
   <div class="form-actions"><button class="btn" type="submit">Add user</button></div>

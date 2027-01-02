@@ -65,7 +65,7 @@ def test_a_run_from_before_a_settings_change_is_not_confirmed(client):
     client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
     page = " ".join(client.get(f"/incidents/{incident_id}").text.split())
     assert "Settings changed since this run" in page
-    button = page[: page.index("I confirm this classification")].rsplit("<button", 1)[1]
+    button = page[: page.index("Confirm this classification as ")].rsplit("<button", 1)[1]
     assert "disabled" in button
     assert "Settings changed: re-run classification" in client.get("/dashboard").text
 

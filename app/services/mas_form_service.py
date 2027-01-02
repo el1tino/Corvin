@@ -63,16 +63,12 @@ def _from_records(incident: Incident) -> dict[str, tuple[str | None, str]]:
 class MasForm(OfficialForm):
     name = "MAS form"
     about = (
-        f"The fields of MAS's Incident Reporting Template, {mas_form.VERSION}, to copy into MAS's file and "
-        "send through MAS-Tx."
+        f"Copy it into MAS's Incident Reporting Template, {mas_form.VERSION}, and send that through MAS-Tx."
     )
     used_by = "both reports use"
     page = "mas-form"
     column = "mas_form"
-    early = (
-        "The {report} can go without this part, but MAS encourages you to say what you know already. What "
-        "you answer here goes into it."
-    )
+    early = "The {report} can go without these, but MAS encourages you to say what you know already."
     early_rest = "optional in this report"
     asked = mas_form.ASKED
     stages = mas_form.REPORTS
