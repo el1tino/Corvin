@@ -30,12 +30,11 @@
 {% set lacking = entry.missing and f.key in due %}
 {% set several = f.kind in ('choices', 'countries') %}
 {% set timed = f.kind in ('time', 'expected') %}
-{% set optional = 'Optional in this report. ' if f.key in due and entry.needed is none and not f.only_if else '' %}
 <{{ 'fieldset' if several or f.kind == 'figures' else 'div' }} class="form-asked{{ ' form-lacking' if lacking }}{{ ' field-error' if error }}" id="{{ id }}-field">
   {% if several or f.kind == 'figures' %}<legend>{{ f.title }}</legend>
   {% elif not timed %}<label for="{{ id }}">{{ f.title }}</label>{% endif %}
   {% if not timed %}
-  <p class="field-msg" id="{{ id }}-help">{% if lacking %}<strong class="form-needed">Missing.</strong> {% endif %}{{ optional }}{% if f.only_if %}Only if {{ f.only_if }}. {% endif %}{{ entry.ask[:1]|upper }}{{ entry.ask[1:] }}{% if entry.ask %}. {% endif %}{{ f.help }}{% if f.kind == 'choices' %} Tick all that apply.{% endif %}</p>
+  <p class="field-msg" id="{{ id }}-help">{% if lacking %}<strong class="form-needed">Missing.</strong> {% endif %}{% if f.only_if %}Only if {{ f.only_if }}. {% endif %}{{ entry.ask[:1]|upper }}{{ entry.ask[1:] }}{% if entry.ask %}. {% endif %}{{ f.help }}{% if f.kind == 'choices' %} Tick all that apply.{% endif %}</p>
   {% endif %}
   {% if error %}<p class="field-msg error" id="{{ id }}-error">{{ error }}</p>{% endif %}
   {% set described = id ~ "-help" ~ (" " ~ id ~ "-error" if error else "") %}
@@ -53,7 +52,7 @@
          value="{{ box if box is not none and box is defined else '' }}" aria-describedby="{{ described }}">
   {% elif timed %}
   {{ time_box(f.key, f.title, tz, value=box if box is not string else none, typed=box if box is string else "", id=id,
-              help=("Missing. " if lacking else "") ~ optional ~ ("Only if " ~ f.only_if ~ ". " if f.only_if else "") ~ f.help) }}
+              help=("Missing. " if lacking else "") ~ ("Only if " ~ f.only_if ~ ". " if f.only_if else "") ~ f.help) }}
   {% elif f.kind == 'yesno' %}
   <select id="{{ id }}" name="{{ f.key }}" aria-describedby="{{ described }}">
     <option value="">No answer yet</option>
@@ -103,8 +102,7 @@
   <div>
     <p class="breadcrumb"><a href="/incidents/{{ incident.id }}#drafts">{{ incident.title }}</a></p>
     <h1>{{ form.name }}</h1>
-    <p class="muted">{{ form.about }} Corvin fills in what it knows; answer the rest here once and
-      {{ form.used_by }} it.</p>
+    <p class="muted">{{ form.about }} Answer once: {{ form.used_by }} the answers.</p>
   </div>
 </div>
 {% endblock %}
@@ -130,11 +128,11 @@
       {% else %}{{ name }}{% endif %}</li>
     {% endfor %}
   </ul>
-  <p class="muted">You can save at any time and make the draft with gaps in it. It can be approved once they are filled in.</p>
+  <p class="muted">You can save and draft with gaps, but not approve.</p>
   {% else %}
   <p><a class="btn secondary" href="/incidents/{{ incident.id }}#drafts">Go to the drafts</a></p>
   {% endif %}
-  {% if not editable %}<p class="muted">You can read the form here. {{ 'The incident is closed, so the answers can no longer change.' if can('edit_facts') else 'Filling it in needs another role.' }}</p>{% endif %}
+  {% if not editable %}<p class="muted">{{ 'The incident is closed, so the answers can no longer change.' if can('edit_facts') else 'You can read the form; filling it in needs another role.' }}</p>{% endif %}
 </section>
 {% endif %}
 
@@ -145,11 +143,9 @@
   {% set now_due = section.fields|selectattr('field.key', 'in', due)|list|length > 0 %}
   <section class="card" aria-labelledby="section-{{ loop.index }}">
     <h2 id="section-{{ loop.index }}">{{ section.title }}</h2>
-    {% if section.questions and not now_due %}<p class="muted">{{ form.early.format(report=report|lower) }}</p>{% endif %}
     {% if section.ready %}
-    <details{{ ' open' if section.ready|selectattr('missing')|list and now_due }}>
+    <details>
       <summary>Filled in by Corvin ({{ counted(section.ready) }})</summary>
-      {% if loop.first %}<p class="muted">These come from Settings, which {{ 'you' if can('change_settings') else 'an admin' }} can change.</p>{% endif %}
       <dl class="form-givens">{% for entry in section.ready %}{{ given(entry) }}{% endfor %}</dl>
     </details>
     {% endif %}
@@ -157,12 +153,21 @@
     <p class="muted">{{ entry.field.title }}: {{ entry.why }}.</p>
     {% endfor %}
     {% if section.questions %}
-    {% if not now_due %}<details{{ ' open' if section.questions|selectattr('field.key', 'in', errors)|list }}><summary>Answer early ({{ counted(section.questions) }})</summary>{% endif %}
+    {% if not now_due %}<details{{ ' open' if section.questions|selectattr('field.key', 'in', errors)|list }}><summary>Answer early: {{ form.early_rest }} ({{ counted(section.questions) }})</summary>
+    <p class="muted">{{ form.early.format(report=report|lower) }}</p>{% endif %}
     {% for block in section.blocks %}
-    {% if block.title and (block.shown or not now_due) %}<h3>{{ block.title }}</h3>{% endif %}
+    {% set on_view = block.shown or block.optional %}
+    {% if block.title and (on_view or not now_due) %}<h3>{{ block.title }}</h3>{% endif %}
     {% for entry in block.shown %}{{ asked(entry) }}{% endfor %}
+    {% if block.optional %}
+    {% set answered = block.optional|selectattr('text')|list|length %}
+    <details>
+      <summary>Optional in this report{{ ', about the whole incident' if not block.title and not loop.first }} ({{ counted(block.optional) }}{% if answered %}, {{ answered }} answered{% endif %})</summary>
+      {% for entry in block.optional %}{{ asked(entry) }}{% endfor %}
+    </details>
+    {% endif %}
     {% if block.early %}
-    {% if now_due %}<details><summary>{% if block.title and not block.shown and not block.title.endswith(' 1') %}Add another {{ block.title.rstrip('0123456789 ')|lower }}{% else %}{{ block.title ~ '. ' if block.title and not block.shown }}Answer early: {{ form.early_rest }} ({{ counted(block.early) }}){% endif %}</summary>{% endif %}
+    {% if now_due %}<details><summary>{% if block.title and not on_view and not block.title.endswith(' 1') %}Add another {{ block.title.rstrip('0123456789 ')|lower }}{% else %}{{ block.title ~ '. ' if block.title and not on_view }}Answer early: {{ form.early_rest }} ({{ counted(block.early) }}){% endif %}</summary>{% endif %}
       {% for entry in block.early %}{{ asked(entry) }}{% endfor %}
     {% if now_due %}</details>{% endif %}
     {% endif %}

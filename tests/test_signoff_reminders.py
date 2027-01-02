@@ -166,5 +166,4 @@ def test_settings_page_explains_signoff_reminders(app_client, monkeypatch):
     reset_runtime_caches()
     app_client.post("/login", data={"username": USERS["admin"][0], "password": PASSWORD})
     page = app_client.get("/settings").text
-    assert "classification is not confirmed" in page and "240 minutes before" in page
-    assert "12 hours before" in page
+    assert "<dt>Before sign-off</dt><dd>12 hours and 240 minutes before the earliest provisional" in page

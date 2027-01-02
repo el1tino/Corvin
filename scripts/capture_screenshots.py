@@ -262,8 +262,8 @@ def main() -> None:
         page.goto(f"{base}/incidents/{incident_id}")
         # Screen-sized, like the other README shots, so they line up in a grid.
         page.screenshot(path=str(OUT_DIR / "incident.png"))
-        # The reasons are folded away once a decision is confirmed.
-        page.locator("#classification details").evaluate_all("all => all.forEach(d => d.open = true)")
+        # Folded on the page: the reasons once a decision is confirmed, and the trail.
+        page.locator("#classification .why, #audit").evaluate_all("all => all.forEach(d => d.open = true)")
         # Each section by its heading: it is named after it.
         for heading, name in (
             ("Classification", "classification"),

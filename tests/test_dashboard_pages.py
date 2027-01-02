@@ -166,7 +166,7 @@ def test_admin_saves_settings_and_the_change_is_audited(app_client):
     admin = bearer(app_client, "admin")
     config = app_client.get("/api/config", headers=admin).json()
     assert config["member_state"] == "NL" and config["default_timezone"] == "Europe/Amsterdam"
-    assert "Times are shown in Europe/Amsterdam" in app_client.get("/dashboard").text
+    assert "Times are in Europe/Amsterdam" in app_client.get("/dashboard").text
 
     resp = app_client.post("/settings", data=form, follow_redirects=False)
     assert "No%20changes" in resp.headers["location"]

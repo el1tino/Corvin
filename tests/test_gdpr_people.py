@@ -427,7 +427,10 @@ def test_the_page_leads_through_both(app_client):
     incident_id = _breach(app_client)
     _login(app_client)
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "must be told without undue delay" in page and "Draft it with the rest to follow" in page
+    assert (
+        "they are told without undue delay (GDPR Article 34(1))" in " ".join(page.split())
+        and "Draft it with the rest to follow" in page
+    )
     assert "Draft the notice to the people affected" in page
     app_client.post(
         f"/incidents/{incident_id}/drafts",
@@ -439,12 +442,12 @@ def test_the_page_leads_through_both(app_client):
         f"/incidents/{incident_id}/individuals-exemption", data={"condition": "protected", "reason": WHY}
     )
     page = app_client.get(f"/incidents/{incident_id}").text
-    assert "A second person is asked to agree" in page
-    assert "the people affected are still owed" in page and "already applies" not in page
+    assert "A second person must agree" in page
+    assert "Until then the people affected must still be" in page and "deadline stays open" not in page
     approve_checks(app_client, incident_id)
     page = app_client.get(f"/incidents/{incident_id}").text
     assert "need not be told one by one: The data was unreadable" in page
-    assert "A second person agreed" in page and "must be told without undue delay" not in page
+    assert "A second person agreed" in page and "they are told without undue delay" not in page
 
 
 def test_the_page_says_who_the_notice_goes_to(app_client):

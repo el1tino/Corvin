@@ -245,7 +245,7 @@ def test_the_page_opens_on_what_people_did_and_says_what_it_leaves_out(app_clien
     app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
     html = app_client.get("/audit").text
     assert "incident.created" in html and "records.committed" not in html
-    assert re.search(r"[1-9]\d* record commitments? .*? not listed here", html, re.S)
+    assert re.search(r"[1-9]\d* record commitments? not listed here", html)
     assert 'href="/audit?kind=all"' in html
     everything = app_client.get("/audit?kind=all").text
     assert "records.committed" in everything and "not listed here" not in everything

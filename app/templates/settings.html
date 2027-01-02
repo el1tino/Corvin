@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Settings</h1>
-    <p class="muted">Who notifications go to, and how times are shown. Every saved change is recorded in the audit trail.</p>
+    <p class="muted">Every saved change is recorded in the audit trail.</p>
   </div>
 </div>
 {% endblock %}
@@ -16,7 +16,6 @@
 {% if checks %}
 <section class="card checks" aria-labelledby="checks-heading">
   <h2 id="checks-heading">Second-person checks</h2>
-  <p class="muted">A change that stops a regime applying waits for another admin's check before it applies.</p>
   {% for item in checks %}
   {% set action_base = "/settings/approvals" %}
   {% include "_check.html" %}
@@ -27,11 +26,8 @@
 <form method="post" action="/settings" class="settings-form" novalidate>
   <fieldset class="card">
     <legend>Which regimes apply</legend>
-    <p class="muted">Classification evaluates only the regimes that apply to this entity. The others show as
-      not applicable, with the reason, and get no deadlines or drafts.</p>
-    <p class="muted">Changes here apply to incidents whose classification is not yet confirmed. A confirmed incident
-      keeps the profile frozen at its first confirmation, so its deadlines don't move; a compliance user can correct
-      it, with a reason, from the incident page.</p>
+    <p class="muted">Changes don't move the deadlines of an incident someone has already confirmed. Correct those on the
+      incident's page.</p>
     {% if applicability.warning %}
       <p class="flash flash-warn" role="note">{{ applicability.warning }}</p>
     {% endif %}
@@ -56,7 +52,7 @@
           <p class="field-msg error" id="entity_type-help">{{ errors.entity_type }}</p>
         {% else %}
           <p class="field-msg" id="entity_type-help"><span class="eu-only">The first seven are financial entities under DORA Article 2(1).</span>
-            {% for country in countries %}<span class="{{ country.key }}-only">Which laws apply follows from the type. Also set the country below to {{ country.code }} and check the time zone.</span>{% endfor %}
+            {% for country in countries %}<span class="{{ country.key }}-only">Also set the country below to {{ country.code }} and check the time zone.</span>{% endfor %}
             <span class="sg-only">Corvin has MAS's rules for the kinds of firm in this list. For another firm that MAS
               regulates, such as an exchange or a payment firm without digital tokens, Corvin will not say when it
               must tell MAS.</span></p>
@@ -70,8 +66,8 @@
         {% if 'regimes' in errors %}
           <p class="field-msg error" id="regimes-help">{{ errors.regimes }}</p>
         {% else %}
-          <p class="field-msg" id="regimes-help">For a DORA financial entity, NIS2 incident reporting is replaced by DORA
-            whatever is ticked here, unless a reason is given below.</p>
+          <p class="field-msg" id="regimes-help">For a financial entity DORA replaces NIS2, unless you give a reason
+            below.</p>
         {% endif %}
       </fieldset>
     </div>
@@ -82,9 +78,8 @@
       {% if 'nis2_override_reason' in errors %}
         <p class="field-msg error" id="nis2_override_reason-help">{{ errors.nis2_override_reason }}</p>
       {% else %}
-        <p class="field-msg" id="nis2_override_reason-help">Leave empty and NIS2 shows as "not applicable, DORA applies
-          instead" (NIS2 Article 4(1), recital 28). Fill in only where a national rule also asks for NIS2 reporting.
-          Recorded in the audit trail with your name.</p>
+        <p class="field-msg" id="nis2_override_reason-help">Only where a national rule also asks for NIS2 reporting. Otherwise
+          DORA applies instead (NIS2 Article 4(1), recital 28).</p>
       {% endif %}
     </div>
     <div class="field field-check eu-only">
@@ -92,31 +87,31 @@
              aria-describedby="nis2_identified_entity-help"{{ ' checked' if values.nis2_identified_entity }}>
       <label for="nis2_identified_entity">Our member state has identified us as an essential or important entity
         under NIS2 Article 3</label>
-      <p class="field-msg" id="nis2_identified_entity-help">For a DORA financial entity this takes away the weekend
-        and holiday relief for initial notifications and intermediate reports (2025/301 Article 5(5)). Credit
-        institutions, central counterparties and trading venues never get it. Final reports always do.</p>
+      <p class="field-msg" id="nis2_identified_entity-help">Then a weekend or holiday no longer moves the
+        deadline of an initial notification or intermediate report (2025/301 Article 5(5)). For credit institutions,
+        central counterparties and trading venues it never does.</p>
     </div>
     <div class="field field-check eu-only">
       <input type="checkbox" id="repeats_exempt" name="repeats_exempt" value="true"
              aria-describedby="repeats_exempt-help"{{ ' checked' if values.repeats_exempt }}>
       <label for="repeats_exempt">We are a microenterprise, or under the simplified framework of DORA Article 16(1)</label>
-      <p class="field-msg" id="repeats_exempt-help">Those entities do not have to look for repeat incidents every
-        month (2024/1772 Article 8(2)), so Corvin stops looking. Ticking it waits for another admin's check.</p>
+      <p class="field-msg" id="repeats_exempt-help">Corvin then stops looking for repeat incidents every month (2024/1772
+        Article 8(2)). Another admin must agree.</p>
     </div>
     <div class="field field-check uk-only">
       <input type="checkbox" id="uk_payment_services" name="uk_payment_services" value="true"
              aria-describedby="uk_payment_services-help"{{ ' checked' if values.uk_payment_services }}>
       <label for="uk_payment_services">We provide payment services</label>
-      <p class="field-msg" id="uk_payment_services-help">A payment service provider reports within 4 hours of first
-        detecting an incident, and always sends the detailed report (FCA SUP 15.14.18DD and 15.18.3R). A payment or
-        e-money institution is one whether this is ticked or not.</p>
+      <p class="field-msg" id="uk_payment_services-help">Then you report within 4 hours of first detecting an
+        incident, always in detail (FCA SUP 15.14.18DD and 15.18.3R). A payment or e-money institution does so whether
+        this is ticked or not.</p>
     </div>
     <div class="field field-check uk-only">
       <input type="checkbox" id="uk_financial_stability" name="uk_financial_stability" value="true"
              aria-describedby="uk_financial_stability-help"{{ ' checked' if values.uk_financial_stability }}>
       <label for="uk_financial_stability">We are an O-SII, or an insurer the PRA asks about financial stability</label>
-      <p class="field-msg" id="uk_financial_stability-help">Corvin then also asks whether an incident could put the
-        stability of the UK financial system at risk (PRA Regulatory Reporting 25.2(1)(a)).</p>
+      <p class="field-msg" id="uk_financial_stability-help">Corvin then also asks about risk to the stability of
+        the UK financial system (PRA Regulatory Reporting 25.2(1)(a)).</p>
     </div>
     <dl class="kv" id="applicability-result">
       {% for key, a in applicability.frameworks.items() %}
@@ -132,8 +127,8 @@
       {% if 'reason' in errors %}
         <p class="field-msg error" id="reason-help">{{ errors.reason }}</p>
       {% else %}
-        <p class="field-msg" id="reason-help">Needed only when a regime or the monthly repeat check would stop. That change waits for
-          another admin's check before it applies; the other settings save at once.</p>
+        <p class="field-msg" id="reason-help">Needed only then. That change waits until another admin agrees; the other
+          settings save at once.</p>
       {% endif %}
     </div>
     {% endif %}
@@ -145,7 +140,7 @@
     {% if title == report_form %}
     <legend><span class="eu-only">DORA report form</span><span class="uk-only">FCA/PRA report form</span><span class="sg-only">MAS report form</span></legend>
     <p class="muted">The part of the official form (<span class="eu-only">Implementing Regulation 2025/302, Annex I</span><span class="uk-only">FCA Handbook, SUP 15 Annex 15</span><span class="sg-only">MAS's Incident Reporting Template</span>) that is the same in
-      every report. The second contact can be a team.</p>
+      every report.</p>
     {% elif title == breaches %}
     <legend><span class="not-sg">{{ title }}</span><span class="sg-only">Personal data breaches</span></legend>
     {% else %}
@@ -180,9 +175,8 @@
   {% endfor %}
   <fieldset class="card">
     <legend>References from the authorities</legend>
-    <p class="muted">A report recorded as sent without the authority's reference or receipt is marked unverified.
-      Tick an authority that does not give one for every report: there, a report recorded within 15 minutes of
-      the time given counts as verified without one.</p>
+    <p class="muted">A report without one is marked unverified. Tick an authority that doesn't always give one: a report
+      you record within 15 minutes then counts as verified.</p>
     {% for name, label in reference_flags.items() %}
     <div class="field field-check{{ only(name) }}">
       <input type="checkbox" id="{{ name }}" name="{{ name }}" value="true"{{ ' checked' if values[name] }}>
@@ -192,9 +186,8 @@
   </fieldset>
   <fieldset class="card" id="retention">
     <legend>Retention periods</legend>
-    <p class="muted">How long each kind of record is kept. Records past their period are listed on the
-      <a href="/audit">Audit page</a> for a person to erase, with a second person's agreement; nothing is erased
-      automatically. Leave a period empty to list nothing of that kind.</p>
+    <p class="muted">The <a href="/audit">Audit page</a> lists what is past its period, for a person to erase. Nothing is
+      erased automatically. Empty: nothing is listed.</p>
     {% for name, label in retention_types.items() %}
     <div class="field{{ ' field-error' if 'retention_days' in errors }}">
       <label for="retention_{{ name }}">{{ label }}: days</label>
@@ -218,24 +211,27 @@
   {% if r.channels %}
     <dl class="kv">
       <dt>Sent by</dt><dd>{{ r.channels|join(' and ') }}</dd>
-      <dt>When</dt><dd>For each statutory deadline: {{ r.stages }}. Only the latest of these reached is sent.</dd>
-      <dt>Retries</dt><dd>Each channel on its own, up to {{ r.max_attempts }} tries per channel, waiting 1, 2, 4...
-        minutes in between. A channel that still fails counts as failed for good: the other channels and the
-        contacts below are told and the dashboard shows it.</dd>
+      <dt>Last run</dt><dd>{{ r.last_completed_at|localtime(tz) if r.last_completed_at else 'not yet' }}</dd>
       {% for contact in ('deputy', 'management') %}
       <dt>{{ contact|capitalize }}</dt><dd>{% if contact in r.escalation %}{{ r.escalation[contact][1]|join(' and ') }}, after {{ r.escalation[contact][0] }} minute{{ '' if r.escalation[contact][0] == 1 else 's' }}{% else %}none set: escalation skips this step{% endif %}</dd>
       {% endfor %}
-      <dt>Acknowledgement</dt><dd>Anyone signed in acknowledges a reminder on the incident page. Without that it
+    </dl>
+    <details>
+    <summary>How reminders work</summary>
+    <dl class="kv">
+      <dt>When</dt><dd>For each statutory deadline: {{ r.stages }}. Only the latest of these reached is sent.</dd>
+      <dt>Retries</dt><dd>Up to {{ r.max_attempts }} tries per channel, waiting 1, 2, 4... minutes in between. If a
+        channel still fails, the others and the contacts above are told, and the dashboard shows it.</dd>
+      <dt>Acknowledgement</dt><dd>Anyone signed in can acknowledge a reminder on the incident page. Without that it
         goes to the deputy contact, then management (REMINDER_DEPUTY_*, REMINDER_MANAGEMENT_*).</dd>
-      <dt>Before sign-off</dt><dd>While a classification is not confirmed: 12 hours before the earliest provisional
-        deadline, {{ r.signoff_lead_minutes }} minutes before it, and again when it passes. The same for each law a
-        confirmed classification leaves undecided or unchecked. Worded "provisional", not as a legal deadline. An open incident with no awareness time is reminded
-        about once.</dd>
+      <dt>Before sign-off</dt><dd>12 hours and {{ r.signoff_lead_minutes }} minutes before the earliest provisional
+        deadline, and when it passes. The same for each law a confirmed classification leaves undecided or unchecked.
+        An open incident with no awareness time is reminded about once.</dd>
       <dt>Incident title</dt><dd>{{ 'included' if r.include_title else 'left out (only the framework, deadline and a link)' }}</dd>
       <dt>Schedule</dt><dd>{{ 'checked automatically by the app' if r.scheduled else 'run by cron: python -m scripts.send_reminders' }}; a worker can run as well (<code>python -m scripts.send_reminders --loop</code>)</dd>
-      <dt>Last run</dt><dd>{{ r.last_completed_at|localtime(tz) if r.last_completed_at else 'not yet' }}</dd>
       <dt>Heartbeat</dt><dd>{{ 'called after every run' if r.heartbeat else 'not set: set REMINDER_HEARTBEAT_URL so an outside monitor notices when runs stop' }}</dd>
     </dl>
+    </details>
   {% else %}
     <p class="muted">Off. Set <code>REMINDER_WEBHOOK_URL</code> for Slack, or <code>SMTP_HOST</code> and
       <code>REMINDER_EMAIL_TO</code> for email, to be told when a deadline is close.</p>

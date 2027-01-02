@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>New incident</h1>
-    <p class="muted">Only the title is needed. Everything else can be added on the incident's page later.</p>
+    <p class="muted">Only the title is needed now.</p>
   </div>
 </div>
 {% endblock %}
@@ -25,15 +25,14 @@
                   help="When the problem was first noticed." ~ (" MAS's deadlines run from this time." if under_mas else "")) }}
       {% if asks_awareness %}
       {{ time_box("awareness_at", "Aware", tz, typed=typed.awareness_at,
-                  help="When your organisation became aware of the incident. The legal deadlines run from this time.") }}
+                  help="When your organisation became aware of it. The legal deadlines run from this time.") }}
       {% endif %}
       {{ zone_choice(tz, typed.time_zone) }}
     </div>
 
     <details class="facts-later"{{ ' open' if facts }}>
       <summary>Add facts for the classification now</summary>
-      <p class="muted">Leave a field blank or on "Unknown" if you do not know yet; the engine marks the
-        affected frameworks as "needs human input" rather than guessing.</p>
+      <p class="muted">Leave what you don't know yet blank or on "Unknown".</p>
       {{ fact_inputs(facts, tz, asked) }}
     </details>
 

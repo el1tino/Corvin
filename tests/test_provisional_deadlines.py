@@ -84,11 +84,11 @@ def test_new_incident_page_shows_provisional_deadlines(app_client):
     assert "2026-03-11 08:15 UTC" in section
     assert "NIS2 early warning" in section and "2026-03-11 09:00 CET" in section  # from detection
     assert "GDPR supervisory authority notification" in section and "2026-03-13 09:15 CET" in section
-    assert section.count("(provisional)") == 4  # NIS2's incident notification too
+    assert section.count('scope="row"') == 4  # NIS2's incident notification too
+    assert "not a confirmed legal deadline" in section
     # A passed provisional deadline is not called overdue.
     assert "overdue" not in section.lower()
     assert "passed" in section
-    assert "No classification run yet" in section
 
 
 def test_missing_facts_that_could_change_the_outcome_are_listed(app_client):

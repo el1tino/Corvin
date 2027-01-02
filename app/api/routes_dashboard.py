@@ -361,7 +361,7 @@ def _repeats(db: Session, config: CustomerConfig) -> dict[str, Any] | None:
 
 REPORT_FORM = "Report form"
 BREACHES = "GDPR supervisory authority"
-_CONTACT_HINT = "A phone number helps most when the portal is down. Printed on the fallback forms."
+_CONTACT_HINT = "Best a phone number: it is printed on the fallback forms."
 SETTINGS_SECTIONS = [
     (
         "Organisation",
@@ -398,7 +398,7 @@ SETTINGS_SECTIONS = [
             (
                 "sg_review_officer",
                 "Your review officer",
-                "Name, phone and email. Who you call in office hours about a serious incident.",
+                "Name, phone and email. Who you call in office hours.",
             ),
         ],
     ),
@@ -443,7 +443,7 @@ SETTINGS_SECTIONS = [
             (
                 "gdpr_dpo_contact",
                 "Your data protection officer",
-                "Name and contact details, or another contact point. Goes on every breach notice.",
+                "Name and contact details. Goes on every breach notice.",
             ),
         ],
     ),

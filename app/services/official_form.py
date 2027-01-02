@@ -57,7 +57,7 @@ class OfficialForm(ABC):
     column: str
     key_name = "key"  # what the API calls a field's key
     # What the page says of a part that the report that is due does not have.
-    early = "Not part of the {report}. Answers given early wait for their own report."
+    early = "Not part of the {report}: these wait for their own report."
     early_rest = "for a later report"
     asked: tuple[FormField, ...]
     stages: tuple[str, ...]  # the texts that are this form

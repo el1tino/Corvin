@@ -4,9 +4,8 @@
 <div class="page-head">
   <div>
     <h1>Rules</h1>
-    <p class="muted">The laws Corvin works with, and from which day each version applies. An incident keeps the version in
-      force when you became aware of it, or detected it where the law counts from detection. Corvin does not look for
-      changes in the law itself: a person compares them every three months.</p>
+    <p class="muted">The laws Corvin works with. It does not watch for changes: a person compares them every three
+      months.</p>
   </div>
 </div>
 {% endblock %}
@@ -29,6 +28,8 @@
   </div>
   {% endif %}
 
+  {% if not law.applies %}<details>
+  <summary>Show its rules</summary>{% endif %}
   <table class="stack-table law-table">
     <thead><tr><th scope="col">What</th><th scope="col">Law</th><th scope="col">Version</th><th scope="col">Applies from</th><th scope="col">Status</th></tr></thead>
     <tbody>
@@ -44,15 +45,17 @@
     </tbody>
   </table>
   {% if law.note %}<p class="muted">{{ law.note }}</p>{% endif %}
+  {% if not law.applies %}</details>{% endif %}
 
   {% if law.applies %}
   <p>{% if law.checked_at %}Last compared with the law {{ law.checked_at|localtime(tz) }} by {{ law.checked_by }}{% if law.check_note %}: {{ law.check_note }}{% endif %}{{ '' if law.check_note and law.check_note[-1:] in '.!?' else '.' }}
     {% if law.changed_since %}<strong>Corvin's {{ law.name }} rules have changed since.</strong>{% endif %}
     {%- else %}Nobody has checked these yet.{% endif %}</p>
   <p class="muted">Read the law:
-    {% for name, url in law.sources %}<a href="{{ url }}" rel="noopener noreferrer">{{ name }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}
-    Look for a newer version there too.</p>
+    {% for name, url in law.sources %}<a href="{{ url }}" rel="noopener noreferrer">{{ name }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}</p>
   {% if can('check_rules') %}
+  <details{{ ' open' if law.due }}>
+  <summary>I compared them with the law</summary>
   <form class="law-check" method="post" action="/rules/check">
     <input type="hidden" name="regime" value="{{ law.regime }}">
     <div class="field">
@@ -61,6 +64,7 @@
     </div>
     <button class="btn" type="submit">They match the law</button>
   </form>
+  </details>
   <details class="law-warn">
     <summary>They don't match, or a change is coming: {{ 'replace the warning' if law.warning else 'post a warning' }}</summary>
     <form method="post" action="/rules/warning">
@@ -70,7 +74,7 @@
         <textarea id="{{ law.regime }}-warning" name="text" rows="3" required minlength="{{ min_warning }}" maxlength="{{ max_warning }}"
           aria-describedby="{{ law.regime }}-warning-help"></textarea>
         <p class="field-msg" id="{{ law.regime }}-warning-help">Every incident under {{ law.name }} shows it until someone removes it.
-          Say what is wrong and what to do instead. It changes no deadline.</p>
+          It changes no deadline.</p>
       </div>
       <button class="btn secondary" type="submit">Post warning</button>
     </form>

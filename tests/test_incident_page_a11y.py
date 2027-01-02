@@ -73,6 +73,7 @@ def test_every_field_on_the_incident_page_has_a_label(app_client):
 
 def test_the_article_34_advisory_is_a_warning_not_an_error(app_client):
     page = _page_with_open_draft(app_client)
-    [notice] = re.findall(r'<p class="([^"]*)"[^>]*>\s*The risk to people is likely high', page)
+    [notice] = re.findall(r'<div class="([^"]*also-due[^"]*)"', page)
+    assert "Tell the people affected by the breach" in page.split("also-due", 1)[1]
     assert "flash-warn" in notice
     assert "flash-error" not in notice

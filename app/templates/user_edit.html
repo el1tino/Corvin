@@ -26,7 +26,7 @@
           <option value="{{ value.value }}"{{ ' selected' if target.role == value }}>{{ label }}: {{ hint }}</option>
         {% endfor %}
       </select>
-      <p class="field-msg" id="role-help">Changing the role signs them out, so the new permissions apply at once.</p>
+      <p class="field-msg" id="role-help">Changing it signs them out.</p>
     </div>
   </div>
   <div class="form-actions"><button class="btn" type="submit">Save</button></div>
@@ -34,9 +34,9 @@
 
 <form method="post" action="/users/{{ target.id }}/password" class="card settings-form" novalidate>
   <h2>Reset password</h2>
-  <p class="muted">Sets a temporary password and signs them out everywhere. Pass it on securely; they choose their own when they next sign in.</p>
+  <p class="muted">Signs them out everywhere. They choose their own password when they next sign in.</p>
   <div class="field">
-    <label for="new_password">New password</label>
+    <label for="new_password">Temporary password</label>
     <input type="password" id="new_password" name="new_password" minlength="{{ min_password }}" required autocomplete="new-password" aria-describedby="new-password-help">
     <p class="field-msg" id="new-password-help">At least {{ min_password }} characters.</p>
   </div>
@@ -46,7 +46,7 @@
 <form method="post" action="/users/{{ target.id }}/active" class="card">
   {% if target.is_active %}
     <h2>Deactivate</h2>
-    <p class="muted">They can no longer sign in and all their sessions end. Their name stays on everything they did, and you can reactivate them later.</p>
+    <p class="muted">They can't sign in until you reactivate them. Their name stays on everything they did.</p>
     <input type="hidden" name="active" value="false">
     <button class="btn danger" type="submit"{% if target.id == user.id %} disabled aria-describedby="self-note"{% endif %}>Deactivate {{ target.full_name }}</button>
     {% if target.id == user.id %}<p class="field-msg" id="self-note">You can't deactivate your own account.</p>{% endif %}

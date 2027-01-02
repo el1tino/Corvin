@@ -22,7 +22,7 @@ from app.models.customer_config import SINGLETON_ID
 from app.services import permissions, reminder_service, rules_service
 
 CHECKED = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
-NOTICE = "compared with the law in force"
+NOTICE = "due a check against the law in force"
 
 
 @pytest.fixture()

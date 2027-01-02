@@ -5,19 +5,19 @@
   {% set sheet = mas_call.sheet %}
   <h2 id="mas-call-heading">Phone call to MAS</h2>
   {% if mas_call.state == 'call' %}
-  <p>If this looks serious, phone MAS as soon as possible, and within 1 hour of discovering it
-    (Notice {{ mas_call.notice }}, paragraph 7). The call waits for no classification and no approval.</p>
+  <p>If this looks serious, phone MAS as soon as possible, and within 1 hour of discovering it. Don't wait for a
+    classification or an approval. <span class="muted">(Notice {{ mas_call.notice }}, paragraph 7)</span></p>
   <h3>Who to call</h3>
   {% if sheet.office_hours %}
-  <p>MAS is open now. Call your review officer: {% if sheet.review_officer %}<strong>{{ sheet.review_officer }}</strong>{% else %}<strong>not set in Settings</strong>{% endif %}.
-    If you can't reach them, call the duty officer: <strong>{{ sheet.duty_line }}</strong>.</p>
+  <p>MAS is open. Your review officer: {% if sheet.review_officer %}<strong>{{ sheet.review_officer }}</strong>{% else %}<strong>not set in Settings</strong>{% endif %}.
+    If you can't reach them, the duty officer: <strong>{{ sheet.duty_line }}</strong>.</p>
   {% else %}
-  <p>MAS is closed now. Call the duty officer, day or night: <strong>{{ sheet.duty_line }}</strong>.</p>
+  <p>MAS is closed. The duty officer, day or night: <strong>{{ sheet.duty_line }}</strong>.</p>
   {% endif %}
   <h3>What to say</h3>
   <dl class="kv">
     {% for line in sheet.lines %}
-    <dt>{{ line.label }}</dt><dd>{% if line.value %}{{ line.value }}{% else %}<span class="muted">Corvin does not know this: say it yourself</span>{% endif %}</dd>
+    <dt>{{ line.label }}</dt><dd>{% if line.value %}{{ line.value }}{% else %}<span class="muted">not in Corvin: say it yourself</span>{% endif %}</dd>
     {% endfor %}
   </dl>
   {% if can('record_submission') %}
@@ -25,7 +25,7 @@
     <summary>Record the call</summary>
     <form method="post" action="/incidents/{{ incident.id }}/mas-call" data-unsaved>
       <div class="grid">
-        {{ time_box("called_at", "When you called", tz, id="called-at", help="Leave empty for now.") }}
+        {{ time_box("called_at", "When you called", tz, id="called-at", help="Empty means now.") }}
         {{ zone_choice(tz, id="called-zone") }}
       </div>
       <div class="grid">
@@ -51,8 +51,8 @@
   {% endif %}
   {% endif %}
   {% if mas_call.not_serious %}
-  <p class="flash flash-warn" role="note">MAS was phoned, and the incident was then found not to be one to report. No
-    report is due. Tell your review officer that it was less serious than first thought.</p>
+  <p class="flash flash-warn" role="note">No report is due after all. Tell your review officer that it was less
+    serious than first thought.</p>
   {% endif %}
   {% for record in mas_call.records %}
   <div class="card card-soft" id="draft-{{ record.call.id }}">
@@ -60,7 +60,7 @@
     {% if record.state == 'rejected' %}<span class="badge badge-reportable">a second person disagreed</span>
     {% elif record.state == 'unchecked' %}<span class="badge badge-check-waiting">recorded, not checked</span>
     {% else %}<span class="badge badge-confirmed">checked</span>{% endif %}
-    <pre class="draft-text">{{ record.call.content }}</pre>
+    <pre tabindex="0" class="draft-text">{{ record.call.content }}</pre>
   </div>
   {% endfor %}
 </section>

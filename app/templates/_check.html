@@ -36,49 +36,44 @@
     {% endif %}
   </dl>
   {% if item.state == 'waiting' and erasure %}
-  <p class="flash flash-warn" role="note">Waiting for a second person. Nothing is erased until it is checked.
-    Once agreed, {% if c.incident_id %}the incident's content and its keys are destroyed for good; the audit trail
-    keeps the erasure, its legal basis and who did what{% else %}the quarantined payloads received before
-    {{ c.payload.get('before_date') }} are deleted for good{% endif %}.</p>
+  <p class="flash flash-warn" role="note">Nothing is erased until a second person agrees. Then
+    {% if c.incident_id %}the incident's content is gone for good{% else %}the quarantined payloads received before
+    {{ c.payload.get('before_date') }} are gone for good{% endif %}.</p>
   {% elif item.state == 'approved' and erasure %}
   <p class="muted">Erased after a second person agreed.</p>
   {% elif item.state == 'rejected' and erasure %}
   <p class="muted">Not erased: a second person disagreed.</p>
   {% elif item.state == 'waiting' and held %}
-  <p class="flash flash-warn" role="note">Waiting for a second person. Not applied yet: until it is checked,
-    {% if c.incident_id %}the current values and their earlier deadlines stay and the incident can't be closed{% else %}the current settings stay{% endif %}.</p>
+  <p class="flash flash-warn" role="note">Not applied until a second person agrees.
+    {%- if c.incident_id %} Until then the earlier deadlines stand.{% endif %}</p>
   {% elif item.state == 'waiting' and call %}
-  <p class="flash flash-warn" role="note">Another person must check this: was MAS phoned, at this time? Who called and who
-    answered is in <a href="/incidents/{{ c.incident_id }}#mas-call">the record of the call</a>. Until it is checked,
-    the call stays open and the incident can't be closed.</p>
+  <p class="flash flash-warn" role="note">Was MAS phoned, at this time? Another person checks it against
+    <a href="/incidents/{{ c.incident_id }}#mas-call">the record of the call</a>. Until then the call stays open.</p>
   {% elif item.state == 'waiting' and submission %}
-  <p class="flash flash-warn" role="note">Another person must check this: did it reach the authority? The
-    clocks that run from it have started; until it is checked, the milestone stays open and the incident
-    can't be closed.</p>
+  <p class="flash flash-warn" role="note">Did it reach the authority? Another person must check. Until then the
+    deadline stays open, though the clocks that run from it have started.</p>
   {% elif item.state == 'waiting' and not_told %}
-  <p class="flash flash-warn" role="note">Another person must agree. Until then the people affected are still owed
-    the notice, and the incident can't be closed.</p>
+  <p class="flash flash-warn" role="note">Another person must agree. Until then the people affected must still be
+    told.</p>
   {% elif item.state == 'waiting' %}
-  <p class="flash flash-warn" role="note">Another person must check this. The decision already applies; until
-    it is checked, {{ regimes }} keeps its provisional deadlines and the incident can't be closed.</p>
+  <p class="flash flash-warn" role="note">Another person must check this. Until then {{ regimes }} keeps its
+    provisional deadlines.</p>
   {% elif item.state == 'alone' and held %}
-  <p class="flash flash-warn" role="note">Applied by one person on the emergency path. Another person must
-    review it afterwards; if they disagree, it is undone.</p>
+  <p class="flash flash-warn" role="note">Applied by one person in an emergency. Another person must review it; if
+    they disagree, it is undone.</p>
   {% elif item.state == 'alone' %}
-  <p class="flash flash-warn" role="note">Settled by one person on the emergency path. Another person must
-    review it afterwards.</p>
+  <p class="flash flash-warn" role="note">Settled by one person in an emergency. Another person must review it.</p>
   {% elif item.state == 'rejected' and held %}
   <p class="muted">{{ 'Undone: a second person disagreed after it was applied alone.' if c.emergency_at else 'Not applied: a second person disagreed.' }}</p>
   {% elif item.state == 'rejected' and call %}
   <p class="muted">This call no longer counts. Phone MAS and record the call again.</p>
   {% elif item.state == 'rejected' and submission %}
-  <p class="muted">This submission no longer counts: the milestone is open again. If it needs sending again,
-    start a correction of the draft and record that.</p>
+  <p class="muted">This no longer counts as sent, and its deadline is open again. To send it again, start a correction of the
+    draft.</p>
   {% elif item.state == 'rejected' and not_told %}
   <p class="muted">The people affected are owed the notice: a second person disagreed.</p>
   {% elif item.state == 'rejected' %}
-  <p class="muted">The classification is back under review. Run the classification engine again and confirm a
-    decision; if it is still not reportable, give a new reason for a new check.</p>
+  <p class="muted">The classification is back under review. Run it again and confirm a decision.</p>
   {% endif %}
   {% if c.is_open %}
   <div class="proposal-actions">
@@ -115,7 +110,7 @@
           <textarea id="check-alone-{{ c.id }}" name="reason" rows="3" required minlength="{{ min_reason_length }}"
                     aria-describedby="check-alone-help-{{ c.id }}"></textarea>
           <p class="field-msg" id="check-alone-help-{{ c.id }}">At least {{ min_reason_length }} characters.
-            {{ 'It applies now and stays flagged until someone else reviews it.' if held else 'The check stays flagged until someone else reviews it, but no longer blocks closing.' }}</p>
+            {{ 'It applies now and stays flagged until someone else reviews it.' if held else 'It stays flagged until someone else reviews it.' }}</p>
         </div>
         <button class="btn secondary" type="submit">{{ 'Apply it alone (emergency)' if held else 'Settle it alone (emergency)' }}</button>
       </form>

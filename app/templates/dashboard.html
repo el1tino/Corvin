@@ -4,7 +4,7 @@
 <div class="page-head">
   <div>
     <h1>Incidents</h1>
-    <p class="muted">Most urgent first: overdue, then the nearest deadline, then anything waiting on a person.</p>
+    <p class="muted">Most urgent first.</p>
   </div>
   {% if has_any %}
   <form class="search" method="get" action="/dashboard" role="search">
@@ -32,16 +32,16 @@
 <div class="reminder-health">
   {% if rh.stale %}
   <p class="flash flash-error" role="alert">{% if rh.last_completed_at %}Deadline reminders have not run since {{ rh.last_completed_at|localtime(tz) }}.{% else %}Deadline reminders have not run yet.{% endif %}
-    Until they do, nobody is told about deadlines: check the reminder worker and the app's log.</p>
+    Nobody is told about deadlines until they do: check the reminder worker and the app's log.</p>
   {% endif %}
   {% if rh.failed %}
   <p class="flash flash-error" role="alert">{% for d in rh.failed %}A reminder on incident <a href="/incidents/{{ d.reminder.incident_id }}">#{{ d.reminder.incident_id[:8] }}</a> could not be delivered by {{ d.channel }}{% if d.audience != 'team' %} to the {{ d.audience }} contact{% endif %}. {% endfor %}
-    Check the channel settings; the incident page shows the error.</p>
+    The incident page shows the error.</p>
   {% endif %}
   {% if rh.unacknowledged %}
   <p class="flash flash-warn" role="note">Reminders waiting for acknowledgement:
     {% for i in rh.unacknowledged %}<a href="/incidents/{{ i.id }}">{{ i.title }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}
-    Open the incident and acknowledge them, or they go to the deputy and management contacts.</p>
+    If nobody does, they go to the deputy and management contacts.</p>
   {% endif %}
 </div>
 {% endif %}
@@ -52,21 +52,21 @@
 {% endif %}
 
 {% if rules_due %}
-  <p class="flash flash-warn" role="note">The {{ rules_due|map(attribute='name')|join(' and ') }} rules should be compared with the law in force. Nobody has done
-    that in the last three months, or the rules have changed since. <a href="/rules">Open the Rules page</a>.</p>
+  <p class="flash flash-warn" role="note">The {{ rules_due|map(attribute='name')|join(' and ') }} rules are due a check against the law in force.
+    <a href="/rules">Open the Rules page</a>.</p>
 {% endif %}
 
 {% if not has_any %}
   <div class="card empty">
     <h2>No incidents yet</h2>
-    <p>Incidents arrive from your SIEM or EDR through the webhook, or you can enter one by hand.</p>
+    <p>Your SIEM or EDR can send them, or you can enter one by hand.</p>
     <a class="btn" href="/incidents/new">New incident</a>
     <p class="muted">To try the demo, send a test event with <code>docker compose exec web python -m scripts.phishing_scanner_webhook_client</code> (see the README).</p>
   </div>
 {% else %}
 
 {% if q %}
-  <p class="search-note" role="status">Counts and lists only include incidents matching <strong>{{ q }}</strong>.
+  <p class="search-note" role="status">Only incidents matching <strong>{{ q }}</strong>.
     <a href="{{ dashboard_url(view) }}">Clear search</a></p>
 {% endif %}
 
@@ -161,14 +161,17 @@
     {%- else %}Not checked yet.{% endif %}</p>
   {% for group in repeats.undecided %}
   <p class="flash flash-warn" role="note">Can't tell for {% for i in group.incidents %}<a href="/incidents/{{ i.id }}">{{ i.title }}</a>{{ ', ' if not loop.last }}{% endfor %}.
-    They share the root cause "{{ group.cause }}", but these facts are missing: {{ group.missing|join('; ') }}.
-    Reopen the incident to add them, then check again.</p>
+    They share the root cause "{{ group.cause }}". Reopen the incident, add {{ group.missing|join('; ') }}, then check
+    again.</p>
   {% endfor %}
-  <p class="muted">Incidents that are not major on their own count as one major DORA incident when at least two happen
-    within six months, share a root cause and together meet the criteria. Corvin looks every month.</p>
   {% if can('classify') %}
   <form method="post" action="/repeat-check"><button class="btn secondary btn-sm" type="submit">Check now</button></form>
   {% endif %}
+  <details>
+    <summary>What counts as a repeat</summary>
+    <p>Two or more incidents within six months that share a root cause. If together they meet the criteria, they are one
+      major DORA incident. Corvin looks every month.</p>
+  </details>
 </section>
 {% endif %}
 {% endblock %}

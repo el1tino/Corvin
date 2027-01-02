@@ -90,7 +90,7 @@ requirements, because the signer uses the same checkpoint code as the app.
    AUDIT_SIGNER_PUBLIC_KEY=<the public key the signer printed>
    ```
 
-5. Restart Corvin. Open the Audit page: under *Signed checkpoints*, it should
+5. Restart Corvin. Open *Signed checkpoints* on the Audit page: it should
    say *Signed by the signer at https://...*. Press *Sign and download a
    checkpoint* to try it.
 

@@ -603,7 +603,7 @@ def test_an_incident_that_is_not_major_has_no_form(app_client):
 def test_the_page_asks_what_is_missing_and_saves_it(app_client, major, role):
     _sign_in(app_client, role)
     page = app_client.get(f"/incidents/{major}")
-    assert f'href="/incidents/{major}/dora-form"' in page.text and "Official DORA form" in page.text
+    assert f'href="/incidents/{major}/dora-form"' in page.text and "Fill in the DORA form" in page.text
     url = f"/incidents/{major}/dora-form"
     page = app_client.get(url).text
     assert "missing for the initial notification" in page and 'name="2.7"' in page

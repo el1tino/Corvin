@@ -108,9 +108,7 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: Customer
         elif incident.awareness_confirmed_by_id is None:
             gaps.append(Gap("A person's confirmation of the awareness time", "times"))
         if row.nearest is None and mas_call_service.state(incident, profile) == "call":
-            gaps.append(
-                Gap("The phone call to MAS, if this looks serious: it waits for no decision", "mas-call")
-            )
+            gaps.append(Gap("The phone call to MAS, if this looks serious", "mas-call"))
         if not incident.facts:
             gaps.append(Gap("Facts about the incident: none are recorded yet", "facts"))
         latest = incident_service.latest_classification_run(incident)
