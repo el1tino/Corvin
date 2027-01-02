@@ -1,7 +1,7 @@
 """The phone call to MAS: what to say, whom to call, and the record of it.
 
 A firm in Singapore phones MAS as soon as possible, and within an hour of
-discovering a serious incident (Notice FSM-N05, paragraph 7). What it says and
+discovering a serious incident (paragraph 7 of MAS's notices). What it says and
 whom it calls is in circular MAS/TCRS/2025/08, paragraphs 4 to 6.
 
 An hour leaves no time to wait for anybody. So the call may be made and

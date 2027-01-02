@@ -104,7 +104,7 @@ class IncidentFacts(BaseModel):
     # What the final report's time limit runs from (SUP 15.18.9R).
     uk_resolved_at: str | None = None
 
-    # --- MAS (Notice FSM-N05, paragraph 2: "relevant incident") ---
+    # --- MAS (paragraph 2 of its notices: "relevant incident") ---
     # A system malfunction or an IT security incident...
     mas_system_or_security: bool | None = None
     # ...which has one of these effects.

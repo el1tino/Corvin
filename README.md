@@ -69,7 +69,8 @@ alert to the filed report, in your browser. Nothing to install, no account.
 - **For UK firms too.** Banks, insurers, payment firms and every other firm the
   FCA authorises get the rules that start on 18 March 2027, with their own
   questions, deadlines and form.
-- **For Singapore too.** A bank sees from the first minute that MAS wants a
+- **For Singapore too.** A bank, an insurer, a capital markets firm, a payment
+  system or a digital token firm sees from the first minute that MAS wants a
   phone call within the hour, whom to call and what to say, then MAS's two
   reports. Data breaches follow the PDPA, also for a firm that MAS does not
   regulate.
@@ -152,7 +153,7 @@ A firm in Singapore has these in the place of all of the above:
 
 | Rules | Reportable when... | Clocks | Runs from |
 |---|---|---|---|
-| **MAS** (Notice FSM-N05, for banks) | A critical system failed or security was breached AND operations suffer a severe and widespread impact, or the service to customers a material one. No figures: a person judges | Phone call **1h** · Initial report **24h** (MAS's guidance) · Final **14 days** | Detection, or finding out later how serious it is once a second person agrees |
+| **MAS** (Notices FSM-N03, N05, N13 and N21) | A critical system failed or security was breached AND operations suffer a severe and widespread impact, or the service to customers a material one. No figures: a person judges | Phone call **1h** · Initial report **24h** (MAS's guidance) · Final **14 days** | Detection, or finding out later how serious it is once a second person agrees |
 | **PDPA** (sections 26A to 26D) | Personal data breach that affects 500 people or more, or is likely to do someone significant harm | PDPC **3 calendar days** · The people affected with it or after it, if significant harm is likely | The decision that it is notifiable |
 
 One incident can be reportable under more than one regime at the same time:

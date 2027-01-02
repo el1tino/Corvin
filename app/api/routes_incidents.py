@@ -233,8 +233,8 @@ def put_off_final_report(
 ) -> dict:
     """The UK final report can't be sent within 30 working days: the day it
     will be, at most 60 after it was resolved, and why (SUP 15.18.9R(2)). Or
-    the later day that MAS allowed for the final report (Notice FSM-N05,
-    paragraph 8). A second person has to agree: 202, with the check in
+    the later day that MAS allowed for the final report (paragraph 8 of its
+    notices). A second person has to agree: 202, with the check in
     `approvals`."""
     try:
         held = incident_service.put_off_final_report(

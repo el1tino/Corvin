@@ -57,8 +57,9 @@
         {% else %}
           <p class="field-msg" id="entity_type-help"><span class="eu-only">The first seven are financial entities under DORA Article 2(1).</span>
             {% for country in countries %}<span class="{{ country.key }}-only">Which laws apply follows from the type. Also set the country below to {{ country.code }} and check the time zone.</span>{% endfor %}
-            <span class="sg-only">Corvin has the rules of MAS for banks only. Another firm that MAS regulates, such as an insurer
-              or a payment firm, has a notice of its own, and Corvin will not say when it must tell MAS.</span></p>
+            <span class="sg-only">Corvin has MAS's rules for the kinds of firm in this list. For another firm that MAS
+              regulates, such as an exchange or a payment firm without digital tokens, Corvin will not say when it
+              must tell MAS.</span></p>
         {% endif %}
       </div>
       <fieldset class="field field-regimes eu-only{{ ' field-error' if 'regimes' in errors }}" aria-describedby="regimes-help">

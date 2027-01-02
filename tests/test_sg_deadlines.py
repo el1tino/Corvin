@@ -6,6 +6,7 @@ test_mas_clock.py, the phone call in test_mas_call.py.
 The times lie in the past, because a time still to come is refused.
 """
 
+import re
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -370,6 +371,24 @@ def test_the_page_asks_mas_questions_with_mas_examples(app_client):
     assert all(f'name="{name}"' in page for name in (EVENT, OPERATIONS, CUSTOMERS))
     assert "cash machine" in page and "MAS phone call" in page
     assert "uk_consumer_harm" not in page and "critical_services_affected" not in page
+
+
+@pytest.mark.parametrize(
+    "firm, notice",
+    [
+        ("sg_bank", "FSM-N05"),
+        ("sg_insurer", "FSM-N03"),
+        ("sg_payment_firm", "FSM-N13"),
+        ("sg_capital_markets_firm", "FSM-N21"),
+    ],
+)
+def test_each_kind_of_firm_reads_its_own_notice(app_client, firm, notice):
+    """The four notices set the same limits in the same paragraphs."""
+    _bank(app_client, firm)
+    page = _page(app_client, _alert(app_client))
+    assert f"within 1 hour of discovering it (Notice {notice}, paragraph 7)" in page
+    assert "14 days from discovering it" in page and f"(Notice {notice}, paragraph 8)" in page
+    assert set(re.findall(r"FSM-N\d+", page)) == {notice}
 
 
 def test_a_later_discovery_from_the_page_and_the_api(app_client):

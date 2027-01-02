@@ -326,19 +326,20 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     the detailed report writes the same on the regulators' form, and Corvin
     reminds it once the incident is resolved.
 
-30. **A bank in Singapore.** MAS wants to hear of a serious incident by phone
-    within an hour of its discovery, so the incident page opens with the time
-    left, whom to call at that hour of the day and what to say. The call
-    waits for no decision and no approval: a compliance user records it, and
-    a second person checks the record. Three questions settle whether MAS must
-    be told. They have no figures, so a person answers them, next to MAS's
-    own examples. The initial report is due 24 hours after discovery, which
-    is MAS's guidance, and the final one after 14 days; a later day that MAS
-    allowed takes a reason and a second person. Discovery is the time of
-    detection. When it only became clear later how serious the incident was,
-    that time counts once a second person agrees. Both reports follow MAS's
-    Incident Reporting Template, with the answers in its order and wording,
-    ready to copy into its Excel file.
+30. **A financial firm in Singapore.** For banks, insurers, capital markets
+    firms, designated payment systems and digital payment token services: MAS
+    wants to hear of a serious incident by phone within an hour of its
+    discovery, so the incident page opens with the time left, whom to call at
+    that hour of the day and what to say. The call waits for no decision and no
+    approval: a compliance user records it, and a second person checks the
+    record. Three questions settle whether MAS must be told. They have no
+    figures, so a person answers them, next to MAS's own examples. The initial
+    report is due 24 hours after discovery, which is MAS's guidance, and the
+    final one after 14 days; a later day that MAS allowed takes a reason and a
+    second person. Discovery is the time of detection. When it only became
+    clear later how serious the incident was, that time counts once a second
+    person agrees. Both reports follow MAS's Incident Reporting Template, with
+    the answers in its order and wording, ready to copy into its Excel file.
 
 31. **Data breaches in Singapore.** The questions are the PDPA's: whether the
     breach stayed inside the organisation, whether the data is on the

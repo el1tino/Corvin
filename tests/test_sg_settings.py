@@ -1,7 +1,7 @@
 """Singapore as a country: its firm types and the laws they bring.
 
 - A firm MAS regulates reports incidents to MAS under the notice for its kind
-  of firm (banks: FSM-N05), and personal data breaches under the PDPA.
+  of firm, and personal data breaches under the PDPA.
 - A firm MAS does not regulate has the PDPA only.
 - A kind of firm can be chosen once its notice has been read.
 """
@@ -14,11 +14,18 @@ from conftest import PASSWORD, USERS, approve_checks, bearer, classify_and_confi
 from app import laws
 from app.clocks.start_dates import legal_day
 from app.schemas.config import ENTITY_TYPES
-from app.services import applicability_service, profile_service
+from app.services import applicability_service, profile_service, rules_service
 from app.services.applicability_service import assess
 from app.services.working_day_service import weekend_rule
 
 SG_BANK = {"entity_type": "sg_bank", "member_state": "SG"}
+# The notice for each kind of firm, as its title says.
+NOTICES = {
+    "sg_bank": "FSM-N05",
+    "sg_insurer": "FSM-N03",
+    "sg_payment_firm": "FSM-N13",
+    "sg_capital_markets_firm": "FSM-N21",
+}
 FI_BANK = {"entity_type": "credit_institution", "member_state": "FI", "regimes": ["dora", "gdpr"]}
 
 
@@ -39,13 +46,42 @@ def test_nobody_else_can_take_singapores_laws(app_client, law):
 # --- which laws --------------------------------------------------------------------
 
 
-def test_a_bank_in_singapore_is_under_mas_and_the_pdpa_only():
-    a = assess(entity_type="sg_bank", regimes=[], nis2_override_reason="")
+@pytest.mark.parametrize("entity_type, notice", NOTICES.items())
+def test_a_firm_with_a_notice_is_under_mas_and_the_pdpa_only(entity_type, notice):
+    a = assess(entity_type=entity_type, regimes=[], nis2_override_reason="")
     assert a.configured and a.warning is None
     assert list(a.frameworks) == ["mas_incident", "pdpa"]
     assert a.applies("mas_incident") and a.applies("pdpa")
-    assert "FSM-N05" in a.frameworks["mas_incident"].reason
+    assert notice in a.frameworks["mas_incident"].reason
     assert not any(a.applies(law) for law in ("dora", "nis2", "gdpr", "uk_incident"))
+
+
+@pytest.mark.parametrize(
+    "entity_type, words",
+    [
+        # FSM-N03, paragraph 1
+        ("sg_insurer", ["other than a captive or marine mutual insurer"]),
+        # FSM-N13, paragraph 1: not every firm with a payment licence
+        (
+            "sg_payment_firm",
+            ["operator or settlement institution", "designated payment system", "digital payment token"],
+        ),
+        # FSM-N21, paragraph 1(e) and (g). Paragraph 7 sends the others, such
+        # as exchanges, to regulations of their own for some incidents.
+        ("sg_capital_markets_firm", ["capital markets services licence", "approved trustee"]),
+    ],
+)
+def test_a_firm_type_says_whom_its_notice_covers(entity_type, words):
+    label = applicability_service.entity_type_label(entity_type).lower()
+    assert all(word in label for word in words), label
+
+
+def test_every_notice_is_linked_from_the_rules_page():
+    links = dict(rules_service.SOURCES["mas_incident"])
+    assert {firm.notice for firm in laws.SG_FIRMS.values() if firm.notice} == set(NOTICES.values())
+    for notice in NOTICES.values():
+        (link,) = [link for name, link in links.items() if notice in name]
+        assert link.endswith(f"/notice-{notice.lower()}")
 
 
 def test_a_firm_mas_does_not_regulate_has_only_the_pdpa():
@@ -128,8 +164,8 @@ def test_the_settings_page_shows_a_singapore_firm_its_own_choices(app_client):
     page = app_client.get("/settings").text
     assert '<optgroup label="Singapore">' in page
     assert "set the country below to SG and check the time zone" in page
-    # MAS has a notice for each kind of firm, and only the one for banks is in.
-    assert "has the rules of MAS for banks only" in page
+    # MAS has a notice for each kind of firm, and not all of them are in.
+    assert "For another firm that MAS" in page and "will not say when it" in page
     form = {
         "entity_type": "sg_bank",
         "member_state": "sg",
