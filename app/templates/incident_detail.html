@@ -130,10 +130,12 @@
   <p>{{ incident.description or "(no description)" }}</p>
   <dl class="kv">
     <dt>Detected</dt><dd>{{ incident.detected_at|localtime(tz) }}</dd>
+    {% if asks_awareness %}
     <dt>Awareness</dt>
     <dd>{{ incident.awareness_at|localtime(tz) }}
       {% if incident.awareness_confirmed_by %}<span class="muted">(confirmed by {{ incident.awareness_confirmed_by.display_label() }}, {{ incident.awareness_confirmed_at|localtime(tz) }})</span>
       {% elif incident.awareness_at %}<span class="badge badge-pending_confirmation">not confirmed</span>{% endif %}</dd>
+    {% endif %}
     {% if incident.received_at %}
     <dt>Alert received</dt>
     <dd>{{ incident.received_at|localtime(tz) }} <span class="muted">from {{ incident.source_system }}</span></dd>
@@ -164,7 +166,7 @@
     <dd>{{ incident.closure_justification }}</dd>
     {% endif %}
   </dl>
-  {% if not locked and can('edit_facts') %}
+  {% if asks_awareness and not locked and can('edit_facts') %}
   {% set unconfirmed = not incident.awareness_confirmed_by and (incident.awareness_at or waits_for_awareness) %}
   {% set claim = incident.claimed_awareness_at %}
   <details class="awareness-form{{ ' flash flash-warn' if unconfirmed }}"{{ ' open' if unconfirmed }}>
@@ -339,12 +341,12 @@
       <input type="hidden" name="seen" value="{{ facts_version(incident) }}">
       <div class="grid">
         {{ time_box("detected_at", "Detected", tz, incident.detected_at, id="edit-detected_at") }}
-        {{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="edit-awareness_at") }}
+        {% if asks_awareness %}{{ time_box("awareness_at", "Aware", tz, incident.awareness_at, id="edit-awareness_at") }}{% endif %}
         {{ zone_choice(tz, id="edit-zone") }}
       </div>
       {% if incident.classification_confirmed_at or mas_discovery %}
       <div class="field">
-        <label for="edit-change_reason">Reason for a new {{ 'time, or a new answer on payment services' if 'uk_incident' in clocks else 'detection or awareness time' }}</label>
+        <label for="edit-change_reason">Reason for a new {{ 'time, or a new answer on payment services' if 'uk_incident' in clocks else 'detection or awareness time' if asks_awareness else 'detection time' }}</label>
         <textarea id="edit-change_reason" name="change_reason" rows="2" maxlength="5000"
                   aria-describedby="edit-change_reason-help"></textarea>
         <p class="field-msg" id="edit-change_reason-help">Needed only when {{ 'it' if 'uk_incident' in clocks else 'the new time' }} would move a deadline
@@ -1011,7 +1013,7 @@
   <details class="history">
   <summary><h2>Deadline history</h2> <span class="muted">{{ deadline_versions|length }} version{{ '' if deadline_versions|length == 1 else 's' }}</span></summary>
   <p class="muted">Deadlines change only when something they run from is recorded: a confirmed classification, a
-    submission, a new awareness time or a profile correction. Each change is kept here and in the audit trail.</p>
+    submission, a new {{ 'awareness' if asks_awareness else 'detection' }} time or a profile correction. Each change is kept here and in the audit trail.</p>
   <ol class="deadline-history" reversed>
     {% for v in deadline_versions %}
     <li>

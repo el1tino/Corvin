@@ -51,6 +51,8 @@ confirms the awareness time with `POST /api/incidents/{id}/awareness` (no body:
 as it stands; or `awareness_at`, and a `reason` if it moves a deadline later on
 a confirmed incident, which then answers `202` and waits for a second person).
 The incident shows `awareness_confirmed_by` and `awareness_confirmed_at`.
+Singapore's laws don't ask when a firm became aware, so there `awareness_at`
+stays empty, and `detected_at` is the earliest of the two claims and receipt.
 
 With `"test": true` a call is checked like any other and answers `200` with
 the `source` it was signed by, and no incident is opened. `unknown_facts` in
@@ -109,8 +111,8 @@ Corvin what else must be sent. None of the six changes a result.
 
 An incident lists what DORA and GDPR ask for besides the reports with a time
 limit in `duties`, each with `what`, `why` and the `stage` to draft
-(`dora_clients`, `dora_withdrawal`, `dora_intermediate`, `gdpr_individuals` or
-`gdpr_article_33`; `null` when a question has to be answered first). While any is open, closing answers `409` with them in
+(`dora_clients`, `dora_withdrawal`, `dora_intermediate`, `gdpr_individuals`,
+`gdpr_article_33` or `pdpa_individuals`; `null` when a question has to be answered first). While any is open, closing answers `409` with them in
 `open_duties`, like `open_deadlines`.
 
 A GDPR notification may leave out what is not known yet: make the draft with
@@ -119,7 +121,8 @@ sent. People at high risk need not be told one by one in three cases: send
 `POST /api/incidents/{id}/individuals-exemption` with `condition`
 (`protected`, `risk_removed` or `disproportionate`) and a `reason`. It answers
 `202`, and `gdpr_individuals` stays in `duties` until a second person approves
-the check in `approvals`.
+the check in `approvals`. Under the PDPA the conditions are `pdpa_averted`,
+`pdpa_protected`, `pdpa_forbidden` and `pdpa_waived`.
 
 The official DORA form of a major incident is at
 `GET /api/incidents/{id}/dora-form`: every field with its number, its name
@@ -128,7 +131,15 @@ and what it says so far, and in `missing` what the next report lacks. `PATCH` it
 answer back). One wrong answer answers `422` and saves nothing; an incident
 that is not major answers `409`. The form of the FCA and the PRA is at
 `/api/incidents/{id}/uk-form` and works the same way, with a `key` such as
-`severity` or `service1.name` where DORA has a number.
+`severity` or `service1.name` where DORA has a number. So does MAS's at
+`/api/incidents/{id}/mas-form`.
+
+`POST /api/incidents/{id}/mas-call` records the phone call to MAS: `called_at`,
+`caller`, `answered_by` and a `note` (optional). It needs no confirmed
+classification and counts once a second person checked it.
+`POST /api/incidents/{id}/later-discovery` takes `discovered_at` and a `reason`
+when it only became clear later how serious the incident is. It answers `202`,
+and MAS's deadlines move once a second person agrees.
 
 `PUT /api/incidents/{id}/post-incident-review` records the review after a
 major DORA incident, in full each time: `disrupted` (`yes`, `no` or `exempt`),

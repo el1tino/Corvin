@@ -40,8 +40,6 @@ from app.services.draft_service import DraftNotAllowedError
 from app.services.mas_form_service import FORM
 from app.services.official_form import AnswersRefused, FormNotNeeded
 
-pytestmark = pytest.mark.usefixtures("singapore")
-
 INITIAL, FINAL = "mas_initial", "mas_final"
 SETTINGS = {
     "entity_name": "Merlion Bank Ltd",

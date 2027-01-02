@@ -36,8 +36,25 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   person has to notice the others, which the incident page lists.
 - A UK firm is under the UK's own GDPR. Corvin works from the EU's text and
   links to it, and the UK's has not been compared with it yet.
-- One Corvin follows EU or UK law, not both. A group with a firm in each
-  runs two.
+- In Singapore Corvin has MAS's notice for banks (FSM-N05). MAS has one for
+  each kind of firm it regulates, and the others have not been read: an
+  insurer, a payment firm or a capital markets firm gets no MAS deadlines.
+  The changes that MAS proposed in June 2026 (consultation P012-2026) are not
+  in either: no final version was out on 1 January 2027.
+- For a firm in Singapore Corvin does not cover MAS's separate form for fraud
+  and suspicious activity (due within 5 working days), the duties of owners
+  of critical information infrastructure to the Cyber Security Agency, or the
+  circular on publicly noticeable incidents. MAS's form has boxes for the
+  last two, which a person ticks.
+- Corvin does not measure the 4 hours that MAS lets a critical system be down
+  in a year, or test how fast one recovers. Monitoring tools do.
+- The MAS report is text to copy into MAS's Excel file. Corvin does not fill
+  in the file, and leaves out its part C, the technical traces such as IP
+  addresses, which security tools hold.
+- Nobody has compared Corvin's text for the PDPC with the PDPC's online form:
+  it follows what the law says the form must contain.
+- One Corvin follows the law of one place: the EU, the UK or Singapore. A
+  group with firms in more than one runs one for each.
 - Repeat incidents (2024/1772 Art. 8(2)) are found by the kind of root cause
   chosen at closure, so an incident still open, without one or "not
   established" is not compared. The law asks for the same specific cause, so a
@@ -61,9 +78,10 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   reopened to add one. An erased incident keeps its place with the counts,
   the dates and the decision, but not its texts, so erase one only when its
   documentation is no longer needed.
-- Corvin's GDPR part is for a controller, the organisation that decides why
-  and how the data is used. A processor's duty to tell its controller
-  (Art. 33(2)) and its own records are not covered.
+- Corvin's part on data breaches is for a controller, the organisation that
+  decides why and how the data is used. A processor's duty to tell its
+  controller (GDPR Art. 33(2), PDPA section 26C(3)) and its own records are
+  not covered.
 - Corvin drafts the notice to the people affected and records that it went
   out. It does not send it, and holds no list of who they are. It also does
   not check for national laws that limit telling them (Art. 23).

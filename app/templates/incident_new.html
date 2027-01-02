@@ -21,9 +21,12 @@
     <textarea id="description" name="description">{{ typed.description }}</textarea>
 
     <div class="grid">
-      {{ time_box("detected_at", "Detected", tz, typed=typed.detected_at, help="When the problem was first noticed.") }}
+      {{ time_box("detected_at", "Detected", tz, typed=typed.detected_at,
+                  help="When the problem was first noticed." ~ (" MAS's deadlines run from this time." if under_mas else "")) }}
+      {% if asks_awareness %}
       {{ time_box("awareness_at", "Aware", tz, typed=typed.awareness_at,
                   help="When your organisation became aware of the incident. The legal deadlines run from this time.") }}
+      {% endif %}
       {{ zone_choice(tz, typed.time_zone) }}
     </div>
 

@@ -53,8 +53,6 @@ from app.services import (
 from app.services.draft_service import DraftNotAllowedError
 from app.services.mas_form_service import FORM
 
-pytestmark = pytest.mark.usefixtures("singapore")
-
 NOTIFICATION, NOTICE = "pdpa_commission", "pdpa_individuals"
 INVOLVED, INSIDE, PEOPLE = (
     "personal_data_involved",

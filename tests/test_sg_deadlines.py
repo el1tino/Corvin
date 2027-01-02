@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from conftest import DEMO_WEBHOOK_PAYLOAD, PASSWORD, USERS, bearer, post_webhook
 from test_duties import _agree
+from test_fallback_forms import pack
 from test_phase0_baseline import _classify_and_confirm_at, _world
 from test_reminders import FakeChannel
 
@@ -31,8 +32,6 @@ from app.services import (
 )
 from app.services.approval_service import ApprovalReasonError
 from app.services.incident_service import IncidentInputError
-
-pytestmark = pytest.mark.usefixtures("singapore")
 
 DETECTED = datetime(2026, 10, 5, 2, 0, tzinfo=UTC)  # a Monday, 10:00 in Singapore
 EVENT, OPERATIONS, CUSTOMERS = "mas_system_or_security", "mas_operations_impact", "mas_customer_impact"
@@ -346,10 +345,9 @@ def test_a_confirmed_incident_has_the_usual_reminders(db_session, monkeypatch):
 # --- on the page and in the API --------------------------------------------------------
 
 
-def _bank(client):
-    resp = client.patch(
-        "/api/config", json={"entity_type": "sg_bank", "member_state": "SG"}, headers=bearer(client, "admin")
-    )
+def _bank(client, firm="sg_bank", **config):
+    config |= {"entity_type": firm, "member_state": "SG"}
+    resp = client.patch("/api/config", json=config, headers=bearer(client, "admin"))
     assert resp.status_code == 200, resp.text
 
 
@@ -397,3 +395,74 @@ def test_a_later_discovery_from_the_page_and_the_api(app_client):
     )
     found = app_client.get(f"/api/incidents/{second}", headers=bearer(app_client, "analyst")).json()
     assert found["mas_discovered_at"].startswith("2026-10-05T04:00")
+
+
+# --- the only time a Singapore firm gives is when it was detected ---------------------
+
+
+def _in_singapore(client, firm="sg_bank"):
+    _bank(client, firm, default_timezone="Asia/Singapore")
+    client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
+
+
+@pytest.mark.parametrize("firm", ["sg_bank", "sg_other"])
+def test_a_new_incident_asks_only_when_it_was_detected(app_client, firm):
+    _in_singapore(app_client, firm)
+    page = app_client.get("/incidents/new").text
+    assert 'name="detected_at"' in page and 'name="awareness_at"' not in page and "aware of" not in page
+    assert ("MAS&#39;s deadlines run from this time" in page) == (firm == "sg_bank")
+    typed = {"title": "Outage", "detected_at": "2026-10-05T10:00", "time_zone": "Asia/Singapore"}
+    incident = app_client.post("/incidents/new", data=typed)
+    assert incident.status_code == 200 and "2026-10-05 10:00" in incident.text
+    assert "Awareness" not in incident.text and "awareness time" not in incident.text
+    assert 'name="awareness_at"' not in incident.text
+
+
+def test_other_firms_are_still_asked_when_they_became_aware(app_client):
+    app_client.post("/login", data={"username": USERS["compliance"][0], "password": PASSWORD})
+    page = app_client.get("/incidents/new").text
+    assert 'name="awareness_at"' in page and "The legal deadlines run from this time" in page
+
+
+@pytest.mark.parametrize(
+    "claims, detected",
+    [
+        ({"detected_at": "2026-03-10T08:00:00Z", "awareness_at": "2026-03-10T08:15:00Z"}, "2026-03-10T08:00"),
+        ({"detected_at": "2026-03-10T08:00:00Z", "awareness_at": "2026-03-10T07:45:00Z"}, "2026-03-10T07:45"),
+        ({"detected_at": None, "awareness_at": None}, None),
+        ({"detected_at": "2026-03-10T08:00:00Z", "awareness_at": None}, "2026-03-10T08:00"),
+    ],
+)
+def test_an_alert_gives_the_time_of_detection(app_client, claims, detected):
+    """The earliest the sender claims, and with no claim when the alert came:
+    somebody has known of it since then."""
+    _in_singapore(app_client)
+    body = post_webhook(app_client, {**DEMO_WEBHOOK_PAYLOAD, **claims}, confirm_awareness=False)
+    assert body["awareness_at"] is None
+    assert body["detected_at"].startswith(detected or body["received_at"][:16])
+    page = app_client.get(f"/incidents/{body['id']}").text
+    assert "confirmation of the awareness time" not in page and "No awareness time yet" not in page
+
+
+@pytest.mark.parametrize("firm, asked", [("sg_bank", False), ("sg_other", False), ("uk_bank", True)])
+def test_the_printed_sheet_asks_for_the_same_times(firm, asked):
+    sheet = pack(
+        entity_type=firm, member_state={"sg": "SG", "uk": "GB"}[firm[:2]], regimes=laws.laws_of(firm)
+    )
+    assert "when the incident was detected" in sheet and ("when you became aware" in sheet) == asked
+
+
+def test_an_awareness_time_that_is_there_can_still_be_corrected(app_client):
+    """Given through the API, or from before the firm moved to Singapore."""
+    _in_singapore(app_client)
+    resp = app_client.post(
+        "/api/incidents",
+        json={
+            "title": "Outage",
+            "detected_at": "2026-10-05T02:00:00Z",
+            "awareness_at": "2026-10-05T01:00:00Z",
+        },
+        headers=bearer(app_client, "compliance"),
+    )
+    page = app_client.get(f"/incidents/{resp.json()['id']}").text
+    assert 'name="awareness_at"' in page and "<dt>Awareness</dt>" in page

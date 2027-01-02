@@ -1,8 +1,8 @@
 # Plan: Corvin for Singapore firms
 
 Status: approved on 1 January 2027, with both recommendations under "Decided by
-the owner". It is built in the six steps below, before the UK GDPR step, which
-waits for the UK's law site to come back.
+the owner", and built in the six steps below. What is under "To check before it
+ships" is still open and stands in [limitations](../limitations.md).
 
 ## Why
 

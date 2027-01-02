@@ -3,8 +3,7 @@
 - A firm MAS regulates reports incidents to MAS under the notice for its kind
   of firm (banks: FSM-N05), and personal data breaches under the PDPA.
 - A firm MAS does not regulate has the PDPA only.
-- A kind of firm can be chosen once its notice has been read. Until the last
-  of Singapore's steps is in, none can.
+- A kind of firm can be chosen once its notice has been read.
 """
 
 from datetime import UTC, datetime
@@ -31,19 +30,8 @@ def _sign_in(client, role="admin"):
     client.post("/login", data={"username": USERS[role][0], "password": PASSWORD})
 
 
-# --- not yet -----------------------------------------------------------------------
-
-
-def test_singapore_cannot_be_chosen_before_its_steps_are_in(app_client):
-    resp = _put(app_client, **SG_BANK)
-    assert resp.status_code == 422 and "unknown entity type" in resp.text
-    _sign_in(app_client)
-    page = app_client.get("/settings").text
-    assert "Singapore" not in page and "MAS" not in page and 'name="sg_' not in page
-
-
 @pytest.mark.parametrize("law", [laws.MAS_INCIDENT, laws.PDPA])
-def test_nobody_can_take_singapores_laws_before_then_either(app_client, law):
+def test_nobody_else_can_take_singapores_laws(app_client, law):
     resp = _put(app_client, **(FI_BANK | {"regimes": ["dora", law]}))
     assert resp.status_code == 422 and "only to Singapore firms" in resp.text
 
@@ -51,7 +39,7 @@ def test_nobody_can_take_singapores_laws_before_then_either(app_client, law):
 # --- which laws --------------------------------------------------------------------
 
 
-def test_a_bank_in_singapore_is_under_mas_and_the_pdpa_only(singapore):
+def test_a_bank_in_singapore_is_under_mas_and_the_pdpa_only():
     a = assess(entity_type="sg_bank", regimes=[], nis2_override_reason="")
     assert a.configured and a.warning is None
     assert list(a.frameworks) == ["mas_incident", "pdpa"]
@@ -60,14 +48,14 @@ def test_a_bank_in_singapore_is_under_mas_and_the_pdpa_only(singapore):
     assert not any(a.applies(law) for law in ("dora", "nis2", "gdpr", "uk_incident"))
 
 
-def test_a_firm_mas_does_not_regulate_has_only_the_pdpa(singapore):
+def test_a_firm_mas_does_not_regulate_has_only_the_pdpa():
     a = assess(entity_type="sg_other", regimes=[], nis2_override_reason="")
     assert not a.applies("mas_incident") and a.applies("pdpa")
     assert "not regulated by MAS" in a.frameworks["mas_incident"].label
 
 
 @pytest.mark.parametrize("entity_type", [*ENTITY_TYPES, *laws.UK_FIRMS, ""])
-def test_no_other_entity_hears_of_singapores_laws(singapore, entity_type):
+def test_no_other_entity_hears_of_singapores_laws(entity_type):
     a = assess(entity_type=entity_type, regimes=["dora", "nis2", "gdpr"], nis2_override_reason="")
     assert not {"mas_incident", "pdpa"} & set(a.frameworks)
     assert not a.applies("mas_incident") and not a.applies("pdpa")
@@ -86,7 +74,7 @@ def test_the_day_is_singapores_own():
 # --- settings ----------------------------------------------------------------------
 
 
-def test_choosing_a_singapore_firm_type_brings_its_laws_and_country(singapore, app_client):
+def test_choosing_a_singapore_firm_type_brings_its_laws_and_country(app_client):
     resp = _put(app_client, entity_type="sg_bank")
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -108,13 +96,13 @@ def test_choosing_a_singapore_firm_type_brings_its_laws_and_country(singapore, a
         ({"entity_type": "other", "regimes": ["uk_incident"]}, "only to UK firms"),
     ],
 )
-def test_country_type_and_laws_have_to_agree(singapore, app_client, values, words):
+def test_country_type_and_laws_have_to_agree(app_client, values, words):
     resp = _put(app_client, **values)
     assert resp.status_code == 422 and words in resp.text, resp.text
 
 
 @pytest.mark.parametrize("before", [FI_BANK, {"entity_type": "uk_bank", "member_state": "GB"}])
-def test_moving_to_singapore_is_held_for_a_second_person(singapore, app_client, before):
+def test_moving_to_singapore_is_held_for_a_second_person(app_client, before):
     assert _put(app_client, **before).status_code == 200
     assert _put(app_client, **SG_BANK).status_code == 422  # no reason given
     resp = _put(app_client, **SG_BANK, reason="The bank moved its seat to Singapore")
@@ -125,7 +113,7 @@ def test_moving_to_singapore_is_held_for_a_second_person(singapore, app_client, 
     assert "GDPR would stop applying" in str(check)
 
 
-def test_what_mas_wants_to_know_of_the_firm_is_a_setting(singapore, app_client):
+def test_what_mas_wants_to_know_of_the_firm_is_a_setting(app_client):
     resp = _put(app_client, **SG_BANK, sg_fi_code=" 7171 ", sg_review_officer="Lim Wei,\n6225 5577")
     assert resp.status_code == 200, resp.text
     assert resp.json()["sg_fi_code"] == "7171"
@@ -135,10 +123,13 @@ def test_what_mas_wants_to_know_of_the_firm_is_a_setting(singapore, app_client):
 # --- the page ----------------------------------------------------------------------
 
 
-def test_the_settings_page_shows_a_singapore_firm_its_own_choices(singapore, app_client):
+def test_the_settings_page_shows_a_singapore_firm_its_own_choices(app_client):
     _sign_in(app_client)
     page = app_client.get("/settings").text
-    assert '<optgroup label="Singapore">' in page and "set the country below to SG" in page
+    assert '<optgroup label="Singapore">' in page
+    assert "set the country below to SG and check the time zone" in page
+    # MAS has a notice for each kind of firm, and only the one for banks is in.
+    assert "has the rules of MAS for banks only" in page
     form = {
         "entity_type": "sg_bank",
         "member_state": "sg",
@@ -162,7 +153,7 @@ def test_the_settings_page_shows_a_singapore_firm_its_own_choices(singapore, app
 # --- incidents and their profile -----------------------------------------------------
 
 
-def test_a_singapore_profile_has_no_other_countrys_questions(singapore):
+def test_a_singapore_profile_has_no_other_countrys_questions():
     sg = profile_service.fields({**SG_BANK, "uk_payment_services": True, "nis2_identified_entity": True})
     assert sg == {
         "entity_type": "sg_bank",
@@ -174,7 +165,7 @@ def test_a_singapore_profile_has_no_other_countrys_questions(singapore):
     assert profile_service.describe(sg) == "Bank in Singapore; SG; MAS, PDPA"
 
 
-def test_a_confirmed_profile_can_be_corrected_to_a_singapore_firm_by_two_people(singapore, app_client):
+def test_a_confirmed_profile_can_be_corrected_to_a_singapore_firm_by_two_people(app_client):
     _put(app_client, **FI_BANK)
     compliance = bearer(app_client, "compliance")
     incident_id = post_webhook(app_client)["id"]
