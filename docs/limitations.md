@@ -74,7 +74,13 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
 - An authority can decide that a significant entity gets no weekend or holiday
   relief (2025/301 Art. 5(6)). Corvin has no setting for that decision.
 - NIS2 intermediate reports on request and progress reports for ongoing
-  incidents (Art. 23(4)(c) and (e)) are not tracked.
+  incidents (Art. 23(4)(c) and (e)) are not tracked, and notices to the
+  recipients of an affected service (Art. 23(1)) are not drafted.
+- One confirmation covers every law an incident falls under. They can't be
+  confirmed one at a time.
+- DORA lets a firm send two or all three of its reports together once the
+  incident is over or its cause is known (2025/302 Art. 2). In Corvin each is
+  made and recorded on its own.
 - Deadline lengths (4h, 24h, 72h, one month) are in code
   ([`app/clocks/`](../app/clocks)), not in the YAML rules. A new length is one
   entry with a start date; a law that works in a different way is a code

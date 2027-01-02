@@ -2,7 +2,7 @@
 
 This is where the improvement brief stands, item by item. The big choices
 and the owner's decisions are in [`decisions.md`](decisions.md), the legal
-rules in [`rules.md`](rules.md). Updated 1 January 2027.
+rules in [`rules.md`](rules.md). Updated 2 January 2027.
 
 ## Done
 
@@ -73,38 +73,37 @@ Nothing is built for the others yet. In the order they fit best: the United
 States, then the United Arab Emirates once its rules are clearer. Each one
 needs its official texts read first.
 
-## Postponed: Phases 4 and 5
+## Maybe later
 
-The owner decided on 20 December 2026 to postpone these until the work up
-to the cut line is done. Nearly every item is a legal rule, so each one
-needs its source article checked against the official text, an effective
-date, a test and often an owner decision.
+On 2 January 2027 the owner went through what was left of the brief's Phase 4.
+Two items stay, each only if a firm asks for it:
 
-On 1 January 2027 the owner dropped five of them, because they go beyond what
-Corvin is for: fact provenance (M7), links, merge and split of related
-incidents (the rest of M10), an exercise mode, a regulator inquiry pack and an
-impact simulator.
+- **Combined DORA reports.** Sending two or all three reports together, as
+  Implementing Regulation 2025/302 Article 2 allows. Until then each is made and
+  recorded on its own.
+- **A mode for data processors.** A company that handles data for others has to
+  tell its client about a breach (GDPR Art. 33(2), PDPA section 26C(3)).
 
-**Phase 4, complete the law**
+Each needs its source article checked against the official text, an effective
+date and a test.
 
-- **H6, rest.** One obligation record per regime, each with its own anchor,
-  profile and lifecycle. Today one confirmation covers all regimes.
-- **Section 6 flows:**
-  - NIS2 intermediate, progress and final reports, and notices to service
-    recipients;
-  - the rest of GDPR: phased follow-ups and an Article 34 task with its
-    exemptions are done; a processor mode is not built;
-  - structured DORA template fields: done, as the DORA form page;
-  - combined submissions.
-- **Remaining Medium items:**
-  - M9: resumable multi-step operations;
-  - M12: early-warning drafts limited to facts and marked suspicions.
+## Dropped
 
-**Phase 5, what sets it apart**
+Because they go beyond what Corvin is for, or nobody needs them:
 
-1. **DORA template checker.** Done with the DORA form page, which names what
-   the next report still lacks.
-2. **Rule freshness check.** Done as the Rules page: a person does the
-   checking.
-3. **Post-incident review.** Done as a section of the incident page: what DORA
-   Article 13(2) asks for, or only where the review is kept.
+- **On 1 January 2027:** fact provenance (M7), links, merge and split of related
+  incidents (the rest of M10), an exercise mode, a regulator inquiry pack and an
+  impact simulator.
+- **On 2 January 2027:** one obligation record per regime (the rest of H6), NIS2
+  intermediate and progress reports and notices to service recipients, resumable
+  multi-step operations (M9), and early-warning drafts limited to facts and
+  marked suspicions (M12).
+
+## Done from Phases 4 and 5
+
+- **GDPR:** phased follow-ups, and an Article 34 task with its exemptions.
+- **DORA template fields:** the DORA form page, which names what the next
+  report still lacks.
+- **Rule freshness check:** the Rules page. A person does the checking.
+- **Post-incident review:** a section of the incident page, with what DORA
+  Article 13(2) asks for, or only where the review is kept.

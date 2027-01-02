@@ -65,7 +65,7 @@ POLICY: dict[Action, Rule] = {
     Action.VIEW: Rule(ANYONE, "view incidents"),
     Action.CREATE_INCIDENT: Rule(ANYONE, "create incidents"),
     Action.EDIT_FACTS: Rule(ANYONE, "edit incident facts and timestamps"),
-    Action.CLASSIFY: Rule(ANYONE, "run the classification engine"),
+    Action.CLASSIFY: Rule(ANYONE, "run the classification"),
     Action.CONFIRM_CLASSIFICATION: Rule(ANYONE, "confirm a classification"),
     # Checking someone else's decision, or settling it alone (brief item
     # C6). The route declares this; the service then asks for the

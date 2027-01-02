@@ -1280,7 +1280,7 @@ def incident_classify_submit(
     incident_service.run_classification(db, incident, user)
     return redirect(
         f"/incidents/{incident.id}",
-        msg="Classification engine run. Review and confirm below",
+        msg="Classification run. Review and confirm below",
         at="classification",
     )
 
