@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 class DeliveryOutcome(enum.StrEnum):
     ACCEPTED = "accepted"  # processed: a new incident, or a repeat of an alert already received
     DUPLICATE = "duplicate"  # the same signed message again; nothing processed
-    UNAUTHORIZED = "unauthorized"  # no valid signature from a known source, or a stale timestamp
+    UNAUTHORIZED = "unauthorized"  # no valid signature or key of a known source, or a stale timestamp
     INVALID = "invalid"  # a known source sent a payload that failed validation (quarantined)
     TOO_LARGE = "too_large"  # over WEBHOOK_MAX_BODY_BYTES; not read
     TEST = "test"  # a correct call that only tried the connection; no incident
@@ -43,7 +43,7 @@ class WebhookDelivery(Base, UUIDPk):
         Enum(DeliveryOutcome, native_enum=False, length=20), nullable=False, index=True
     )
     status_code: Mapped[int] = mapped_column(Integer, nullable=False)
-    # The source whose secret verified the signature; NULL when none did.
+    # The source whose secret or key it was; NULL when none was.
     source: Mapped[str | None] = mapped_column(String(100), nullable=True)
     message_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     # sha256 of [source, message_id], set only on an accepted delivery and
@@ -57,3 +57,8 @@ class WebhookDelivery(Base, UUIDPk):
     quarantined_body: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     incident: Mapped[Incident | None] = relationship()
+
+    @property
+    def signed(self) -> bool | None:
+        """None when the call proved no source."""
+        return None if self.source is None else self.message_id is not None

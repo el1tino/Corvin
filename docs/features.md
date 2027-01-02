@@ -3,8 +3,9 @@
 The full tour, feature by feature. The [README](../README.md) has the short version.
 
 1. **Intake.** One documented JSON webhook any SIEM/EDR/scanner can post to, plus a manual form.
-   Each sending system signs its calls with its own secret, and the source
-   is whoever's secret verified, never what the payload says. The same
+   Each sending system signs its calls with its own secret, or sends its own
+   key if it can't sign (Elastic, Microsoft Sentinel), and the source is
+   whoever's secret or key it was, never what the payload says. The same
    alert sent twice (same source and `source_reference`) returns the
    existing incident and logs the repeat delivery without touching its
    facts, also when the two arrive at the same moment. If that incident is

@@ -110,7 +110,7 @@ def accept(
     db: Session,
     *,
     source: str,
-    message_id: str,
+    message_id: str | None,
     payload: WebhookIncidentIn,
     body: bytes,
     now: datetime,
@@ -125,7 +125,7 @@ def accept(
         "status_code": 201,
         "source": source,
         "message_id": message_id,
-        "accepted_key": _accepted_key(source, message_id),
+        "accepted_key": _accepted_key(source, message_id) if message_id else None,
         "body_sha256": body_sha256(body),
         "body_bytes": len(body),
     }
@@ -136,7 +136,7 @@ def accept(
         db.flush()
     except IntegrityError:
         db.rollback()
-        first = accepted_delivery(db, source, message_id)
+        first = accepted_delivery(db, source, message_id) if message_id else None
         if first is None:  # pragma: no cover - the conflicting row cannot vanish
             raise
         return first

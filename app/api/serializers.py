@@ -329,6 +329,7 @@ def serialize_delivery(delivery: WebhookDelivery) -> dict[str, Any]:
         "outcome": delivery.outcome.value,
         "status_code": delivery.status_code,
         "source": delivery.source,
+        "signed": delivery.signed,
         "message_id": delivery.message_id,
         "body_sha256": delivery.body_sha256,
         "body_bytes": delivery.body_bytes,

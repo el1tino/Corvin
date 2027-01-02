@@ -5,12 +5,13 @@ be reported, to whom, by when, and can you show it later. So the SIEM sends
 Corvin only the alerts a person already treats as an incident, and keeps
 everything else.
 
-Four steps: give the SIEM a secret, test the connection, tell the SIEM which
-alerts to send, and say which facts it already knows.
+Four steps: give the SIEM a secret or a key, test the connection, tell the
+SIEM which alerts to send, and say which facts it already knows.
 
-## 1. Give it a secret
+## 1. Give it a secret, or a key
 
-Each sending system has its own. Make one:
+Each sending system has its own. Make a secret for everything that can run a
+script, such as Splunk or Wazuh:
 
 ```bash
 python3 -c 'import base64, secrets; print("whsec_" + base64.b64encode(secrets.token_bytes(32)).decode())'
@@ -23,11 +24,29 @@ restart Corvin:
 WEBHOOK_SOURCES='{"splunk": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}'
 ```
 
+Elastic and Microsoft Sentinel can't run a script, but they can send a key:
+
+```bash
+python3 -c 'import secrets; print("whkey_" + secrets.token_urlsafe(32))'
+```
+```bash
+WEBHOOK_SOURCES='{"elastic": {"api_keys": ["whkey_..."], "rate_limit_per_minute": 30}}'
+```
+
+**A secret is the safer of the two.** It never leaves the sending system: it
+signs each alert, so nobody can change one on the way or send it again later. A
+key is sent along with every alert, so whoever gets hold of it can send alerts
+under that name. Use a key only for a system that can't sign, and only over
+https. Corvin's **Audit** page marks the calls that came with one.
+
+To replace either, list the new one next to the old, change the sending
+system, then take the old one out.
+
 ## 2. Test the connection
 
-Copy one file, [`scripts/send_to_corvin.py`](../scripts/send_to_corvin.py), to
-the machine the alerts come from. It needs Python 3.8 or later and nothing
-else. Keep the secret in a file only that system's account can read.
+Elastic and Sentinel have their own test, in step 3. For the others, copy one
+file, [`scripts/send_to_corvin.py`](../scripts/send_to_corvin.py), to the
+machine the alerts come from. It needs Python 3.8 or later and nothing else. Keep the secret in a file only that system's account can read.
 
 ```bash
 python3 send_to_corvin.py --test --url https://corvin.example.com --secret-file /etc/corvin.secret
@@ -143,13 +162,72 @@ python3 send_to_corvin.py --secret-file /etc/corvin.secret \
 It ends with exit code 0 when Corvin has the alert and prints the incident's
 address, so the ticket can link to it. Anything else is 1, with the reason.
 
-### Elastic and Microsoft Sentinel
+### Elastic
 
-Elastic's webhook connector can send Corvin's format, but it has no way to
-sign it, and Corvin accepts only signed calls. Run the script from something
-that can start a command when the alert fires: your SOAR, or for Sentinel an
-Azure Function called by a playbook. Or sign the call in your own code: the
-[webhook contract](webhook-contract.md) has the format.
+Elastic sends the alert itself, with its key. Its webhook connector needs a
+Gold licence or higher.
+
+1. In Kibana, create a **Webhook** connector: method `POST`, URL
+   `https://corvin.example.com/webhook/incidents`, authentication **Basic**,
+   user name `elastic` and the key as the password. The user name is the name
+   you gave it in `WEBHOOK_SOURCES`. If you use `xpack.actions.allowedHosts`,
+   add Corvin's host to it.
+2. Try it on the connector's **Test** tab with this body:
+   `{"schema_version": 1, "title": "Connection test", "test": true}`. It is
+   listed on Corvin's **Audit** page and opens no incident.
+3. Add the connector as an action to each rule that finds incidents, with the
+   action frequency **For each alert** and this body:
+
+```json
+{
+  "schema_version": 1,
+  "title": "{{rule.name}}",
+  "description": "Elastic rule: {{rule.url}}",
+  "source_reference": "{{alert.uuid}}"
+}
+```
+
+Add a fact only to a rule that proves it every time it fires:
+`"facts": {"malicious_unauthorised_access": true}`.
+
+### Microsoft Sentinel
+
+Sentinel sends the incident itself, with its key, through a playbook. A
+playbook is an Azure Logic App, which Microsoft bills by use.
+
+1. Create a playbook with the **Microsoft Sentinel incident** trigger.
+2. Give it a parameter `corvinKey` of type `securestring` that holds the key
+   ([how Microsoft describes it](https://learn.microsoft.com/azure/logic-apps/set-up-security-permissions)),
+   so that nobody reads it in the playbook.
+3. Add an **HTTP** action. In code view it looks like this; the user name is
+   the name you gave it in `WEBHOOK_SOURCES`:
+
+```json
+{
+  "type": "Http",
+  "inputs": {
+    "method": "POST",
+    "uri": "https://corvin.example.com/webhook/incidents",
+    "authentication": {
+      "type": "Basic",
+      "username": "sentinel",
+      "password": "@parameters('corvinKey')"
+    },
+    "body": {
+      "schema_version": 1,
+      "title": "@take(triggerBody()?['object']?['properties']?['title'], 300)",
+      "description": "Sentinel incident: @{triggerBody()?['object']?['properties']?['incidentUrl']}",
+      "source_reference": "@{triggerBody()?['object']?['properties']?['incidentNumber']}",
+      "detected_at": "@triggerBody()?['object']?['properties']?['createdTimeUtc']"
+    }
+  }
+}
+```
+
+4. Try it: add `"test": true` to the body, run the playbook on any incident
+   and look at Corvin's **Audit** page. Then take the line out again.
+5. Add an automation rule that runs the playbook when an incident is created,
+   with conditions for the ones a person would treat as an incident.
 
 ## 4. Say what the SIEM already knows
 
@@ -179,6 +257,10 @@ If Corvin is out of reach, the script tries three times within about a minute
 and then reports the failure to the SIEM's log. It doesn't keep the
 alert for later, so watch for that message.
 
+Elastic and Sentinel try again by their own rules. A playbook's HTTP action
+makes up to 4 more tries within a few minutes; its retry policy can be set to
+more, so that an alert outlasts a longer outage.
+
 ## What was tested
 
 The script runs in Corvin's own tests against the real webhook, called the way
@@ -189,5 +271,10 @@ general knowledge of it: what `default.meta` does, `action.send_to_corvin = 1`
 in `savedsearches.conf`, and the settings arriving under `configuration` in
 what Splunk hands the script.
 
-They have not been run inside a real Splunk or Wazuh yet, so try them in a
-test setup first.
+For Elastic and Sentinel, Corvin's own tests fill in the two examples above and
+send them to the real webhook. The steps follow the documentation as read on
+2 January 2027; the licence Elastic asks for is from its source code, and the
+names of a Sentinel incident's fields from Microsoft's own published playbooks.
+
+None of this has been run inside a real Splunk, Wazuh, Elastic or Sentinel yet,
+so try it in a test setup first.

@@ -248,7 +248,7 @@ Copy `.env.example` to `.env`. The settings most deployments touch:
 | `CORVIN_DB_OWNER_PASSWORD`, `CORVIN_DB_APP_PASSWORD` | Docker Compose's two database logins: one owns the tables, and the app's cannot switch off the audit trail's protection ([docs/database-roles.md](docs/database-roles.md)) | published ones (the owner's is refused in production) |
 | `DATABASE_URL` | Without Compose: the SQLAlchemy URL the app signs in with (Postgres in prod, SQLite for local use and tests only) | Postgres on `localhost` |
 | `JWT_SECRET_KEY` | Session signing (HS256, at least 32 bytes) | a placeholder (refused in production) |
-| `WEBHOOK_SOURCES` | The systems allowed to post alerts, as JSON: `{"name": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}`, one or two secrets each (24 to 64 random bytes, base64). A malformed entry stops startup | the demo `phishing-scanner` source with a published secret (refused in production) |
+| `WEBHOOK_SOURCES` | The systems allowed to post alerts, as JSON: `{"name": {"secrets": ["whsec_..."], "rate_limit_per_minute": 30}}`, one or two secrets each (24 to 64 random bytes, base64). A system that can't sign gets `"api_keys": ["whkey_..."]` instead ([Connect a SIEM](docs/connect-a-siem.md)). A malformed entry stops startup | the demo `phishing-scanner` source with a published secret (refused in production) |
 | `DEFAULT_TIMEZONE` | Display timezone (storage is always UTC) | `Europe/Brussels` |
 | `APP_ENV` | `production` enables the secret check, the database check and secure cookies | `development` |
 | `AUDIT_SIGNING_KEY` | Base64 Ed25519 private key that signs audit checkpoints; make one with `python -m scripts.audit_checkpoint --generate-key`. A malformed key stops startup | unset (checkpoints off) |
@@ -291,7 +291,7 @@ What each test file covers: [docs/testing.md](docs/testing.md).
 | [Decision records](docs/decisions.md) | The big choices, what they cost, and what is still open |
 | [Design decisions](docs/design-decisions.md) | How the parts work, and why they are built that way |
 | [Connect a SIEM](docs/connect-a-siem.md) | Splunk, Wazuh and anything that can run a command, step by step |
-| [Webhook contract](docs/webhook-contract.md) | The format and signature of an alert, and the API |
+| [Webhook contract](docs/webhook-contract.md) | The format and signature (or key) of an alert, and the API |
 | [Configuration](docs/configuration.md) | Every setting |
 | [Tests](docs/testing.md) | What each test file covers |
 | [Scope and honest limitations](docs/limitations.md) | What Corvin does not do, or not yet |

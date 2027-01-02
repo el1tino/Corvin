@@ -59,11 +59,16 @@ WEBHOOK_SECRET = _secret("phishing-scanner")
 ROTATED_SECRET = _secret("phishing-scanner, rotated")
 OTHER_SOURCE_SECRET = _secret("siem")
 WAZUH_SECRET = _secret("wazuh")
+ELASTIC_KEY = "whkey_" + hashlib.sha256(b"elastic").hexdigest()
+ROTATED_ELASTIC_KEY = "whkey_" + hashlib.sha256(b"elastic, rotated").hexdigest()
+SENTINEL_KEY = "whkey_" + hashlib.sha256(b"sentinel").hexdigest()
 SOURCE_SECRETS = {"phishing-scanner": WEBHOOK_SECRET, "siem": OTHER_SOURCE_SECRET, "wazuh": WAZUH_SECRET}
 WEBHOOK_SOURCES = {
     "phishing-scanner": {"secrets": [WEBHOOK_SECRET, ROTATED_SECRET]},
     "siem": {"secrets": [OTHER_SOURCE_SECRET]},
     "wazuh": {"secrets": [WAZUH_SECRET]},
+    "elastic": {"api_keys": [ELASTIC_KEY, ROTATED_ELASTIC_KEY]},
+    "sentinel": {"api_keys": [SENTINEL_KEY]},
 }
 USERS = {
     "analyst": ("analyst@example.com", "Alice Analyst", Role.ANALYST),

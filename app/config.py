@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_DEFAULT_JWT_SECRET = "dev-only-placeholder-jwt-secret-not-for-production"
@@ -37,6 +37,7 @@ MIN_JWT_SECRET_BYTES = 32
 # base64-encoded after "whsec_". A source name is what the incident's
 # source_system shows, so it is short, lower case and has no spaces.
 WEBHOOK_SECRET_PREFIX = "whsec_"
+_API_KEY = re.compile(r"whkey_[A-Za-z0-9_-]{32,200}")
 _SOURCE_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,99}$")
 
 
@@ -107,12 +108,14 @@ def webhook_key(secret: str) -> bytes:
 
 
 class WebhookSource(BaseModel):
-    """One sending system (brief item H2): its signing secrets, two while
-    one is being replaced, and how many calls a minute it may make."""
+    """One sending system (brief item H2): its signing secrets, or the API
+    keys of one that can't sign (two while one is being replaced), and how
+    many calls a minute it may make."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    secrets: list[str] = Field(min_length=1, max_length=2)
+    secrets: list[str] = Field(default=[], min_length=1, max_length=2)
+    api_keys: list[str] = Field(default=[], min_length=1, max_length=2)
     rate_limit_per_minute: int = Field(default=30, ge=1, le=6000)
 
     @field_validator("secrets")
@@ -121,6 +124,20 @@ class WebhookSource(BaseModel):
         for secret in secrets:
             webhook_key(secret)
         return secrets
+
+    @field_validator("api_keys")
+    @classmethod
+    def _real_keys(cls, keys: list[str]) -> list[str]:
+        if not all(_API_KEY.fullmatch(key) for key in keys):
+            raise ValueError("a webhook API key is whkey_ and 32 to 200 random letters, digits, '-' or '_'")
+        return keys
+
+    @model_validator(mode="after")
+    def _one_way_to_prove_itself(self) -> WebhookSource:
+        # With both, whoever reads the key off a call could skip the signature.
+        if bool(self.secrets) == bool(self.api_keys):
+            raise ValueError("give a webhook source either secrets or api_keys")
+        return self
 
 
 class Settings(BaseSettings):
@@ -140,7 +157,8 @@ class Settings(BaseSettings):
     # The systems allowed to post alerts, as JSON: {"name": {"secrets":
     # ["whsec_..."], "rate_limit_per_minute": 30}}. A call is accepted only
     # when one of a source's secrets signed it, and that source is the
-    # incident's source_system. Every attempt is logged (webhook_deliveries).
+    # incident's source_system. A system that can't sign has "api_keys":
+    # ["whkey_..."] instead. Every attempt is logged (webhook_deliveries).
     webhook_sources: dict[str, WebhookSource] = {
         DEMO_WEBHOOK_SOURCE: WebhookSource(secrets=[DEMO_WEBHOOK_SECRET])
     }
@@ -158,10 +176,10 @@ class Settings(BaseSettings):
         # under two names would credit every alert to the first of them.
         owner: dict[bytes, str] = {}
         for name, source in sources.items():
-            for secret in source.secrets:
-                if owner.setdefault(webhook_key(secret), name) != name:
+            for proof in [*map(webhook_key, source.secrets), *map(str.encode, source.api_keys)]:
+                if owner.setdefault(proof, name) != name:
                     raise ValueError(
-                        f"webhook sources {owner[webhook_key(secret)]!r} and {name!r} have the same secret: "
+                        f"webhook sources {owner[proof]!r} and {name!r} have the same secret: "
                         "give each its own"
                     )
         return sources

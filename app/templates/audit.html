@@ -194,7 +194,8 @@
 <section class="card card-flush deliveries-card" aria-labelledby="deliveries-heading">
   <div class="card-pad">
     <h2 id="deliveries-heading">Webhook calls</h2>
-    <p class="muted">Every call to the webhook, newest first, with the source whose secret signed it. An invalid
+    <p class="muted">Every call to the webhook, newest first, with the source whose secret signed it or whose key came
+      with it. An invalid
       payload from a known source is kept for you to look at; nothing else of a call is kept beyond its hash.
       The {{ deliveries|length }} most recent are shown; <code>GET /api/webhook-deliveries</code> lists more.</p>
   </div>
@@ -210,7 +211,7 @@
         {% for d in deliveries %}
         <tr>
           <td class="cell-when">{{ d.received_at|localtime(tz, '%Y-%m-%d %H:%M:%S') }}</td>
-          <td>{% if d.source %}<strong>{{ d.source }}</strong>{% else %}<span class="muted">unknown</span>{% endif %}</td>
+          <td>{% if d.source %}<strong>{{ d.source }}</strong>{% if not d.signed %} <span class="muted">key, not signed</span>{% endif %}{% else %}<span class="muted">unknown</span>{% endif %}</td>
           <td><span class="badge badge-delivery-{{ d.outcome.value }}">{{ d.outcome.value.replace('_', ' ') }}</span></td>
           <td class="cell-what">{{ d.detail }}
             {% if d.quarantined_body %}

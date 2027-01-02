@@ -1,4 +1,4 @@
-"""Who sent a webhook call, from its signature alone (brief item H2).
+"""Who sent a webhook call, from its signature or its key (brief item H2).
 
 Each sending system has its own secret (two while one is being replaced)
 and signs the Standard Webhooks way: HMAC-SHA256, keyed with the base64
@@ -8,6 +8,10 @@ sent). The source is whichever configured secret produced a matching
 signature; nothing in the payload can name another. A timestamp more than
 five minutes from Corvin's clock is refused, so a captured call cannot be
 replayed later, and within that window the message ID catches a replay.
+
+A source that can't sign (Elastic, Microsoft Sentinel) sends its name and an
+API key as HTTP Basic sign-in instead. A call with any signature header is
+judged by its signature alone.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ from datetime import UTC, datetime, timedelta
 from ..config import WebhookSource, get_settings, webhook_key
 
 TOLERANCE = timedelta(minutes=5)
+_SIGNATURE_HEADERS = ("webhook-id", "webhook-timestamp", "webhook-signature")
 # A message ID goes into the signed text with a "." after it, so it may not
 # hold one (Standard Webhooks); IDs are short tokens such as "msg_2KWP...".
 _MESSAGE_ID = re.compile(r"^[A-Za-z0-9_\-:]{1,200}$")
@@ -39,9 +44,9 @@ class WebhookAuthError(Exception):
 
 
 @dataclass(frozen=True)
-class SignedCall:
+class Call:
     source: str
-    message_id: str
+    message_id: str | None  # None for a call that came with a key, not signed
 
 
 def _signature(key: bytes, message_id: str, timestamp: str, body: bytes) -> bytes:
@@ -60,10 +65,41 @@ def _offered(header: str) -> list[bytes]:
     return found
 
 
+def _with_key(authorization: str, sources: Mapping[str, WebhookSource]) -> Call:
+    scheme, _, credentials = authorization.partition(" ")
+    try:
+        user, _, key = base64.b64decode(credentials, validate=True).decode().partition(":")
+    except ValueError:
+        scheme = ""
+    if scheme.lower() != "basic":
+        raise WebhookAuthError("Send the key as HTTP Basic sign-in: the source's name and its key")
+    source = None
+    for name, configured in sources.items():
+        for expected in configured.api_keys:
+            if hmac.compare_digest(expected.encode(), key.encode()) and name == user:
+                source = name
+    if source is None:
+        raise WebhookAuthError("No configured source has this name and key")
+    return Call(source, None)
+
+
 def verify(
     headers: Mapping[str, str], body: bytes, sources: Mapping[str, WebhookSource], now: datetime
-) -> SignedCall:
-    """The source and message ID of a correctly signed call, or WebhookAuthError."""
+) -> Call:
+    """The source of a call that proves it, or WebhookAuthError."""
+    if any(name in headers for name in _SIGNATURE_HEADERS):
+        return _signed(headers, body, sources, now)
+    if "authorization" in headers:
+        return _with_key(headers["authorization"], sources)
+    raise WebhookAuthError(
+        "Sign the call (webhook-id, webhook-timestamp and webhook-signature are required), or send "
+        "the source's name and key as HTTP Basic sign-in"
+    )
+
+
+def _signed(
+    headers: Mapping[str, str], body: bytes, sources: Mapping[str, WebhookSource], now: datetime
+) -> Call:
     message_id = headers.get("webhook-id") or ""
     timestamp = headers.get("webhook-timestamp") or ""
     offered = _offered(headers.get("webhook-signature") or "")
@@ -95,7 +131,7 @@ def verify(
             source=source,
             message_id=message_id,
         )
-    return SignedCall(source, message_id)
+    return Call(source, message_id)
 
 
 def _limit_for(source: str) -> int:
