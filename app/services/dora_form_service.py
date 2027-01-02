@@ -110,14 +110,16 @@ def newer_report(incident: Incident, draft: Draft) -> Draft | None:
 
 
 def changed_lei(incident: Incident, config: CustomerConfig) -> str | None:
-    """The code of the entity in the last report sent, when Settings have
-    another one now. It identifies the incident, so it stays the same until
-    the final report (the same instructions, point 6)."""
+    """The code of the entity in the first report the authority has, when
+    Settings have another one now. It identifies the incident, so it stays
+    the same until the final report (the same instructions, point 6). One
+    the authority rejected sets no code: the code may be why."""
     sent = _sent_reports(incident)
-    if not sent or any(d.stage is DraftStage.DORA_FINAL for d in sent):
+    kept = [d for d in sent if not clock_service.answered_no(d)]
+    if not kept or any(d.stage is DraftStage.DORA_FINAL for d in sent):
         return None
     start = f"- **{dora_form.BY_NUMBER['1.3'].lead}** "
-    told = next((x.removeprefix(start) for x in sent[-1].content.splitlines() if x.startswith(start)), None)
+    told = next((x.removeprefix(start) for x in kept[0].content.splitlines() if x.startswith(start)), None)
     return told if told and config.dora_lei and told != config.dora_lei else None
 
 

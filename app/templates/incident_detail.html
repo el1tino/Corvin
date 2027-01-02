@@ -634,8 +634,8 @@
   </div>
   {% endfor %}
   {% if changed_lei and not locked %}
-  <p class="flash flash-warn" role="note">The last DORA report gave the LEI code {{ changed_lei }}, and Settings now say
-    {{ lei_now }}. The authority recognises the incident by this code, so use the earlier one in its reports
+  <p class="flash flash-warn" role="note">The first DORA report gave the LEI code {{ changed_lei }}, and Settings now say
+    {{ lei_now }}. The authority recognises the incident by this code, so use the first one in its reports
     (European supervisors' guidance of 16 September 2026, point 6).</p>
   {% endif %}
   {% for fw, stages in available_stages.items() if can('generate_draft') %}
