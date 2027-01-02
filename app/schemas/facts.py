@@ -26,6 +26,7 @@ RECOVERED_AT = "regular_activities_recovered_at"
 RESOLVED_AT = "uk_resolved_at"
 PAYMENTS_AFFECTED = "uk_payments_affected"
 TRUST_SERVICES_AFFECTED = "nis2_trust_services_affected"
+OWN_SOUNDNESS = "uk_own_soundness_at_risk"
 MAS_OPERATIONS, MAS_CUSTOMERS = "mas_operations_impact", "mas_customer_impact"
 PERSONAL_DATA = "personal_data_involved"
 STAYED_INSIDE, LISTED_DATA = "pdpa_within_organisation", "pdpa_listed_data"
@@ -100,6 +101,9 @@ class IncidentFacts(BaseModel):
     # the PRA's own (services/uk_service.py says who is asked).
     uk_consumer_harm: bool | None = None
     uk_safety_soundness: bool | None = None
+    # The PRA's threshold is about the firm alone. It decides who gets the
+    # report (services/uk_service.py), not whether there is one.
+    uk_own_soundness_at_risk: bool | None = None
     uk_market_risk: bool | None = None
     uk_stability_risk: bool | None = None
     uk_policyholder_risk: bool | None = None
@@ -331,6 +335,15 @@ FACT_FIELDS: tuple[FactField, ...] = (
         _UK,
         advice="Weigh your reputation, your legal duties and contracts, and whether you can still provide "
         "your services. Example: stolen customer data makes the news and clients begin to leave.",
+    ),
+    FactField(
+        OWN_SOUNDNESS,
+        "Your own firm's safety and soundness is at risk",
+        "yesno",
+        _UK,
+        decides=False,
+        advice="The PRA asks about your firm alone. Answer No if only others in the market are at risk: the "
+        "report then goes to the FCA only.",
     ),
     FactField(
         "uk_market_risk",

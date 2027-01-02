@@ -663,6 +663,8 @@ def answer_text(field: FormField, value: Any) -> str | None:
 # What a report says while the incident is not resolved. Once it is, a sent
 # report with this line in it needs an update (services/duty_service.py).
 STILL_OPEN = f"- **{BY_KEY['status'].lead}** {OPEN}"
+# A report that did not go to the PRA.
+ONLY_TO_THE_FCA = f"- **{BY_KEY['authority'].lead}** FCA"
 # The same for the origin: a report with none of these lines did not name it.
 ORIGIN_UNKNOWN = "Unknown"
 ORIGIN_NAMED = tuple(

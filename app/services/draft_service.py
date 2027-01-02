@@ -24,7 +24,7 @@ from ..clocks.utils import ensure_utc
 from ..drafting import generate_draft, mas_form
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders, quoted
-from ..laws import MAS_INCIDENT, PDPA, UK_INCIDENT, law_name, regulators
+from ..laws import MAS_INCIDENT, PDPA, UK_INCIDENT, law_name
 from ..models import (
     AuditEvent,
     ClassificationRun,
@@ -48,6 +48,7 @@ from . import (
     incident_lock,
     individuals_service,
     permissions,
+    uk_form_service,
 )
 from .clock_service import (
     CLIENT_NOTICE,
@@ -296,7 +297,9 @@ def _build_context(
         else None,
         "uk": {
             "report": STAGE_LABEL[stage],
-            "regulators": regulators(profile.get("entity_type")),
+            "regulators": " and ".join(
+                f"the {name}" for name in uk_form_service.told(incident, confirmed_run, profile, stage)[0]
+            ),
             "contact": quoted(customer.uk_regulator_contact),
             "due": f"{utc_text(deadline.due_at)} UTC" if deadline else "as soon as practicable",
         }

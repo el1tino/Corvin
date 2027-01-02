@@ -18,15 +18,16 @@ from ..drafting.generator import quoted
 from ..laws import UK_FIRMS, UK_INCIDENT, provides_payment_services
 from ..models import ClassificationRun, CustomerConfig, Incident
 from ..plain_text import one_line, readable
-from ..schemas.facts import PAYMENTS_AFFECTED, RESOLVED_AT, stored_time
-from . import clock_service, duty_service
+from ..schemas.facts import OWN_SOUNDNESS, PAYMENTS_AFFECTED, RESOLVED_AT, stored_time
+from . import clock_service, duty_service, uk_service
 from .clock_service import UK_FINAL, UK_FIRST, UK_UPDATE
 from .official_form import FormNotNeeded, OfficialForm
 
 # The trigger on the form for each threshold of the rule file, in the form's
 # order, and the regulators it is for.
+_SOUNDNESS = "uk_incident.safety_and_soundness"
 _TRIGGERS = {
-    "uk_incident.safety_and_soundness": (uk_form.TRIGGERS[0], ("FCA", "PRA")),
+    _SOUNDNESS: (uk_form.TRIGGERS[0], ("FCA", "PRA")),
     "uk_incident.financial_stability": (uk_form.TRIGGERS[1], ("PRA",)),
     "uk_incident.policyholder_protection": (uk_form.TRIGGERS[3], ("PRA",)),
     "uk_incident.consumer_harm": (uk_form.TRIGGERS[4], ("FCA",)),
@@ -90,14 +91,27 @@ def _triggers(incident: Incident, run: ClassificationRun, stage: str) -> list[st
     return [rule for rule in _TRIGGERS if rule in met]
 
 
+def told(
+    incident: Incident, run: ClassificationRun, profile: Mapping[str, Any], stage: str
+) -> tuple[list[str], str]:
+    """Which of the two regulators gets this report, and where that comes
+    from. While nobody has said whose soundness is at risk, both do."""
+    firm = UK_FIRMS.get(profile.get("entity_type") or "")
+    both = ("FCA", "PRA") if firm is not None and firm.pra else ("FCA",)
+    triggers = _triggers(incident, run, stage)
+    for_rule = {rule: _TRIGGERS[rule][1] for rule in triggers}
+    if _SOUNDNESS in for_rule and incident.facts.get(OWN_SOUNDNESS) is False:
+        for_rule[_SOUNDNESS] = ("FCA",)
+    asked = OWN_SOUNDNESS not in uk_service.not_asked(profile, incident.facts)
+    return [a for a in both if any(a in them for them in for_rule.values())], "Facts" if asked else "Corvin"
+
+
 def _from_records(
     incident: Incident, run: ClassificationRun, profile: Mapping[str, Any], stage: str
 ) -> dict[str, tuple[str | None, str]]:
     facts = incident.facts
     triggers = _triggers(incident, run, stage)
-    firm = UK_FIRMS.get(profile.get("entity_type") or "")
-    told = ("FCA", "PRA") if firm is not None and firm.pra else ("FCA",)
-    authorities = [a for a in told if any(a in _TRIGGERS[rule][1] for rule in triggers)]
+    authorities, source = told(incident, run, profile, stage)
     resolved_at = stored_time(facts.get(RESOLVED_AT))
     status = uk_form.RESOLVED if resolved_at else uk_form.OPEN
     first = duty_service.uk_reports(incident, UK_FIRST)[:1]
@@ -106,7 +120,7 @@ def _from_records(
     return {
         "incident_id": (incident.id, "Corvin"),
         "authority_id": (first[0].authority_reference if first else None, "Corvin"),
-        "authority": ("; ".join(authorities) or None, "Corvin"),
+        "authority": ("; ".join(authorities) or None, source),
         "status": (uk_form.CLOSED if stage == UK_FINAL else status, "Corvin"),
         "trigger": ("; ".join(_TRIGGERS[rule][0] for rule in triggers) or None, "Corvin"),
         "psr": (pays, "Facts") if provides_payment_services(profile) else (NO, "Corvin"),

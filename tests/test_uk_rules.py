@@ -5,10 +5,11 @@ The rules set no figures: a person judges each threshold. Corvin asks only
 about those that bind the firm.
 """
 
+import re
 from datetime import UTC, date, datetime
 
 import pytest
-from conftest import PASSWORD, USERS, bearer, post_webhook
+from conftest import PASSWORD, USERS, bearer, classify_and_confirm, post_webhook
 
 from app import laws
 from app.models import Incident
@@ -131,11 +132,39 @@ def test_a_uk_firm_is_asked_about_uk_law_and_the_gdpr_only(app_client):
         assert "<legend>NIS2" not in page and "reasonably believe" in page
 
 
+def test_whose_soundness_is_at_risk_is_asked_once_one_is(app_client):
+    """Only that answer tells whether the PRA gets the report."""
+    _start(app_client, **BANK)
+    own = "uk_own_soundness_at_risk"
+    assert f'name="{own}"' not in app_client.get("/incidents/new").text
+    form = {"title": "Outage", "uk_service_disrupted": "yes", "uk_safety_soundness": "yes"}
+    resp = app_client.post("/incidents/new", data=form, follow_redirects=False)
+    url = resp.headers["location"].split("?")[0]
+    page = app_client.get(url).text
+    assert f'name="{own}"' in page and "The PRA asks about your firm alone" in page
+    seen = re.search(r'name="seen" value="([^"]+)"', page).group(1)
+    answered = {**form, own: "no", "seen": seen}
+    app_client.post(f"{url}/facts", data=answered, follow_redirects=False)
+    facts = app_client.get(f"/api{url}", headers=bearer(app_client, "compliance")).json()["facts"]
+    assert facts == {"uk_service_disrupted": True, "uk_safety_soundness": True, own: False}
+
+
+def test_the_stability_question_covers_a_firm_under_an_o_sii(app_client):
+    """PRA Regulatory Reporting 25.2(1)(a): "is, or is controlled by, an O-SII"."""
+    _start(app_client, **BANK)
+    incident_id = post_webhook(app_client)["id"]
+    classify_and_confirm(app_client, incident_id, bearer(app_client, "compliance"))
+    app_client.post("/login", data={"username": USERS["admin"][0], "password": PASSWORD})
+    for path in ("/settings", f"/incidents/{incident_id}"):
+        assert "an O-SII, or controlled by one" in app_client.get(path).text.replace("An O", "an O"), path
+
+
 def test_an_eu_entity_is_not_asked_about_uk_law(app_client):
     _start(app_client, entity_type="credit_institution", member_state="FI", regimes=["dora", "gdpr"])
     for path in ("/incidents/new", f"/incidents/{post_webhook(app_client)['id']}"):
         page = app_client.get(path).text
-        assert _names(page) == {f.name for f in FACT_FIELDS if f.group not in ("FCA/PRA", "MAS", "PDPA")}
+        ours = {f.name for f in FACT_FIELDS if f.group not in ("FCA/PRA", "MAS", "PDPA")}
+        assert _names(page) == ours - {"nis2_trust_services_affected"}  # only if Settings say so
         assert "FCA" not in page and "MAS" not in page
 
 

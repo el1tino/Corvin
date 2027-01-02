@@ -741,7 +741,7 @@ def incident_detail(
         == deciding_facts({**incident.facts, **incident.fact_proposal["facts"]})
     )
     now = datetime.now(UTC)
-    asked = incident_view.asked_of(profile)
+    asked = incident_view.asked_of(profile, incident.facts)
     clocks = clock_service.compute_incident_clocks(incident, confirmed_run)
     provisional = clock_service.provisional_deadlines(incident, profile)
     return _render(
@@ -1046,7 +1046,7 @@ def incident_facts_submit(
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
-    asked = incident_view.asked_of(profile_service.governing(db, incident))
+    asked = incident_view.asked_of(profile_service.governing(db, incident), incident.facts)
     try:
         held = incident_service.update_facts(
             db,

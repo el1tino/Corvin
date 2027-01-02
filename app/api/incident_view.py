@@ -102,9 +102,10 @@ def fact_groups(facts: dict, tz: str, asked: list[Asked]) -> list[tuple[str, lis
     return [(group, rows) for group, rows in groups if rows]
 
 
-def asked_of(profile: dict) -> list[Asked]:
-    """What the forms ask this organisation, by the laws of its country."""
-    applicability, skipped = profile_service.applicability(profile), uk_service.not_asked(profile)
+def asked_of(profile: dict, facts: dict | None = None) -> list[Asked]:
+    """What the forms ask this organisation, by the laws of its country and,
+    for an incident, what is known of it."""
+    applicability, skipped = profile_service.applicability(profile), uk_service.not_asked(profile, facts)
     if not profile.get("nis2_trust_services"):
         skipped |= {TRUST_SERVICES_AFFECTED}
     return [
