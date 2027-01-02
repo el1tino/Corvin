@@ -37,7 +37,7 @@ from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line, readable, sentence_case
 from ..rules_engine import evaluate_all
 from ..schemas.base import CLOCK_SKEW
-from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, deciding_facts
+from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, TRUST_SERVICES_AFFECTED, deciding_facts
 from . import (
     approval_service,
     clock_service,
@@ -489,7 +489,7 @@ def _shown(name: str, value: Any) -> str:
     """The same for a person: '2026-03-10 08:15 UTC', 'not affected'."""
     if value is None:
         return "unset"
-    if name == PAYMENTS_AFFECTED:
+    if name in (PAYMENTS_AFFECTED, TRUST_SERVICES_AFFECTED):
         return "affected" if value else "not affected"
     if name in DAY_COLUMNS:
         return in_words(date.fromisoformat(value))
@@ -519,7 +519,7 @@ def update_facts(
     On a confirmed incident, a time change that would make a deadline still
     to meet fall later or disappear is held for a second person's check
     (brief item C6) and returned; it needs a reason, without which nothing
-    is saved. So is such a change to a fact that UK deadlines run from
+    is saved. So is such a change to a fact that deadlines depend on
     (DEADLINE_FACTS). The other facts apply at once. MAS's deadlines are
     guarded like this before the confirmation too.
     """
@@ -1337,6 +1337,13 @@ def open_duties(incident: Incident) -> list[Duty]:
     return duty_service.owed(incident, latest_confirmed_run(incident))
 
 
+def duties_besides(still_open: list[OpenDeadline], incident: Incident) -> list[Duty]:
+    """The open duties, without those to send a report that is already among
+    the open deadlines: closing names each report once."""
+    reports = {o.stage for o in still_open}
+    return [duty for duty in open_duties(incident) if duty.stage not in reports]
+
+
 def deadlines_unknown(incident: Incident) -> bool:
     """Confirmed as reportable, with no awareness time to count from."""
     run = latest_confirmed_run(incident)
@@ -1412,7 +1419,7 @@ def close_incident(
     if deadlines_unknown(incident):
         raise AwarenessMissingError()
     still_open = open_obligations(incident)
-    duties = open_duties(incident)
+    duties = duties_besides(still_open, incident)
     needs_exception = bool(still_open or duties) or is_undecided_repeat(incident)
     if needs_exception and not exception:
         raise ClosureBlockedError(still_open, duties)

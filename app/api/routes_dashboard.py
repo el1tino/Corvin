@@ -513,6 +513,7 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["regimes"] = list(config.regimes or [])
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
+    values["nis2_trust_services"] = bool(config.nis2_trust_services)
     values["repeats_exempt"] = bool(config.repeats_exempt)
     for field in laws.PROFILE_FIELDS:
         values[field] = bool(getattr(config, field))
@@ -592,6 +593,7 @@ def settings_submit(
     values["nis2_override_reason"] = text(form, "nis2_override_reason").strip()
     # An unticked checkbox is simply absent from the form.
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
+    values["nis2_trust_services"] = form.get("nis2_trust_services") == "true"
     values["repeats_exempt"] = form.get("repeats_exempt") == "true"
     for field in laws.PROFILE_FIELDS:
         values[field] = form.get(field) == "true"
@@ -739,7 +741,7 @@ def incident_detail(
         == deciding_facts({**incident.facts, **incident.fact_proposal["facts"]})
     )
     now = datetime.now(UTC)
-    asked = incident_view.asked_of(profile)
+    asked = incident_view.asked_of(profile, incident.facts)
     clocks = clock_service.compute_incident_clocks(incident, confirmed_run)
     provisional = clock_service.provisional_deadlines(incident, profile)
     return _render(
@@ -807,7 +809,8 @@ def incident_detail(
         lei_now=config.dora_lei,
         after=_review_after(incident, confirmed_run, now),
         missing_facts=_labelled_missing_facts(latest_run),
-        open_obligations=incident_service.open_obligations(incident),
+        open_obligations=(still_open := incident_service.open_obligations(incident)),
+        duties_besides=incident_service.duties_besides(still_open, incident),
         deadlines_unknown=incident_service.deadlines_unknown(incident),
         major_at=major_at,
         awareness_to_major=(
@@ -1011,6 +1014,7 @@ def incident_profile_submit(
         "member_state": text(form, "member_state").strip(),
         "regimes": form.getlist("regimes"),
         "nis2_identified_entity": form.get("nis2_identified_entity") == "true",
+        "nis2_trust_services": form.get("nis2_trust_services") == "true",
         "nis2_override_reason": text(form, "nis2_override_reason").strip(),
         **{field: form.get(field) == "true" for field in laws.PROFILE_FIELDS},
     }
@@ -1043,7 +1047,7 @@ def incident_facts_submit(
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident
-    asked = incident_view.asked_of(profile_service.governing(db, incident))
+    asked = incident_view.asked_of(profile_service.governing(db, incident), incident.facts)
     try:
         held = incident_service.update_facts(
             db,

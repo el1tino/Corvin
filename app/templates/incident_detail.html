@@ -569,6 +569,11 @@
   {% if fw == 'mas_incident' %}
   {{ later_final_form("The day MAS allowed", "Who at MAS allowed it, when, and why?", "MAS allowed more time for the final report") }}
   {% endif %}
+  {% set intermediate = ('dora', 'Intermediate report') %}
+  {% if fw == 'dora' and intermediate not in met and intermediate not in unchecked %}
+  <p class="muted">Send the intermediate report sooner if the incident changes significantly or the authority asks for
+    it (DORA Article 19(4)(b)).</p>
+  {% endif %}
   {% if fw == 'dora' and report_to_delay %}
   <p class="muted">{% if report_to_delay.label in delays_told %}The authority was told on
     {{ delays_told[report_to_delay.label]|localtime(tz) }} that the {{ report_to_delay.label|lower }} will be late. It is still due.
@@ -634,8 +639,8 @@
   </div>
   {% endfor %}
   {% if changed_lei and not locked %}
-  <p class="flash flash-warn" role="note">The last DORA report gave the LEI code {{ changed_lei }}, and Settings now say
-    {{ lei_now }}. The authority recognises the incident by this code, so use the earlier one in its reports
+  <p class="flash flash-warn" role="note">The first DORA report gave the LEI code {{ changed_lei }}, and Settings now say
+    {{ lei_now }}. The authority recognises the incident by this code, so use the first one in its reports
     (European supervisors' guidance of 16 September 2026, point 6).</p>
   {% endif %}
   {% for fw, stages in available_stages.items() if can('generate_draft') %}
@@ -1032,11 +1037,15 @@
         </div>
         <div class="field field-check uk-only">
           <input type="checkbox" id="profile-uk-stability" name="uk_financial_stability" value="true"{{ ' checked' if profile.uk_financial_stability }}>
-          <label for="profile-uk-stability">An O-SII, or an insurer the PRA asks about financial stability</label>
+          <label for="profile-uk-stability">An O-SII, or controlled by one, or an insurer the PRA asks about financial stability</label>
         </div>
         <div class="field field-check eu-only">
           <input type="checkbox" id="profile-nis2-identified" name="nis2_identified_entity" value="true"{{ ' checked' if profile.nis2_identified_entity }}>
           <label for="profile-nis2-identified">Identified as an essential or important entity under NIS2 Article 3</label>
+        </div>
+        <div class="field field-check eu-only">
+          <input type="checkbox" id="profile-nis2-trust" name="nis2_trust_services" value="true"{{ ' checked' if profile.nis2_trust_services }}>
+          <label for="profile-nis2-trust">Provides trust services</label>
         </div>
         <div class="field eu-only">
           <label for="profile-nis2-override">Why NIS2 is evaluated although DORA applies (optional)</label>
@@ -1085,14 +1094,14 @@
 {% endif %}
 
 {% set is_closed = incident.status.value == 'closed' %}
-{% set still_open = open_obligations|length + open_duties|length %}
+{% set still_open = open_obligations|length + duties_besides|length %}
 <section class="card" aria-label="Closing">
   <details class="folded" id="closing"{{ ' open' if next_step.action.section == 'closing' }}>
   <summary><h2>{{ 'Closed' if is_closed else 'Close this incident' }}</h2>
     {% if is_closed %}<span class="muted">{{ incident.closed_at|localtime(tz) }}</span>{% elif still_open %}<span class="muted">{{ still_open }} still open</span>{% endif %}</summary>
   {% if incident.status.value != 'closed' and deadlines_unknown %}
   <p>It can't be closed yet: <a href="#times">set the awareness time</a> first, so that its deadlines can be worked out.</p>
-  {% elif incident.status.value != 'closed' and (open_obligations or open_duties or undecided_repeat) %}
+  {% elif incident.status.value != 'closed' and (open_obligations or duties_besides or undecided_repeat) %}
     {% if undecided_repeat %}
     <p>It can't be closed until someone confirms its classification or a compliance user says it is not a repeat.</p>
     {% endif %}
@@ -1103,7 +1112,7 @@
       <li>{{ o.framework|law }} {{ o.deadline.label|lower }}, due {{ o.deadline.due_at|localtime(tz) }}
         {% if o.deadline.due_at < now %}<strong>(overdue)</strong>{% endif %}</li>
       {% endfor %}
-      {% for duty in open_duties %}
+      {% for duty in duties_besides %}
       <li><a href="#{{ duty.section }}">{{ duty.what }}</a></li>
       {% endfor %}
     </ul>

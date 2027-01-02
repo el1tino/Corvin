@@ -58,7 +58,14 @@ from ..clocks import uk as uk_clocks
 from ..clocks.utils import ensure_utc
 from ..laws import MAS_INCIDENT, PDPA, UK_INCIDENT, law_name
 from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
-from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, PERSONAL_DATA, RESOLVED_AT, stored_time
+from ..schemas.facts import (
+    DEADLINE_FACTS,
+    PAYMENTS_AFFECTED,
+    PERSONAL_DATA,
+    RESOLVED_AT,
+    TRUST_SERVICES_AFFECTED,
+    stored_time,
+)
 from . import applicability_service, approval_service
 from .working_day_service import uk_working_day, weekend_rule
 
@@ -239,9 +246,7 @@ def compute_incident_clocks(
     now = {**runs_from(incident), **(values or {})}
     clocks: dict[str, FrameworkClock] = {}
     if now["awareness_at"] is not None:
-        clocks = _clocks_from_awareness(
-            incident, confirmed_run, profile, now["awareness_at"], now["detected_at"]
-        )
+        clocks = _clocks_from_awareness(incident, confirmed_run, profile, now)
     if confirmed_run.results.get(UK_INCIDENT, {}).get("result") == "reportable":
         clocks[UK_INCIDENT] = _uk_clock(incident, confirmed_run, profile, now)
     if confirmed_run.results.get(MAS_INCIDENT, {}).get("result") == "reportable" and (
@@ -260,7 +265,7 @@ def compute_incident_clocks(
     return clocks
 
 
-# The columns of an incident that deadlines run from. Two facts do as well
+# The columns of an incident that deadlines run from. Some facts do as well
 # (DEADLINE_FACTS): no classification decides on them, so unlike the other
 # facts they count as they are now, not as they were when it was confirmed.
 FINAL_EXPECTED = "uk_final_expected_on"
@@ -332,14 +337,19 @@ def _uk_clock(
     return clock
 
 
+def _trust_services_affected(profile: dict, facts: Mapping[str, Any]) -> bool | None:
+    """None while a trust service provider has not said."""
+    return facts.get(TRUST_SERVICES_AFFECTED) if profile.get("nis2_trust_services") else False
+
+
 def _clocks_from_awareness(
     incident: Incident,
     confirmed_run: ClassificationRun,
     profile: dict,
-    awareness_at: datetime,
-    detected_at: datetime | None,
+    now: Mapping[str, Any],
 ) -> dict[str, FrameworkClock]:
     """The clocks of the EU's laws and the UK GDPR."""
+    awareness_at = now["awareness_at"]
 
     def reportable(framework: str) -> bool:
         return confirmed_run.results.get(framework, {}).get("result") == "reportable"
@@ -369,8 +379,9 @@ def _clocks_from_awareness(
         clocks["nis2"] = compute_nis2_clock(
             awareness_at=awareness_at,
             incident_notification_sent_at=earliest_submission(incident, "nis2_notification"),
-            detected_at=detected_at,
+            detected_at=now["detected_at"],
             member_state=member_state,
+            trust_services_affected=_trust_services_affected(profile, now),
         )
     if reportable("gdpr"):
         # From the facts the confirmed decision was made on, not today's
@@ -740,7 +751,12 @@ def _provisional_from_awareness(
         initial = Deadline("Initial notification", due_at, _dora_provisional_basis(limits, repeats=False))
         found.append(ProvisionalDeadline("dora", initial, anchor_event, anchor_at, limits.method))
     if applies("nis2"):
-        clock = compute_nis2_clock(anchor_at, detected_at=incident.detected_at, member_state=member_state)
+        clock = compute_nis2_clock(
+            anchor_at,
+            detected_at=incident.detected_at,
+            member_state=member_state,
+            trust_services_affected=_trust_services_affected(profile, incident.facts),
+        )
         # A computed clock always has these; the class allows clocks without.
         event = (clock.anchor_event or anchor_event) if incident.awareness_at else "detection"
         found.extend(

@@ -82,6 +82,9 @@ class CustomerConfigIn(RequestBody):
     # Identified under NIS2 Article 3: no weekend relief for initial and
     # intermediate DORA reports (2025/301 Article 5(5)).
     nis2_identified_entity: bool = False
+    # Provides trust services: the NIS2 incident notification is then due
+    # within 24 hours when they are affected (Article 23(4)).
+    nis2_trust_services: bool = False
     # A microenterprise or a DORA Article 16(1) entity: no monthly check for
     # repeat incidents (2024/1772 Article 8(2)).
     repeats_exempt: bool = False

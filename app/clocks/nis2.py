@@ -4,6 +4,8 @@ country's law sets them (brief item C7).
 The Directive text:
 - Early warning (point (a)): 24 hours from becoming aware.
 - Incident notification (point (b)): 72 hours from becoming aware.
+- For a trust service provider whose trust services are affected, both
+  within 24 hours (last subparagraph).
 - Final report (point (d)): one month after the *submission* of the
   incident notification. Until that submission is recorded, the final
   report is projected from the incident notification's own deadline and
@@ -21,9 +23,8 @@ no country set, the clock runs from the earlier of detection and awareness
 and says so. Deadline labels stay the Directive's names, which the draft
 stages key on; the national names are in each deadline's basis.
 
-Intermediate reports on request (point (c)), progress reports for ongoing
-incidents (point (e)) and the 24-hour follow-up for trust service providers
-(Finland 11(5)) are not tracked.
+Intermediate reports on request (point (c)) and progress reports for ongoing
+incidents (point (e)) are not tracked.
 
 Each rule has a version and the day it applies from; a change in the law is
 a new version (start_dates.py). Where the clock runs from detection, the
@@ -57,6 +58,10 @@ class Nis2Jurisdiction:
     # Sections or articles for each of the three reports, in the same order.
     report_sources: tuple[str, str, str]
     applies_from: date
+    # The incident notification of a trust service provider whose trust
+    # services are affected.
+    trust_source: str
+    trust_hours: int = 24
     version: int = 1
     final_months: int = 1
 
@@ -67,7 +72,8 @@ class Nis2Jurisdiction:
     @property
     def in_words(self) -> str:
         return (
-            f"{self.early_warning_hours} and {self.notification_hours} hours from {self.anchor}; "
+            f"{self.early_warning_hours} and {self.notification_hours} hours from {self.anchor}, or "
+            f"{self.trust_hours} for both if trust services are affected; "
             f"then {months_text(self.final_months)}"
         )
 
@@ -84,6 +90,7 @@ DIRECTIVE = Nis2Jurisdiction(
     report_sources=("Article 23(4)(a)", "Article 23(4)(b)", "Article 23(4)(d)"),
     # Article 41(1): Member States apply their measures from 18 October 2024.
     applies_from=date(2024, 10, 18),
+    trust_source="Article 23(4), last subparagraph",
 )
 
 FINLAND = Nis2Jurisdiction(
@@ -100,6 +107,7 @@ FINLAND = Nis2Jurisdiction(
     report_sources=("section 11(2)", "section 11(2)", "section 13"),
     # Section 47: the Act entered into force on 8 April 2025.
     applies_from=date(2025, 4, 8),
+    trust_source="section 11(5)",
 )
 
 DIRECTIVE_VERSIONS = (DIRECTIVE,)
@@ -181,7 +189,10 @@ def compute_nis2_clock(
     *,
     detected_at: datetime | None = None,
     member_state: str | None = None,
+    trust_services_affected: bool | None = False,
 ) -> Nis2Clock:
+    """`trust_services_affected` is None while a trust service provider has
+    not said: the earlier limit stands. Anyone else's is False."""
     awareness_at = ensure_utc(awareness_at)
     detected_at = ensure_utc(detected_at) if detected_at is not None else None
     rule, anchor_event, anchor_at, notice = _anchor(member_state, awareness_at, detected_at)
@@ -194,7 +205,12 @@ def compute_nis2_clock(
     final_after = months_text(rule.final_months)
     zone = legal_zone(member_state)
 
-    notification_due = add_hours(anchor_at, rule.notification_hours)
+    notification_hours, otherwise = rule.notification_hours, ""
+    if trust_services_affected is not False:
+        notification_hours, notification_source = rule.trust_hours, rule.trust_source
+        if trust_services_affected is None:
+            otherwise = f", {rule.notification_hours} hours if your trust services are not affected"
+    notification_due = add_hours(anchor_at, notification_hours)
     if incident_notification_sent_at is not None:
         final = Deadline(
             label="Final report",
@@ -228,8 +244,8 @@ def compute_nis2_clock(
             label="Incident notification",
             due_at=notification_due,
             basis=(
-                f"{notification_name}: {rule.notification_hours} hours from {start} "
-                f"({where}{notification_source})"
+                f"{notification_name}: {notification_hours} hours from {start} "
+                f"({where}{notification_source}){otherwise}"
             ),
             starts_at=anchor_at,
         ),

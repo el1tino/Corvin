@@ -101,7 +101,7 @@ def test_nis2_shows_the_law_of_the_entitys_country(app_client, db):
 
 
 def test_a_version_installed_early_says_when_it_starts(app_client, db, monkeypatch):
-    (current,) = rules_service.RULESETS["gdpr"]
+    *_, current = rules_service.RULESETS["gdpr"]
     later = date(datetime.now(UTC).year + 1, 6, 1)
     coming = replace(current, version=2, applies_from=later)
     monkeypatch.setitem(rules_service.RULESETS, "gdpr", (current, coming))
@@ -169,7 +169,7 @@ def test_new_rules_make_a_check_due_at_once(app_client, db, monkeypatch):
     now = datetime.now(UTC)
     for regime in ("dora", "gdpr"):
         rules_service.record_check(db, regime, actor=_user(db), now=now)
-    (current,) = rules_service.RULESETS["gdpr"]
+    *_, current = rules_service.RULESETS["gdpr"]
     coming = replace(current, version=2, applies_from=date(2099, 1, 1))
     monkeypatch.setitem(rules_service.RULESETS, "gdpr", (current, coming))
     assert _due(db, now) == ["gdpr"]

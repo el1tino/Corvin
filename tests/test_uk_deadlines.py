@@ -528,6 +528,46 @@ def test_a_threshold_met_after_the_report_is_an_update(db_session, monkeypatch):
     assert _owed(incident) == [None]
 
 
+@pytest.mark.parametrize(
+    "firm, reported, later",
+    [
+        # Both were told while nobody had said whose soundness is at risk.
+        (
+            "uk_bank",
+            {"uk_consumer_harm": False, "uk_safety_soundness": True},
+            {"uk_own_soundness_at_risk": False},
+        ),
+        # The FCA's only threshold is no longer met.
+        ("uk_insurer", {"uk_policyholder_risk": True}, {"uk_consumer_harm": False}),
+    ],
+)
+def test_a_regulator_that_has_a_report_gets_the_later_ones_too(
+    db_session, monkeypatch, firm, reported, later
+):
+    """Regulatory Reporting 25.3 and 25.4, SUP 15.18.8R and 15.18.9R."""
+    user, incident = _confirmed(db_session, monkeypatch, {**OUTAGE, **reported}, firm=firm)
+    assert "** FCA; PRA\n" in _send(db_session, incident, FIRST, user, hour(5)).content
+    if "uk_consumer_harm" in later:
+        _again(db_session, monkeypatch, incident, user, later, at=8)
+    else:
+        incident_service.update_facts(db_session, incident, facts={**incident.facts, **later}, actor=user)
+    assert "** FCA; PRA\n" in _draft(db_session, incident, UPDATE, user).content
+
+
+def test_the_firms_own_soundness_found_at_risk_after_the_report_is_an_update(db_session, monkeypatch):
+    """FG26/3 7.16: the PRA gets the next phase of the same report."""
+    own = "uk_own_soundness_at_risk"
+    facts = {**OUTAGE, "uk_consumer_harm": False, "uk_safety_soundness": True, own: False}
+    user, incident = _confirmed(db_session, monkeypatch, facts, firm="uk_bank")
+    first = _send(db_session, incident, FIRST, user, hour(5))
+    assert "** FCA\n" in first.content and _owed(incident) == [None]
+    incident_service.update_facts(db_session, incident, facts={**incident.facts, own: True}, actor=user)
+    assert _owed(incident) == [UPDATE, None]
+    assert "the PRA must be told as well" in incident_service.open_duties(incident)[0].what
+    update = _send(db_session, incident, UPDATE, user, hour(9))
+    assert "** FCA; PRA\n" in update.content and _owed(incident) == [None]
+
+
 @pytest.mark.parametrize("at_first", ["Unknown", None])
 def test_an_origin_found_after_the_report_is_an_update(db_session, monkeypatch, at_first):
     """FG26/3 7.10: the firm identifies the origin. The first report may

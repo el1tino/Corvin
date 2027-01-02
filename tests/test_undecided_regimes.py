@@ -50,7 +50,7 @@ def test_an_undecided_regime_keeps_its_provisional_deadline(client):
     page = _text(client.get(f"/incidents/{incident_id}").text)
     assert "Provisional deadlines" in page and "GDPR supervisory authority notification" in page
     assert "left GDPR undecided" in page
-    assert "Likely risk to individuals" in page.split("Facts that could change the outcome")[1][:200]
+    assert "Risk to the people affected" in page.split("Facts that could change the outcome")[1][:200]
 
 
 def test_nothing_to_notify_is_never_said_while_a_regime_is_undecided(client):

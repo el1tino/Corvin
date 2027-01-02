@@ -74,6 +74,10 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   counts in one combined incident at a time.
 - An authority can decide that a significant entity gets no weekend or holiday
   relief (2025/301 Art. 5(6)). Corvin has no setting for that decision.
+- Cloud, hosting, managed IT and other digital providers have NIS2 limits of
+  their own (Implementing Regulation 2024/2690, Articles 3 to 14). Corvin
+  says so at the question but does not check them, nor whether repeated
+  smaller incidents count together as one (Article 4).
 - NIS2 intermediate reports on request and progress reports for ongoing
   incidents (Art. 23(4)(c) and (e)) are not tracked, and notices to the
   recipients of an affected service (Art. 23(1)) are not drafted.
@@ -90,8 +94,8 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   person to compare every three months, and a warning posted there is only
   text: deadlines follow the old rule until the new version is installed.
 - The breach register is as good as the incidents behind it. It lists what
-  was entered in Corvin with "personal data involved" answered yes, and marks
-  a missing text without blocking closure; a closed incident has to be
+  was entered in Corvin with "personal data breach" answered yes, and marks a
+  missing text without blocking closure; a closed incident has to be
   reopened to add one. An erased incident keeps its place with the counts,
   the dates and the decision, but not its texts, so erase one only when its
   documentation is no longer needed.

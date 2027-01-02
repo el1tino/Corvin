@@ -42,7 +42,14 @@ from . import (
 from .applicability_service import Applicability
 from .permissions import Action
 
-PROFILE_FIELDS = ("entity_type", "member_state", "nis2_identified_entity", "regimes", "nis2_override_reason")
+PROFILE_FIELDS = (
+    "entity_type",
+    "member_state",
+    "nis2_identified_entity",
+    "nis2_trust_services",
+    "regimes",
+    "nis2_override_reason",
+)
 MIN_REASON_LENGTH = 20
 _MEMBER_STATE = re.compile(r"^([A-Z]{2})?$")
 
@@ -59,6 +66,7 @@ def fields(profile: dict[str, Any] | None) -> dict[str, Any]:
             "entity_type": profile["entity_type"],
             "member_state": (profile.get("member_state") or country.code).upper(),
             "nis2_identified_entity": False,
+            "nis2_trust_services": False,
             "regimes": laws.laws_of(profile["entity_type"]),
             "nis2_override_reason": "",
             **{name: bool(profile.get(name)) for name in country.profile_fields},
@@ -67,6 +75,7 @@ def fields(profile: dict[str, Any] | None) -> dict[str, Any]:
         "entity_type": profile.get("entity_type") or "",
         "member_state": (profile.get("member_state") or "").upper(),
         "nis2_identified_entity": bool(profile.get("nis2_identified_entity")),
+        "nis2_trust_services": bool(profile.get("nis2_trust_services")),
         "regimes": [r for r in REGIMES if r in (profile.get("regimes") or [])],
         "nis2_override_reason": profile.get("nis2_override_reason") or "",
     }
@@ -80,6 +89,7 @@ def from_config(config: CustomerConfig | None) -> dict[str, Any]:
             "entity_type": config.entity_type,
             "member_state": config.member_state,
             "nis2_identified_entity": config.nis2_identified_entity,
+            "nis2_trust_services": config.nis2_trust_services,
             "regimes": config.regimes,
             "nis2_override_reason": config.nis2_override_reason,
             **{name: getattr(config, name) for name in laws.PROFILE_FIELDS},
@@ -132,6 +142,8 @@ def describe(profile: dict[str, Any] | None) -> str:
     ]
     if f["nis2_identified_entity"]:
         parts.append("identified under NIS2")
+    if f["nis2_trust_services"]:
+        parts.append("provides trust services")
     if f.get("uk_payment_services"):
         parts.append("provides payment services")
     if f.get("uk_financial_stability"):

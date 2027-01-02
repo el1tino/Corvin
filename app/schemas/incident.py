@@ -169,6 +169,7 @@ class ProfileCorrectionIn(RequestBody):
     entity_type: str | None = None
     member_state: str | None = None
     nis2_identified_entity: bool | None = None
+    nis2_trust_services: bool | None = None
     regimes: list[str] | None = None
     nis2_override_reason: str | None = None
     uk_payment_services: bool | None = None

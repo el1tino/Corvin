@@ -36,7 +36,14 @@ from app.drafting.export import export_to_docx, export_to_pdf
 from app.drafting.form import AnswerError
 from app.models import AuditEvent, CustomerConfig, Draft, DraftStatus
 from app.models.customer_config import SINGLETON_ID
-from app.services import draft_service, fallback_service, incident_lock, incident_service, next_step_service
+from app.services import (
+    draft_service,
+    fallback_service,
+    incident_lock,
+    incident_service,
+    next_step_service,
+    uk_service,
+)
 from app.services.official_form import AnswersRefused, FormNotNeeded
 from app.services.uk_form_service import FORM, WITHDRAWN
 
@@ -275,6 +282,10 @@ def test_corvin_fills_in_what_it_knows(db_session, monkeypatch):
     assert _line(text, "Time of the detection:") == "2026-10-05T08:00Z"
 
 
+OWN_SOUNDNESS = "uk_own_soundness_at_risk"
+ONLY_OTHERS = {"uk_consumer_harm": False, "uk_safety_soundness": True, OWN_SOUNDNESS: False}
+
+
 @pytest.mark.parametrize(
     "firm, facts, told, triggers",
     [
@@ -299,13 +310,49 @@ def test_corvin_fills_in_what_it_knows(db_session, monkeypatch):
             ["Policyholder Protection (PRA)"],
         ),
         ("uk_bank", {"uk_consumer_harm": False, "uk_market_risk": True}, "FCA", ["Market Integrity (FCA)"]),
+        # The FCA asks about the whole market, the PRA about the firm alone
+        # (SUP 15.18.6R(1)(b), Regulatory Reporting 25.2(1)(b)).
+        ("uk_bank", ONLY_OTHERS, "FCA", ["Safety and Soundness (PRA/FCA)"]),
+        (
+            "uk_bank",
+            {**ONLY_OTHERS, OWN_SOUNDNESS: True},
+            "FCA; PRA",
+            ["Safety and Soundness (PRA/FCA)"],
+        ),
+        # Another of the PRA's thresholds still has it told.
+        (
+            "uk_insurer",
+            {**ONLY_OTHERS, "uk_policyholder_risk": True},
+            "FCA; PRA",
+            ["Safety and Soundness (PRA/FCA)", "Policyholder Protection (PRA)"],
+        ),
     ],
 )
 def test_the_triggers_say_who_is_told(db_session, monkeypatch, firm, facts, told, triggers):
-    _, incident = _bank(db_session, monkeypatch, {**OUTAGE, **facts}, firm=firm)
+    """FG26/3 7.16: a firm under both decides which of them it tells."""
+    user, incident = _bank(db_session, monkeypatch, {**OUTAGE, **facts}, firm=firm)
     text = _report(db_session, incident)
     assert _line(text, "Authority receiving the report:") == told
     assert _line(text, "Trigger for reporting the incident:") == "; ".join(triggers)
+    draft = _draft(db_session, incident, FIRST, user)
+    named = {"FCA": "the FCA", "PRA": "the PRA", "FCA; PRA": "the FCA and the PRA"}[told]
+    assert f"**Report to:** {named}\n" in draft.content
+
+
+@pytest.mark.parametrize(
+    "firm, facts, asked",
+    [
+        ("uk_bank", {"uk_safety_soundness": True}, True),
+        ("uk_bank", {}, False),
+        ("uk_enhanced_firm", {"uk_safety_soundness": True}, False),
+        ("uk_insurer", {"uk_safety_soundness": True, "uk_policyholder_risk": False}, True),
+        ("uk_insurer", {"uk_safety_soundness": True, "uk_policyholder_risk": True}, False),
+        # No threshold of a bank's, so it is no reason to tell the PRA.
+        ("uk_bank", {"uk_safety_soundness": True, "uk_policyholder_risk": True}, True),
+    ],
+)
+def test_whose_soundness_is_asked_only_when_it_decides_who_is_told(firm, facts, asked):
+    assert (OWN_SOUNDNESS not in uk_service.not_asked({"entity_type": firm}, facts)) is asked
 
 
 @pytest.mark.parametrize(
@@ -618,7 +665,7 @@ def test_a_complete_form_leaves_no_gap_in_any_report(db_session, monkeypatch):
         _agree(db_session, incident)
         db_session.refresh(incident)
     first, _, final = (d.content for d in incident.drafts)
-    assert "**Report to:** the FCA and the PRA" in first and "supervisor@fca.example" in first
+    assert "**Report to:** the FCA\n" in first and "supervisor@fca.example" in first
     assert "SUP 15.18.7G" in first and "## Time Limit" in first
     assert "- **Authority's internal ID" not in first and _line(final, "Authority's internal ID") == "FCA-77"
     assert _line(final, "Status of the incident:") == "Closed"

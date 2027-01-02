@@ -25,12 +25,14 @@ CLIENTS_AFFECTED = "clients_financial_interests_affected"
 RECOVERED_AT = "regular_activities_recovered_at"
 RESOLVED_AT = "uk_resolved_at"
 PAYMENTS_AFFECTED = "uk_payments_affected"
+TRUST_SERVICES_AFFECTED = "nis2_trust_services_affected"
+OWN_SOUNDNESS = "uk_own_soundness_at_risk"
 MAS_OPERATIONS, MAS_CUSTOMERS = "mas_operations_impact", "mas_customer_impact"
 PERSONAL_DATA = "personal_data_involved"
 STAYED_INSIDE, LISTED_DATA = "pdpa_within_organisation", "pdpa_listed_data"
 OTHER_HARM = "pdpa_other_harm"
-# They decide no classification, but UK deadlines run from them.
-DEADLINE_FACTS = (RESOLVED_AT, PAYMENTS_AFFECTED)
+# They decide no classification, but deadlines depend on them.
+DEADLINE_FACTS = (RESOLVED_AT, PAYMENTS_AFFECTED, TRUST_SERVICES_AFFECTED)
 _TIME = TypeAdapter(Time)
 
 
@@ -86,6 +88,9 @@ class IncidentFacts(BaseModel):
     severe_operational_disruption: bool | None = None
     significant_financial_loss: bool | None = None
     affects_other_persons_considerable_damage: bool | None = None
+    # Article 23(4), last subparagraph: asked of a trust service provider
+    # (Settings), for the deadline alone.
+    nis2_trust_services_affected: bool | None = None
 
     # --- UK incident reporting (FCA SUP 15.18.6R(1), PRA Regulatory Reporting
     # 1.2 and 25.2(1)) ---
@@ -96,6 +101,9 @@ class IncidentFacts(BaseModel):
     # the PRA's own (services/uk_service.py says who is asked).
     uk_consumer_harm: bool | None = None
     uk_safety_soundness: bool | None = None
+    # The PRA's threshold is about the firm alone. It decides who gets the
+    # report (services/uk_service.py), not whether there is one.
+    uk_own_soundness_at_risk: bool | None = None
     uk_market_risk: bool | None = None
     uk_stability_risk: bool | None = None
     uk_policyholder_risk: bool | None = None
@@ -281,10 +289,36 @@ FACT_FIELDS: tuple[FactField, ...] = (
         decides=False,
     ),
     FactField(RECOVERED_AT, "Regular activities back to normal since", "time", "DORA", decides=False),
-    FactField("severe_operational_disruption", "Severe operational disruption", "yesno", "NIS2"),
+    FactField(
+        "severe_operational_disruption",
+        "Severe operational disruption",
+        "yesno",
+        "NIS2",
+        # Implementing Regulation 2024/2690, Articles 3 and 5 to 14, in short.
+        look_up="If you provide digital services, you have your own limits",
+        listed=(
+            "They are in Regulation 2024/2690, Articles 3 to 14. They are for providers of DNS, domain "
+            "registries, cloud services, data centres, content delivery networks, managed IT or security "
+            "services, online marketplaces, search engines, social networks and trust services.",
+            "If one of your limits is met, the incident is significant: answer Yes. Example: a cloud service "
+            "is completely down for more than 30 minutes (Article 7).",
+            "Planned maintenance that goes to plan does not count (Article 3(2)). An outage that goes beyond "
+            "the plan can.",
+            "Corvin does not check these limits for you.",
+        ),
+    ),
     FactField("significant_financial_loss", "Significant financial loss", "yesno", "NIS2"),
     FactField(
         "affects_other_persons_considerable_damage", "Considerable damage to other persons", "yesno", "NIS2"
+    ),
+    FactField(
+        TRUST_SERVICES_AFFECTED,
+        "Your trust services are affected",
+        "yesno",
+        "NIS2",
+        decides=False,
+        advice="If so, or while this is unknown, the incident notification is due within 24 hours instead "
+        "of 72.",
     ),
     # What to weigh, and the examples, are the regulators': FCA FG26/3 chapters
     # 3 and 4, PRA SS1/26 chapter 3.
@@ -318,6 +352,15 @@ FACT_FIELDS: tuple[FactField, ...] = (
         _UK,
         advice="Weigh your reputation, your legal duties and contracts, and whether you can still provide "
         "your services. Example: stolen customer data makes the news and clients begin to leave.",
+    ),
+    FactField(
+        OWN_SOUNDNESS,
+        "Your own firm's safety and soundness is at risk",
+        "yesno",
+        _UK,
+        decides=False,
+        advice="The PRA asks about your firm alone. Answer No if only others in the market are at risk: the "
+        "report then goes to the FCA only, unless the PRA already has one.",
     ),
     FactField(
         "uk_market_risk",
@@ -386,11 +429,28 @@ FACT_FIELDS: tuple[FactField, ...] = (
         advice="One cash machine that is down is unlikely to count. An attack that keeps customers out "
         "does, even if no customer information was taken.",
     ),
-    FactField("personal_data_involved", "Personal data involved", "yesno", "GDPR"),
-    FactField("data_subjects_affected_count", "Data subjects affected (count)", "number", "GDPR"),
-    FactField("breach_likely_risk_to_individuals", "Likely risk to individuals (Art. 33)", "yesno", "GDPR"),
     FactField(
-        "breach_likely_high_risk_to_individuals", "Likely high risk to individuals (Art. 34)", "yesno", "GDPR"
+        PERSONAL_DATA,
+        "Personal data breach",
+        "yesno",
+        "GDPR",
+        advice="Personal data was lost, destroyed, changed, out of reach, or seen or passed on without "
+        "permission. It counts by accident too; planned maintenance does not.",
+    ),
+    FactField("data_subjects_affected_count", "Data subjects affected (count)", "number", "GDPR"),
+    FactField(
+        "breach_likely_risk_to_individuals",
+        "Risk to the people affected (Art. 33)",
+        "yesno",
+        "GDPR",
+        advice="Answer No only if a risk is unlikely.",
+    ),
+    FactField(
+        "breach_likely_high_risk_to_individuals",
+        "Likely high risk to the people affected (Art. 34)",
+        "yesno",
+        "GDPR",
+        advice="If so, tell the authority, and the people affected too unless an exception applies.",
     ),
     FactField(
         "gdpr_data_subject_categories",

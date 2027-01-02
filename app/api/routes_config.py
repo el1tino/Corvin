@@ -47,6 +47,7 @@ def get_config(
         "regimes": list(config.regimes or []),
         "nis2_override_reason": config.nis2_override_reason,
         "nis2_identified_entity": config.nis2_identified_entity,
+        "nis2_trust_services": config.nis2_trust_services,
         "repeats_exempt": config.repeats_exempt,
         "uk_payment_services": config.uk_payment_services,
         "uk_financial_stability": config.uk_financial_stability,

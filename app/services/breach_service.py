@@ -54,7 +54,7 @@ _DECISIONS = {"reportable": "Must be reported", "not_reportable": "No report nee
 # What each law's decision rests on, besides the number of people.
 _ASKED = {
     "gdpr": (
-        ("Likely risk to people", "breach_likely_risk_to_individuals"),
+        ("Risk to people", "breach_likely_risk_to_individuals"),
         ("Likely high risk to people", individuals_service.HIGH_RISK),
     ),
     PDPA: (

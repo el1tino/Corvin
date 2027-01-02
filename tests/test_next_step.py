@@ -84,7 +84,7 @@ def test_unknown_facts_are_named_for_the_regime_they_decide(client):
     client.post(f"/api/incidents/{incident_id}/classify", headers=bearer(client, "analyst"))
     _, text = _panel(client, incident_id)
     assert "Confirm classification" in text
-    assert "Facts that decide GDPR: Personal data involved" in text
+    assert "Facts that decide GDPR: Personal data breach" in text
     assert re.search(r"Facts that decide DORA: .+ and \d+ more", text)
 
 
@@ -200,7 +200,7 @@ def test_facts_of_a_regime_that_does_not_apply_are_folded_away_but_kept(client):
     incident_id = _create(client, facts={**MAJOR, "severe_operational_disruption": True})
     page = client.get(f"/incidents/{incident_id}").text
     form = page.split(f'action="/incidents/{incident_id}/facts"')[1].split("</form>")[0]
-    folded = re.search(r"<details[^>]*>\s*<summary>NIS2.*?</details>", form, re.S)
+    folded = re.search(r"<details[^>]*>\s*<summary>NIS2.*?</fieldset>\n</details>", form, re.S)
     assert folded and 'name="severe_operational_disruption"' in folded.group(0)
     assert not re.search(r"<summary>(DORA|GDPR)", form)
 

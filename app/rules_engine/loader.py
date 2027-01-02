@@ -49,7 +49,9 @@ def _parse_logic(node: dict[str, Any], rules: dict[str, Rule] | None = None) -> 
             raise ValueError(f"Decision refers to an unknown rule: {node['rule']!r}")
         return RuleRef(rule_id=node["rule"], logic=rules[node["rule"]].logic)
     if "field" in node:
-        return Condition(field=node["field"], op=node["op"], value=node.get("value"))
+        return Condition(
+            field=node["field"], op=node["op"], value=node.get("value"), default=node.get("default")
+        )
     raise ValueError(f"Unrecognized logic node: {node!r}")
 
 

@@ -672,6 +672,12 @@ ORIGIN_NAMED = tuple(
 )
 
 
+def sent_to(content: str) -> set[str]:
+    """The regulators a report names as its receivers."""
+    start = f"- **{BY_KEY['authority'].lead}** "
+    return {name for x in content.splitlines() if x.startswith(start) for name in x[len(start) :].split("; ")}
+
+
 # --- on paper ------------------------------------------------------------------------
 
 # What ties the reports about one incident together, and what each later

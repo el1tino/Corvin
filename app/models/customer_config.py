@@ -63,6 +63,9 @@ class CustomerConfig(Base):
     # and holiday relief for initial and intermediate DORA reports
     # (Delegated Regulation 2025/301 Article 5(5)).
     nis2_identified_entity: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # A trust service provider: 24 hours for the NIS2 incident notification
+    # when those services are affected (Article 23(4), last subparagraph).
+    nis2_trust_services: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # A microenterprise, or an entity under the simplified ICT risk framework
     # (DORA Article 16(1)): Delegated Regulation 2024/1772 Article 8(2) then

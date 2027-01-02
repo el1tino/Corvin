@@ -123,6 +123,39 @@ def test_a_new_lei_is_pointed_out_before_the_next_report(db_session, two_sent):
     assert dora_form_service.changed_lei(incident, config) is None
 
 
+def test_the_code_to_keep_is_the_one_in_the_first_report(db_session, monkeypatch):
+    """A later report with the new code does not make that code right."""
+    user, incident = _major(db_session, monkeypatch)
+    first = _send(db_session, incident, INITIAL, user, 3)
+    config = _config(db_session)
+    config.dora_lei = NEW_LEI
+    db_session.commit()
+    FORM.save(db_session, incident, SECOND, actor=user)
+    second = _send(db_session, incident, INTERMEDIATE, user, 24)
+    assert LEI in first.content and NEW_LEI in second.content
+    assert dora_form_service.changed_lei(incident, config) == LEI
+    config.dora_lei = LEI
+    assert dora_form_service.changed_lei(incident, config) is None
+
+
+def test_a_rejected_first_report_sets_no_code(db_session, monkeypatch):
+    """It may have been rejected for that very code."""
+    user, incident = _major(db_session, monkeypatch)
+    first = _send(db_session, incident, INITIAL, user, 3)
+    config = _config(db_session)
+    config.dora_lei = NEW_LEI
+    db_session.commit()
+    draft_service.record_authority_answer(
+        db_session, first, outcome="rejected", actor=user, note="The code is not ours."
+    )
+    assert dora_form_service.changed_lei(incident, config) is None
+    FORM.save(db_session, incident, SECOND, actor=user)
+    _send(db_session, incident, INTERMEDIATE, user, 24)
+    assert dora_form_service.changed_lei(incident, config) is None  # both say the new one
+    config.dora_lei = LEI
+    assert dora_form_service.changed_lei(incident, config) == NEW_LEI
+
+
 def test_nothing_is_said_of_a_code_that_cannot_be_compared(db_session, monkeypatch):
     user, incident = _major(db_session, monkeypatch)
     config = _config(db_session)

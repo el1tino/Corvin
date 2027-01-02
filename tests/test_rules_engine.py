@@ -76,6 +76,37 @@ def test_gdpr_requires_both_breach_and_risk_all_combinator():
 
 
 @pytest.mark.parametrize(
+    "risk, high_risk, result",
+    [
+        (True, None, Result.REPORTABLE),
+        (True, False, Result.REPORTABLE),
+        (True, True, Result.REPORTABLE),
+        (False, True, Result.REPORTABLE),
+        (None, True, Result.REPORTABLE),
+        (False, False, Result.NOT_REPORTABLE),
+        # "No risk" settles it: nobody has to answer the second question too.
+        (False, None, Result.NOT_REPORTABLE),
+        (None, False, Result.NEEDS_HUMAN_INPUT),
+        (None, None, Result.NEEDS_HUMAN_INPUT),
+    ],
+)
+def test_a_high_risk_is_a_risk(risk, high_risk, result):
+    """GDPR Article 33(1) asks for a report unless a risk is unlikely, so
+    the high risk of Article 34 is always enough."""
+    facts = {
+        "personal_data_involved": True,
+        "breach_likely_risk_to_individuals": risk,
+        "breach_likely_high_risk_to_individuals": high_risk,
+    }
+    evaluation = evaluate_all(facts, RULESETS)["gdpr"]
+    assert evaluation.result is result
+    asks = ["breach_likely_risk_to_individuals"] if result is Result.NEEDS_HUMAN_INPUT else []
+    assert evaluation.missing_fields == asks
+    no_breach = evaluate_all({**facts, "personal_data_involved": False}, RULESETS)["gdpr"]
+    assert no_breach.result is Result.NOT_REPORTABLE
+
+
+@pytest.mark.parametrize(
     ("met", "rule"),
     [
         ("severe_operational_disruption", "nis2.severe_operational_or_financial"),
@@ -127,6 +158,6 @@ def test_ruleset_versions_are_loaded_and_explanations_are_plain_language():
         {"personal_data_involved": True, "breach_likely_risk_to_individuals": True}, RULESETS
     )
     gdpr_eval = evals["gdpr"]
-    assert gdpr_eval.ruleset_version == 1
+    assert gdpr_eval.ruleset_version == 2
     assert any("[MET]" in e for e in gdpr_eval.explanations)
     assert gdpr_eval.label == "GDPR Article 33 notification required"

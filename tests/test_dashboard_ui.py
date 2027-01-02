@@ -12,8 +12,13 @@ from app.api.incident_view import Asked
 from app.api.routes_dashboard import templates
 from app.schemas.facts import FACT_FIELDS
 
-# A UK firm's own questions are in test_uk_rules.py.
-EU_FIELDS = [f for f in FACT_FIELDS if f.group not in ("FCA/PRA", "MAS", "PDPA")]
+# A UK firm's own questions are in test_uk_rules.py, a trust service
+# provider's in test_nis2_trust_services.py.
+EU_FIELDS = [
+    f
+    for f in FACT_FIELDS
+    if f.group not in ("FCA/PRA", "MAS", "PDPA") and f.name != "nis2_trust_services_affected"
+]
 ASKED = {f.name: f for f in FACT_FIELDS}
 
 
@@ -50,6 +55,28 @@ MAJOR_FORM_FACTS = {
     "member_states_affected_count": "1",
     "economic_impact_amount_eur": "20000",
 }
+
+
+def test_digital_providers_are_told_of_their_own_nis2_limits(app_client):
+    """Implementing Regulation 2024/2690, Articles 3 to 14. Corvin does not
+    check them, so the question says who has them and what counts."""
+    login(app_client)
+    page = app_client.get("/incidents/new").text
+    [hint] = re.findall(
+        r'<label for="severe_operational_disruption">.*?<details class="field-msg">(.*?)</details>',
+        page,
+        re.S,
+    )
+    text = " ".join(re.sub(r"<[^>]+>", " ", hint).split())
+    for said in (
+        "2024/2690",
+        "cloud",
+        "more than 30 minutes",
+        "Planned maintenance that goes to plan does not count",
+        "goes beyond the plan",
+        "Corvin does not check these limits",
+    ):
+        assert said in text, said
 
 
 def test_fact_form_keeps_unknown_answers_unknown(app_client):
@@ -121,6 +148,24 @@ def test_a_customer_fooled_by_phishing_is_not_a_break_in():
     sphere that leaves the entity's services alone is no DORA incident."""
     advice = ASKED["malicious_unauthorised_access"].advice
     assert "phishing in their own email does not count, unless your services were affected" in advice
+
+
+def test_the_gdpr_questions_ask_what_the_law_asks():
+    """A breach, by accident too (GDPR Article 4(12)), and a report unless a
+    risk is unlikely (Article 33(1))."""
+    breach, risk, high = (
+        ASKED[name]
+        for name in (
+            "personal_data_involved",
+            "breach_likely_risk_to_individuals",
+            "breach_likely_high_risk_to_individuals",
+        )
+    )
+    assert breach.label == "Personal data breach"
+    for case in ("lost", "destroyed", "changed", "out of reach", "without permission", "by accident"):
+        assert case in breach.advice
+    assert "Likely" not in risk.label and "No only if a risk is unlikely" in risk.advice
+    assert "Likely high risk" in high.label
 
 
 def test_staff_time_counts_as_a_cost():
