@@ -1,4 +1,4 @@
-"""What DORA, GDPR and the UK's rules ask for besides the reports with a time limit.
+"""What the laws ask for besides the reports with a time limit.
 
 These messages have no number of hours of their own, so the deadline clocks
 do not know them. Under DORA:
@@ -19,6 +19,12 @@ Under GDPR:
   (Article 34(1)), unless a condition of Article 34(3) is met
   (individuals_service);
 - what the notification to the authority left out follows (Article 33(4)).
+
+Under Singapore's PDPA:
+
+- the people affected are told of a breach likely to do them significant harm
+  (section 26D(2)), unless one of the exceptions of section 26D(5) to (7)
+  holds. One that had to be reported for its scale only is not told to them.
 
 Under the UK's rules for operational incidents, a firm that sends the
 detailed report:
@@ -44,9 +50,9 @@ from datetime import date, datetime
 from ..clocks.models import Deadline
 from ..clocks.start_dates import in_force, legal_day
 from ..drafting import uk_form
-from ..laws import MAS_INCIDENT, UK_INCIDENT, report_kind
+from ..laws import MAS_INCIDENT, PDPA, UK_INCIDENT, report_kind
 from ..models import ClassificationRun, Draft, Incident
-from ..schemas.facts import CLIENTS_AFFECTED, RECOVERED_AT, RESOLVED_AT, stored_time
+from ..schemas.facts import CLIENTS_AFFECTED, LISTED_DATA, OTHER_HARM, RECOVERED_AT, RESOLVED_AT, stored_time
 from . import approval_service, clock_service, individuals_service, post_incident_service
 from .clock_service import (
     CLIENT_NOTICE,
@@ -55,6 +61,7 @@ from .clock_service import (
     INDIVIDUALS,
     MAS_FINAL,
     MAS_INITIAL,
+    PDPA_INDIVIDUALS,
     STAGE_LABEL,
     UK_FINAL,
     UK_FIRST,
@@ -146,6 +153,15 @@ RULES = (
     ),
     NoticeRule(
         1,
+        date(2021, 2, 1),
+        PDPA_INDIVIDUALS,
+        "PDPA section 26D(2)",
+        "The people affected are told of a breach likely to do them significant harm, at the same time as "
+        "the PDPC or after it, as soon as practicable",
+        PDPA,
+    ),
+    NoticeRule(
+        1,
         date(2027, 3, 18),
         UK_UPDATE,
         "SUP 15.18.8R, Regulatory Reporting 25.3",
@@ -159,12 +175,14 @@ RULES = (
 @dataclass(frozen=True)
 class Duty:
     """Something still owed. `stage` is the text that settles it; without
-    one, a question has to be answered first (`section` says where)."""
+    one, a question has to be answered first (`section` says where). `after`
+    is the report that has to go out before it."""
 
     what: str
     why: str
     stage: str | None = None
     section: str = "drafts"
+    after: str | None = None
 
 
 def versions_of(stage: str) -> Sequence[NoticeRule]:
@@ -225,7 +243,8 @@ def owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
     """What is owed now under the confirmed decision `run`."""
     return [
         *_owed_under_dora(incident, run),
-        *_owed_under_gdpr(incident, run),
+        *_rest_owed(incident, run),
+        *_owed_to_the_people(incident, run),
         *_owed_under_uk(incident, run),
         *_review_owed(incident, run),  # last: everything else is more urgent
     ]
@@ -278,34 +297,40 @@ def _owed_under_dora(incident: Incident, run: ClassificationRun | None) -> list[
 
 def individuals_told(incident: Incident) -> datetime | None:
     """When the people affected were first told of the breach."""
-    told = _delivered(incident, INDIVIDUALS)
+    told = _delivered(incident, *(law.notice for law in individuals_service.LAWS.values()))
     return sent_at(told[0]) if told else None
 
 
 def last_notification(incident: Incident) -> Draft | None:
     """The last notification of the breach the authority has."""
-    sent = _delivered(incident, NOTIFICATION)
+    sent = _delivered(incident, *(law.notification for law in individuals_service.LAWS.values()))
     return sent[-1] if sent else None
 
 
-def _owed_under_gdpr(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
-    if _result(run, "gdpr") != "reportable":
+def _rest_owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
+    last = last_notification(incident)
+    if _result(run, "gdpr") != "reportable" or last is None or not (left := last.content.count(TO_FOLLOW)):
+        return []
+    return [
+        Duty(
+            "Send the supervisory authority what the breach notification left out",
+            f"It said that {left} thing{'' if left == 1 else 's'} would follow. That is due without undue "
+            f"further delay ({rule_for(NOTIFICATION, incident).law})",
+            NOTIFICATION,
+        )
+    ]
+
+
+def _owed_to_the_people(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
+    """Under the GDPR or the PDPA, whichever found the breach reportable."""
+    breach_law = individuals_service.law_of(run)
+    if breach_law is None:
         return []
     found = []
-    last = last_notification(incident)
-    if last is not None and (left_out := last.content.count(TO_FOLLOW)):
-        found.append(
-            Duty(
-                "Send the supervisory authority what the breach notification left out",
-                f"It said that {left_out} thing{'' if left_out == 1 else 's'} would follow. That is due "
-                f"without undue further delay ({rule_for(NOTIFICATION, incident).law})",
-                NOTIFICATION,
-            )
-        )
-    high_risk = individuals_service.at_high_risk(run)
-    law = rule_for(INDIVIDUALS, incident).law
+    to_be_told = individuals_service.to_be_told(run)
+    law = rule_for(breach_law.notice, incident).law
     exemption = individuals_service.exemption(incident, run)
-    if high_risk and individuals_told(incident) is None:
+    if to_be_told and individuals_told(incident) is None:
         if individuals_service.is_public(exemption):
             found.append(
                 Duty(
@@ -319,18 +344,22 @@ def _owed_under_gdpr(incident: Incident, run: ClassificationRun | None) -> list[
             found.append(
                 Duty(
                     "Tell the people affected by the breach",
-                    f"The risk to them is likely high, so they are told without undue delay ({law})",
-                    INDIVIDUALS,
+                    f"Significant harm to them is likely, so they are told as soon as practicable, but not "
+                    f"before the PDPC ({law})"
+                    if breach_law.regime == PDPA
+                    else f"The risk to them is likely high, so they are told without undue delay ({law})",
+                    breach_law.notice,
+                    after=breach_law.notification if breach_law.regime == PDPA else None,
                 )
             )
-    if (
-        high_risk is None
-        and incident.facts.get(individuals_service.HIGH_RISK) is None
-        and incident.erased_at is None
-    ):
+    asked = (LISTED_DATA, OTHER_HARM) if breach_law.regime == PDPA else (individuals_service.HIGH_RISK,)
+    answers = [incident.facts.get(name) for name in asked]
+    if to_be_told is None and incident.erased_at is None and None in answers and True not in answers:
         found.append(
             Duty(
-                "Say whether the breach is likely to put people at high risk",
+                "Say whether the breach is likely to do people significant harm"
+                if breach_law.regime == PDPA
+                else "Say whether the breach is likely to put people at high risk",
                 f"If it is, they must be told ({law})",
                 section="facts",
             )
@@ -525,8 +554,10 @@ def available_stages(incident: Incident, run: ClassificationRun | None) -> dict[
             found["dora"].append(DELAY_NOTICE)
     elif any(duty.stage == WITHDRAWAL for duty in owed(incident, run)):
         found = {"dora": [WITHDRAWAL], **found}
-    if individuals_service.at_high_risk(run):
-        found["gdpr"].append(INDIVIDUALS)
+    breach_law = individuals_service.law_of(run)
+    forbidden = individuals_service.is_forbidden(individuals_service.exemption(incident, run))
+    if breach_law is not None and individuals_service.to_be_told(run) and not forbidden:
+        found[breach_law.regime].append(breach_law.notice)
     if run is not None and UK_INCIDENT in found:
         found[UK_INCIDENT] = [s for s in found[UK_INCIDENT] if uk_not_yet(incident, run, s) is None]
     elif run is not None and sends_detailed_report(incident, run) and _uk_withdrawal_owed(incident, run):

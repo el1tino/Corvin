@@ -35,7 +35,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from .. import laws
@@ -48,15 +48,17 @@ from ..clocks import (
     compute_gdpr_clock,
     compute_mas_clock,
     compute_nis2_clock,
+    compute_pdpa_clock,
     compute_uk_clock,
 )
 from ..clocks import dora as dora_clocks
 from ..clocks import mas as mas_clocks
+from ..clocks import pdpa as pdpa_clocks
 from ..clocks import uk as uk_clocks
 from ..clocks.utils import ensure_utc
-from ..laws import MAS_INCIDENT, UK_INCIDENT, law_name
+from ..laws import MAS_INCIDENT, PDPA, UK_INCIDENT, law_name
 from ..models import Approval, ClassificationRun, DraftStatus, Incident, IncidentStatus
-from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, RESOLVED_AT, stored_time
+from ..schemas.facts import DEADLINE_FACTS, PAYMENTS_AFFECTED, PERSONAL_DATA, RESOLVED_AT, stored_time
 from . import applicability_service, approval_service
 from .working_day_service import uk_working_day, weekend_rule
 
@@ -78,14 +80,15 @@ FRAMEWORK_STAGES = {
     "gdpr": ["gdpr_article_33"],
     UK_INCIDENT: ["uk_initial", "uk_intermediate", "uk_final"],
     MAS_INCIDENT: ["mas_call", "mas_initial", "mas_final"],
+    PDPA: ["pdpa_commission"],
 }
 UK_FIRST, UK_UPDATE, UK_FINAL = FRAMEWORK_STAGES[UK_INCIDENT]
 MAS_CALL, MAS_INITIAL, MAS_FINAL = FRAMEWORK_STAGES[MAS_INCIDENT]
 
 # Messages with no number of hours, so no clock (duty_service.py).
 CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE = "dora_clients", "dora_withdrawal", "dora_delay"
-INDIVIDUALS = "gdpr_individuals"
-NOTICES = (CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE, INDIVIDUALS)
+INDIVIDUALS, PDPA_INDIVIDUALS = "gdpr_individuals", "pdpa_individuals"
+NOTICES = (CLIENT_NOTICE, WITHDRAWAL, DELAY_NOTICE, INDIVIDUALS, PDPA_INDIVIDUALS)
 
 # What each draft is called, which for a report is also the clock milestone
 # it answers. Labels repeat across frameworks ("Final report"), so a
@@ -105,10 +108,12 @@ STAGE_LABEL = {
     MAS_CALL: mas_clocks.CALL,
     MAS_INITIAL: mas_clocks.INITIAL,
     MAS_FINAL: mas_clocks.FINAL,
+    "pdpa_commission": pdpa_clocks.NOTIFICATION,
     CLIENT_NOTICE: "Notice to clients",
     WITHDRAWAL: "Notice that it is not major",
     DELAY_NOTICE: "Notice of a delay",
     INDIVIDUALS: "Notice to the people affected",
+    PDPA_INDIVIDUALS: "Notice to the people affected",
 }
 
 _STAGE_BY_MILESTONE = {
@@ -243,6 +248,11 @@ def compute_incident_clocks(
         mas := _mas_clock(incident, profile, now)
     ):
         clocks[MAS_INCIDENT] = mas
+    if confirmed_run.results.get(PDPA, {}).get("result") == "reportable":
+        decided_at = _first_found_reportable(incident, PDPA) or confirmed_run.confirmed_at
+        assert decided_at is not None  # a confirmed run has it
+        clocks[PDPA] = compute_pdpa_clock(decided_at)
+        clocks[PDPA].anchor_event, clocks[PDPA].anchor_at = "found_reportable", decided_at
     for framework, clock in clocks.items():
         version = (confirmed_run.ruleset_versions or {}).get(framework)
         clock.rule_version = f"{framework}_v{version}" if version is not None else None
@@ -522,10 +532,16 @@ def deadline_changes(
 NO_AWARENESS_NOTE = (
     "The awareness time is not recorded, so these run from detection, the earliest awareness can be."
 )
-DECIDE_NOTE = (
+UK_DECIDE_NOTE = (
     "{regime} has no deadline until someone decides whether the incident is reportable, so decide as soon as "
     "you can. Once it is found reportable, the first report is expected as soon as practicable, and within "
     "{hours} hours of that decision."
+)
+PDPA_DECIDE_NOTE = (
+    "The PDPA has no deadline until someone decides whether a breach must be reported, so decide without "
+    "delay. The PDPC expects that generally within {days} days, by {by}. That is its guideline, not a legal "
+    "limit, and if it takes longer you have to be able to explain why. Once the breach is found notifiable, "
+    "the PDPC must be told within {limit} calendar days."
 )
 PROVISIONAL_NOTE = (
     "No one has confirmed the classification yet, so no deadline clock runs. These are the earliest the "
@@ -614,26 +630,35 @@ def _unsettled(incident: Incident, profile: dict) -> Callable[[str], bool]:
     }.__contains__
 
 
-def uk_undecided_since(incident: Incident, profile: dict) -> datetime | None:
-    """When an incident was detected that nobody has settled under the UK's
-    rules, for a firm that has no deadline before the decision."""
+@dataclass(frozen=True)
+class DecideFirst:
+    """A law with no deadline until someone decides, and nobody has."""
+
+    regime: str
+    since: datetime  # when the incident was detected
+    text: str
+    by: date | None = None  # the day a guideline wants the decision by
+
+
+def decide_first(incident: Incident, profile: dict) -> DecideFirst | None:
+    """What a firm is told that has no deadline before the decision: under
+    the UK's rules, and under the PDPA unless no personal data was involved.
+    No firm is under both."""
     profile = incident.regulatory_profile or profile
-    if (
-        incident.status is IncidentStatus.CLOSED
-        or not _unsettled(incident, profile)(UK_INCIDENT)
-        or _uk_pays(incident, profile)
-    ):
+    if incident.status is IncidentStatus.CLOSED:
         return None
-    return first_detected(incident)[1]
-
-
-def decide_note(incident: Incident, profile: dict) -> str | None:
-    """What a firm is told that has no deadline before the decision."""
-    since = uk_undecided_since(incident, profile)
-    if since is None:
-        return None
-    hours = uk_clocks.limits_for(since).after_decision_hours
-    return DECIDE_NOTE.format(regime=law_name(UK_INCIDENT), hours=hours)
+    unsettled, since = _unsettled(incident, profile), first_detected(incident)[1]
+    if unsettled(UK_INCIDENT) and not _uk_pays(incident, profile):
+        hours = uk_clocks.limits_for(since).after_decision_hours
+        text = UK_DECIDE_NOTE.format(regime=law_name(UK_INCIDENT), hours=hours)
+        return DecideFirst(UK_INCIDENT, since, text)
+    if unsettled(PDPA) and incident.facts.get(PERSONAL_DATA) is not False:
+        limits, by = pdpa_clocks.limits_for(since), pdpa_clocks.decide_by(since)
+        text = PDPA_DECIDE_NOTE.format(
+            days=limits.guideline_days, by=f"{by.day} {by:%B %Y}", limit=limits.days_after_decision
+        )
+        return DecideFirst(PDPA, since, text, by)
+    return None
 
 
 def _uk_pays(incident: Incident, profile: dict) -> bool:

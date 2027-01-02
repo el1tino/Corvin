@@ -250,7 +250,7 @@ def test_before_the_decision_another_firm_is_told_to_decide(db_session):
     _, incident = _started(db_session)
     assert _provisional(db_session, incident) == []
     profile = profile_service.governing(db_session, incident)
-    assert "as soon as you can" in clock_service.decide_note(incident, profile)
+    assert "as soon as you can" in clock_service.decide_first(incident, profile).text
 
 
 def test_the_provisional_4_hours_need_no_awareness_or_detection_time(db_session):

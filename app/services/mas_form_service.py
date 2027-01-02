@@ -15,11 +15,12 @@ from typing import Any
 from ..drafting import form, mas_form
 from ..drafting.form import Entry, FormField
 from ..drafting.generator import quoted
-from ..laws import MAS_INCIDENT
+from ..laws import MAS_INCIDENT, PDPA
 from ..models import ClassificationRun, CustomerConfig, Incident
 from ..plain_text import one_line, readable
 from . import clock_service, duty_service
 from .clock_service import MAS_CALL, MAS_FINAL, MAS_INITIAL
+from .individuals_service import LAWS
 from .official_form import FormNotNeeded, OfficialForm
 
 _IN_INITIAL = "optional in the initial report"
@@ -89,6 +90,10 @@ class MasForm(OfficialForm):
         }
         if description := readable(incident.description).strip():
             found["description"] = description
+        told_pdpc = clock_service.earliest_submission(incident, LAWS[PDPA].notification)
+        if told_pdpc is not None:
+            at = mas_form.time_text(told_pdpc)
+            found["bodies"] = f"Personal Data Protection Commission (PDPC), {at}"
         return found
 
     def report_due(self, incident: Incident, run: ClassificationRun | None) -> str:

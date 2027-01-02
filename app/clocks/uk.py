@@ -20,11 +20,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from .models import Deadline, UkClock
-from .start_dates import in_force, legal_day, legal_zone
-from .utils import UTC, add_hours, ensure_utc
+from .start_dates import end_of_day, in_force, legal_day
+from .utils import add_hours, ensure_utc
 
 FIRST, UPDATE, FINAL = "First report", "Update", "Final report"
 _COUNTRY = "GB"
@@ -92,11 +92,6 @@ def _first_report(decided_at: datetime, detected_at: datetime) -> Deadline:
     )
 
 
-def end_of_day(day: date) -> datetime:
-    """A limit in days ends with its last day, in London."""
-    return datetime.combine(day, time(23, 59), legal_zone(_COUNTRY)).astimezone(UTC)
-
-
 def add_working_days(day: date, count: int, is_working_day: Callable[[date], bool]) -> date:
     """The `count`th working day after `day`, which does not count itself."""
     while count:
@@ -114,13 +109,13 @@ def _final_report(resolved_at: datetime, due: date, at_most: date, day: date, li
     later = day > due
     return Deadline(
         label=FINAL,
-        due_at=end_of_day(day),
+        due_at=end_of_day(day, _COUNTRY),
         basis=(
             f"{days} working days after the day it was resolved (SUP 15.18.9R, Regulatory Reporting 25.4). "
             f"If that is impracticable, as soon as it can be and by {in_words(at_most)} at the latest, "
             f"{limits.final_at_most_working_days} working days"
         ),
-        original_due_at=end_of_day(due) if later else None,
+        original_due_at=end_of_day(due, _COUNTRY) if later else None,
         adjustment=(
             f"Later than {days} working days: a second person agreed. Tell the regulator why, and when to "
             "expect it. The report form has no field for that (FG26/3, 7.13)"

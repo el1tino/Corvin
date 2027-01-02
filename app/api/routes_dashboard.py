@@ -61,6 +61,7 @@ from ..schemas.facts import (
 from ..services import (
     applicability_service,
     approval_service,
+    breach_service,
     clock_service,
     dashboard_service,
     deadline_service,
@@ -174,7 +175,8 @@ def _render(request: Request, name: str, user: User | None, config: CustomerConf
             # can('record_submission'): the same policy the routes enforce, so a
             # page never offers a button its user would be refused.
             "can": lambda action: user is not None and permissions.allowed(user, Action(action)),
-            "gdpr_applies": applicability_service.for_config(config).applies("gdpr"),
+            # The law on personal data breaches the organisation is under, if any.
+            "breach_law": breach_service.regime_in(applicability_service.for_config(config)),
             **ctx,
         },
     )
@@ -758,7 +760,7 @@ def incident_detail(
         ],
         rule_warnings=rules_service.warnings_for(db, incident),
         rules_not_started=rules_service.not_started(incident, profile),
-        fact_groups=incident_view.fact_groups(incident.facts, config.default_timezone),
+        fact_groups=incident_view.fact_groups(incident.facts, config.default_timezone, asked),
         asked=asked,
         unknown_facts=incident_view.unknown_facts(incident, asked),
         blocking_checks=approval_service.blocking(incident),
@@ -796,7 +798,7 @@ def incident_detail(
         provisional_note=clock_service.provisional_note(incident),
         no_awareness_note=clock_service.no_awareness_note(incident, provisional),
         waits_for_awareness=clock_service.waits_for_awareness(incident, profile),
-        decide_note=clock_service.decide_note(incident, profile),
+        decide_first=clock_service.decide_first(incident, profile),
         uk=_uk_reports(incident, confirmed_run),
         later_final=_later_final(incident, clocks),
         mas_call=(mas_call := _mas_call(incident, profile, config, now)),
@@ -827,7 +829,7 @@ def incident_detail(
         combined_into=repeat_service.combined_with(db, incident),
         same_alert=incident_service.same_alert(db, incident),
         root_causes=incident_service.ROOT_CAUSES,
-        erasure_bases=erasure_service.BASES,
+        erasure_bases=erasure_service.bases(profile),
         # A closed incident takes no changes until it is reopened.
         locked=incident.status is IncidentStatus.CLOSED,
         # An erased incident can't be changed (brief item H5): offer nothing.
@@ -839,9 +841,10 @@ def incident_detail(
         unchecked=clock_service.unchecked_milestones(incident),
         available_stages=duty_service.available_stages(incident, confirmed_run),
         open_duties=incident_service.open_duties(incident),
-        people=_people(incident, confirmed_run),
+        people=(people := _people(incident, confirmed_run)),
         not_known_yet=draft_service.not_known_yet(incident),
-        exemption_conditions=individuals_service.CONDITIONS,
+        exemption_conditions=individuals_service.conditions(people["law"].regime) if people["law"] else {},
+        pdpc={"form": individuals_service.PDPC_FORM, "phone": individuals_service.PDPC_PHONE},
         delays_told=duty_service.delays_told(incident),
         report_to_delay=duty_service.report_to_delay(incident, confirmed_run),
         events=events,
@@ -913,12 +916,16 @@ def _review_after(incident: Incident, run, now: datetime) -> dict[str, Any] | No
 
 
 def _people(incident: Incident, run) -> dict[str, Any]:
-    """Where telling the people a breach affects stands (GDPR Article 34)."""
+    """Where telling the people a breach affects stands (GDPR Article 34, PDPA
+    section 26D(2))."""
     exemption = individuals_service.exemption(incident, run)
     return {
+        "law": individuals_service.law_of(run),
+        "needed": individuals_service.to_be_told(run),
         "told_at": duty_service.individuals_told(incident),
         "exemption": exemption,
         "public": individuals_service.is_public(exemption),
+        "forbidden": individuals_service.is_forbidden(exemption),
         "waiting": individuals_service.waiting(incident, run),
     }
 
@@ -1646,7 +1653,7 @@ def incident_individuals_exemption(
     user: User = Depends(page_permission(Action.EXEMPT_NOTICE)),
 ):
     """Ask a second person to agree that the people affected need not be told
-    one by one (GDPR Article 34(3))."""
+    one by one (GDPR Article 34(3)), or at all (PDPA section 26D(5) to (7))."""
     incident = _incident_or_redirect(db, incident_id)
     if isinstance(incident, RedirectResponse):
         return incident

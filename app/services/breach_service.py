@@ -1,4 +1,5 @@
-"""The breach register (GDPR Article 33(5)).
+"""The breach register (GDPR Article 33(5), and for Singapore's PDPA the
+PDPC's guidelines).
 
 "The controller shall document any personal data breaches, comprising the
 facts relating to the personal data breach, its effects and the remedial
@@ -7,8 +8,12 @@ documentation "shall enable the supervisory authority to verify compliance",
 so each entry also says what was decided, by whom, and when the authority
 was told.
 
+The PDPC asks an organisation to document "all steps taken in assessing the
+data breach" (Advisory Guidelines on Key Concepts, paragraph 20.5), so an
+entry under the PDPA has the answers and every decision, with who and when.
+
 Nothing is stored for it: an entry is an incident where personal data was
-involved and GDPR applies, read from the incident itself. The effects and
+involved and one of the two laws applies, read from the incident itself. The effects and
 the remedial action are two of its facts (schemas/facts.py, TEXT_FACTS).
 """
 
@@ -16,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -24,9 +30,12 @@ from ..audit.service import append_event
 from ..clocks.utils import ensure_utc, to_local
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import quoted
+from ..laws import PDPA
 from ..models import ClassificationRun, CustomerConfig, Incident, User
 from ..plain_text import one_line, readable
+from ..schemas.facts import LISTED_DATA, OTHER_HARM, PERSONAL_DATA, STAYED_INSIDE
 from . import (
+    applicability_service,
     clock_service,
     duty_service,
     incident_service,
@@ -38,11 +47,28 @@ from .draft_service import sha256_hex
 from .permissions import Action
 from .review_service import value_text
 
-BREACH_FACT = "personal_data_involved"
 EFFECTS, ACTION = "gdpr_likely_consequences", "gdpr_measures_taken"
 NOT_RECORDED = "Not recorded yet"
 
 _DECISIONS = {"reportable": "Must be reported", "not_reportable": "No report needed"}
+# What each law's decision rests on, besides the number of people.
+_ASKED = {
+    "gdpr": (
+        ("Likely risk to people", "breach_likely_risk_to_individuals"),
+        ("Likely high risk to people", individuals_service.HIGH_RISK),
+    ),
+    PDPA: (
+        ("Only inside the organisation", STAYED_INSIDE),
+        ("Something on the official list", LISTED_DATA),
+        ("Other significant harm likely", OTHER_HARM),
+    ),
+}
+# What a copy says it is for.
+_KEPT_FOR = {
+    "gdpr": "with its facts, its effects and the remedial action (GDPR Article 33(5))",
+    PDPA: "with how it was assessed, its effects and the remedial action (PDPC, Advisory Guidelines on Key "
+    "Concepts, paragraph 20.5)",
+}
 
 
 def _written(incident: Incident, name: str) -> str | None:
@@ -52,19 +78,38 @@ def _written(incident: Incident, name: str) -> str | None:
     return str(value) if value else None
 
 
+class Assessment(NamedTuple):
+    """One decision on a breach: what was decided, when and by whom."""
+
+    at: datetime | None
+    outcome: str
+    by: str
+
+
 @dataclass(frozen=True)
 class Breach:
     incident: Incident
+    regime: str  # the GDPR or the PDPA
     decision: str
     decided_by: str | None
     decided_at: datetime | None
     must_report: bool
     due_at: datetime | None
     reported_at: datetime | None
-    # Article 34: told, need not be told one by one, or still owed it.
+    # Told, need not be told (one by one), or still owed it.
     people_told_at: datetime | None
     not_told: str | None
     must_tell: bool
+
+    @property
+    def detected_at(self) -> datetime:
+        return clock_service.first_detected(self.incident)[1]
+
+    @property
+    def assessments(self) -> list[Assessment]:
+        """Every decision on it, the first one first. The PDPC wants each step
+        of the assessment on record."""
+        return _assessments(self.incident) if self.regime == PDPA else []
 
     @property
     def people(self) -> int | None:
@@ -90,16 +135,21 @@ class Register:
     unanswered: list[Incident]
 
 
-def _applies(db: Session, incident: Incident) -> bool:
-    return profile_service.applicability(profile_service.governing(db, incident)).applies("gdpr")
+def regime_in(applicability: applicability_service.Applicability) -> str | None:
+    """The law on personal data breaches that applies, if one does."""
+    return next((regime for regime in individuals_service.LAWS if applicability.applies(regime)), None)
+
+
+def _regime(db: Session, incident: Incident) -> str | None:
+    return regime_in(profile_service.applicability(profile_service.governing(db, incident)))
 
 
 def _is_breach(incident: Incident, confirmed: ClassificationRun | None) -> bool:
-    if incident.facts.get(BREACH_FACT) is True:
+    if incident.facts.get(PERSONAL_DATA) is True:
         return True
     # The facts now say otherwise, but the decision that found a breach
     # stands until its review is settled.
-    return bool(incident.review_opened_at and confirmed and confirmed.facts_snapshot.get(BREACH_FACT))
+    return bool(incident.review_opened_at and confirmed and confirmed.facts_snapshot.get(PERSONAL_DATA))
 
 
 def _not_told(incident: Incident, confirmed: ClassificationRun | None) -> str | None:
@@ -117,32 +167,55 @@ def _not_told(incident: Incident, confirmed: ClassificationRun | None) -> str | 
     return f"{exemption.summary}{who}. {exemption.reason}".strip()
 
 
-def _entry(incident: Incident, confirmed: ClassificationRun | None) -> Breach:
-    result = (confirmed.results.get("gdpr") or {}).get("result") if confirmed else None
-    clock = clock_service.compute_incident_clocks(incident, confirmed).get("gdpr")
+def _assessments(incident: Incident) -> list[Assessment]:
+    return [
+        Assessment(
+            run.confirmed_at,
+            _DECISIONS[outcome].lower(),
+            run.confirmed_by.display_label() if run.confirmed_by else "",
+        )
+        for run in incident.classification_runs
+        if run.is_confirmed and (outcome := (run.results.get(PDPA) or {}).get("result")) in _DECISIONS
+    ]
+
+
+def _why_not(regime: str, facts: dict) -> str:
+    """Under the GDPR a breach needs no report only when a risk is unlikely
+    (Article 33(1)). For the PDPA: section 26B."""
+    if regime == "gdpr":
+        return "a risk to people is unlikely"
+    if facts.get(STAYED_INSIDE):
+        return "it stayed inside the organisation"
+    return "fewer than 500 people and no significant harm likely"
+
+
+def _entry(incident: Incident, confirmed: ClassificationRun | None, regime: str) -> Breach:
+    law = individuals_service.LAWS[regime]
+    result = (confirmed.results.get(regime) or {}).get("result") if confirmed else None
+    clock = clock_service.compute_incident_clocks(incident, confirmed).get(regime)
     decided = confirmed if result in _DECISIONS else None
     decision = _DECISIONS.get(result or "", "Not decided yet")
-    # A breach needs no report only when a risk is unlikely (Article 33(1)),
-    # unless the decision is from before anyone knew it was one.
-    if result == "not_reportable" and confirmed and confirmed.facts_snapshot.get(BREACH_FACT):
-        decision += ": a risk to people is unlikely"
+    # Not when the decision is from before anyone knew it was a breach.
+    if result == "not_reportable" and confirmed and confirmed.facts_snapshot.get(PERSONAL_DATA):
+        decision += f": {_why_not(regime, confirmed.facts_snapshot)}"
     return Breach(
         incident=incident,
+        regime=regime,
         decision=decision,
         decided_by=decided.confirmed_by.display_label() if decided and decided.confirmed_by else None,
         decided_at=decided.confirmed_at if decided else None,
         must_report=result == "reportable",
         due_at=clock.deadlines[0].due_at if clock and clock.deadlines else None,
-        reported_at=clock_service.earliest_submission(incident, duty_service.NOTIFICATION),
+        reported_at=clock_service.earliest_submission(incident, law.notification),
         people_told_at=duty_service.individuals_told(incident),
         not_told=_not_told(incident, confirmed),
-        must_tell=any(d.stage == clock_service.INDIVIDUALS for d in duty_service.owed(incident, confirmed)),
+        must_tell=any(d.stage == law.notice for d in duty_service.owed(incident, confirmed)),
     )
 
 
 def register(db: Session) -> Register:
     """Every breach, the newest first, and the incidents that may be one."""
-    involved = Incident.facts[BREACH_FACT].as_boolean()
+    involved = Incident.facts[PERSONAL_DATA].as_boolean()
     found = db.scalars(
         select(Incident)
         .where(or_(involved.is_(True), Incident.review_opened_at.is_not(None)))
@@ -155,8 +228,8 @@ def register(db: Session) -> Register:
     breaches = []
     for incident in found:
         confirmed = incident_service.latest_confirmed_run(incident)
-        if _is_breach(incident, confirmed) and _applies(db, incident):
-            breaches.append(_entry(incident, confirmed))
+        if _is_breach(incident, confirmed) and (regime := _regime(db, incident)):
+            breaches.append(_entry(incident, confirmed, regime))
     breaches.sort(key=lambda b: ensure_utc(b.incident.awareness_at or b.incident.created_at), reverse=True)
     listed = {b.incident.id for b in breaches}
     open_question = db.scalars(
@@ -164,7 +237,7 @@ def register(db: Session) -> Register:
         .where(involved.is_(None), Incident.erased_at.is_(None))
         .order_by(Incident.created_at.desc())
     )
-    unanswered = [i for i in open_question if i.id not in listed and _applies(db, i)]
+    unanswered = [i for i in open_question if i.id not in listed and _regime(db, i)]
     return Register(breaches, unanswered)
 
 
@@ -172,8 +245,8 @@ def unwritten(incident: Incident, profile: dict) -> list[str]:
     """What the register still needs in words about a breach."""
     if (
         incident.erased_at is not None
-        or incident.facts.get(BREACH_FACT) is not True
-        or not profile_service.applicability(profile).applies("gdpr")
+        or incident.facts.get(PERSONAL_DATA) is not True
+        or regime_in(profile_service.applicability(profile)) is None
     ):
         return []
     wanted = ((EFFECTS, "its effects on people"), (ACTION, "what was done about it"))
@@ -191,7 +264,7 @@ def _paragraphs(incident: Incident, title: str, text: str | None) -> list[str]:
 
 def _entry_text(number: int, breach: Breach, tz: str) -> list[str]:
     incident = breach.incident
-    facts = incident.facts
+    facts, pdpa = incident.facts, breach.regime == PDPA
 
     def when(moment: datetime | None) -> str:
         return to_local(moment, tz).strftime("%Y-%m-%d %H:%M %Z") if moment else "not recorded"
@@ -207,11 +280,18 @@ def _entry_text(number: int, breach: Breach, tz: str) -> list[str]:
         f"## {number}. {quoted(one_line(incident.title))}",
         f"- **Incident:** {incident.id}, {incident.status.value.replace('_', ' ')}",
         f"- **Detected:** {when(incident.detected_at)}",
-        f"- **Became aware:** {when(incident.awareness_at)}",
+        # The PDPA counts nothing from it.
+        *(
+            [f"- **Became aware:** {when(incident.awareness_at)}"]
+            if incident.awareness_at or not pdpa
+            else []
+        ),
         f"- **People affected:** {value_text(breach.people)}",
-        f"- **Likely risk to people:** {value_text(facts.get('breach_likely_risk_to_individuals'))}",
-        "- **Likely high risk to people:** "
-        + value_text(facts.get("breach_likely_high_risk_to_individuals")),
+        *(f"- **{label}:** {value_text(facts.get(name))}" for label, name in _ASKED[breach.regime]),
+        *(
+            f"- **Assessed {when(step.at)}:** {step.outcome}" + (f", decided by {step.by}" if step.by else "")
+            for step in breach.assessments
+        ),
         f"- **Decision:** {decision}",
     ]
     if breach.reported_at:
@@ -222,9 +302,11 @@ def _entry_text(number: int, breach: Breach, tz: str) -> list[str]:
     if breach.people_told_at:
         lines.append(f"- **People affected told:** {when(breach.people_told_at)}")
     elif breach.must_tell:
-        lines.append("- **People affected told:** not yet, and they must be, without undue delay")
+        soon = "as soon as practicable" if pdpa else "without undue delay"
+        lines.append(f"- **People affected told:** not yet, and they must be, {soon}")
     if breach.not_told:
-        lines.append(f"- **People affected not told one by one:** {quoted(one_line(breach.not_told))}")
+        how = "" if pdpa else " one by one"
+        lines.append(f"- **People affected not told{how}:** {quoted(one_line(breach.not_told))}")
     if incident.root_cause:
         lines.append(f"- **Root cause:** {incident_service.ROOT_CAUSES[incident.root_cause]}")
     lines += _paragraphs(incident, "What happened", incident.description)
@@ -235,10 +317,11 @@ def _entry_text(number: int, breach: Breach, tz: str) -> list[str]:
 
 def register_text(found: Register, config: CustomerConfig, *, actor: User, now: datetime) -> str:
     made = to_local(now, config.default_timezone).strftime("%Y-%m-%d %H:%M %Z")
+    regime = regime_in(applicability_service.for_config(config)) or "gdpr"
     lines = [
         f"# Personal data breach register: {config.entity_name or 'entity not named in Settings'}",
-        f"Made {made} by {actor.display_label()}. Every personal data breach, reported or not, with its "
-        "facts, its effects and the remedial action (GDPR Article 33(5)), the newest first.",
+        f"Made {made} by {actor.display_label()}. Every personal data breach, reported or not, "
+        f"{_KEPT_FOR[regime]}, the newest first.",
         "",
         f"- **Breaches:** {len(found.breaches)}",
     ]

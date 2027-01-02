@@ -30,7 +30,10 @@ Erasure is never automatic: retention_service lists what is past its period.
 The legal bases are the owner's reading (answer 17), to be checked by them:
 storage limitation (GDPR Article 5(1)(e)), an upheld erasure request
 (Article 17(1)), personal data entered by mistake (data minimisation,
-Article 5(1)(c)).
+Article 5(1)(c)). A firm in Singapore has one: documents with personal data
+are kept no longer than a purpose, a law or the business needs them (PDPA
+section 25, in the plan the owner approved). That act gives nobody a right to
+have data erased.
 """
 
 from __future__ import annotations
@@ -44,6 +47,7 @@ from sqlalchemy.orm import Session
 from ..audit.content import ERASED_EVENT
 from ..audit.service import append_event
 from ..database import rows_changed
+from ..laws import PDPA, laws_of
 from ..models import (
     Approval,
     AuditContent,
@@ -59,7 +63,7 @@ from ..models import (
     WebhookDelivery,
 )
 from ..schemas.facts import IncidentFacts, deciding_facts
-from . import approval_service, incident_lock, permissions, retention_service
+from . import approval_service, incident_lock, permissions, profile_service, retention_service
 from .permissions import Action
 
 
@@ -70,8 +74,8 @@ class Basis:
 
 
 # Owner answer 17. Effective dates: GDPR (Regulation (EU) 2016/679) applies
-# from 25 May 2018 (Article 99(2)).
-BASES: dict[str, Basis] = {
+# from 25 May 2018 (Article 99(2)), PDPA section 25 from 2 July 2014.
+_GDPR_BASES: dict[str, Basis] = {
     "retention_ended": Basis(
         "The retention period ended", "GDPR Art. 5(1)(e), storage limitation: kept no longer than necessary"
     ),
@@ -81,6 +85,15 @@ BASES: dict[str, Basis] = {
     "entered_by_mistake": Basis(
         "Personal data was entered by mistake",
         "GDPR Art. 5(1)(c), data minimisation: adequate, relevant and limited to what is necessary",
+    ),
+}
+_PDPA_BASES: dict[str, Basis] = {
+    "retention_ended": Basis(
+        "The retention period ended",
+        "PDPA section 25: kept no longer than its purpose, the law or the business needs it",
+    ),
+    "entered_by_mistake": Basis(
+        "Personal data was entered by mistake", "PDPA section 25: no purpose is served by keeping it"
     ),
 }
 ERASED_TITLE = "Erased incident"
@@ -100,10 +113,16 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _basis(basis: str) -> Basis:
-    if basis not in BASES:
-        raise ErasureInputError(f"Unknown legal basis {basis!r}; choose one of {', '.join(BASES)}")
-    return BASES[basis]
+def bases(profile: dict) -> dict[str, Basis]:
+    """What can justify an erasure under the law the firm is under."""
+    return _PDPA_BASES if PDPA in (laws_of(profile.get("entity_type")) or ()) else _GDPR_BASES
+
+
+def _basis(basis: str, profile: dict) -> Basis:
+    choices = bases(profile)
+    if basis not in choices:
+        raise ErasureInputError(f"Unknown legal basis {basis!r}; choose one of {', '.join(choices)}")
+    return choices[basis]
 
 
 def _note(note: str | None) -> str:
@@ -141,7 +160,7 @@ def request_incident_erasure(
 ) -> Approval:
     """Ask a second person to agree to erasing a closed incident. Commits."""
     permissions.require(actor, Action.ERASE_PERSONAL_DATA)
-    chosen, note = _basis(basis), _note(note)
+    chosen, note = _basis(basis, profile_service.governing(db, incident)), _note(note)
     incident_lock.hold(db, incident.id)
     if incident.erased_at is not None:
         raise ErasureError("This incident was already erased")
@@ -180,7 +199,8 @@ def erase_incident(db: Session, check: Approval, actor: User) -> None:
     if unanswered := _unanswered(incident):  # asked for since the erasure was
         raise approval_service.ApprovalClosedError(unanswered)
     now = _now()
-    basis = BASES[check.payload["basis"]]
+    # As it was asked for and agreed to.
+    label, legal_basis = _GDPR_BASES[check.payload["basis"]].label, check.payload["legal_basis"]
     older = db.scalar(
         select(func.count())
         .select_from(AuditEvent)
@@ -195,12 +215,12 @@ def erase_incident(db: Session, check: Approval, actor: User) -> None:
         db,
         event_type=ERASED_EVENT,
         summary=(
-            f"Incident erased: {basis.label.lower()} ({basis.legal_basis}). Asked by {asked_by}, agreed by "
+            f"Incident erased: {label.lower()} ({legal_basis}). Asked by {asked_by}, agreed by "
             f"{actor.display_label()}. Note: {check.reason}.{kept}"
         ),
         payload={
             "basis": check.payload["basis"],
-            "legal_basis": basis.legal_basis,
+            "legal_basis": legal_basis,
             "note": check.reason,
             "approval_id": check.id,
             "requested_by": asked_by,
@@ -284,7 +304,7 @@ def request_payload_erasure(db: Session, config: CustomerConfig, *, actor: User,
     count = retention_service.payloads_before(db, cutoff)
     if not count:
         raise ErasureError("Nothing to erase: no quarantined webhook payload is past its retention period")
-    basis = BASES["retention_ended"]
+    basis = bases(profile_service.from_config(config))["retention_ended"]
     before_date = cutoff.date().isoformat()
     check = approval_service.request_erasure(
         db,

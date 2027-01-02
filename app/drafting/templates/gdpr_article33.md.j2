@@ -37,9 +37,9 @@ This follows the notification sent on {{ gdpr.previous_at }} UTC{% if gdpr.previ
 {{ facts.get('gdpr_measures_taken') | ph('measures taken or proposed to address the breach and mitigate its possible adverse effects', gdpr.to_follow) }}
 
 ## Data Subject Notification (Article 34)
-{% if gdpr.high_risk is none %}
+{% if gdpr.to_be_told is none %}
 High risk to the rights and freedoms of individuals: {{ none | ph('yes/no; if yes, they must be informed without undue delay') }}
-{% elif gdpr.high_risk %}
+{% elif gdpr.to_be_told %}
 This breach is assessed as likely to result in a high risk to the rights and freedoms of individuals.
 {% if gdpr.people_told_at %}
 They were informed on {{ gdpr.people_told_at }} UTC.

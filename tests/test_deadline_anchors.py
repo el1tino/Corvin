@@ -193,8 +193,11 @@ def test_drafts_use_the_frozen_profile_and_the_confirmed_facts(db_session, monke
         incident, run, config, "dora", "dora_initial", rest_to_follow=False, now=hour(3)
     )
     assert context["customer"]["member_state"] == "FI"
-    assert context["gdpr"]["high_risk"] is True
     assert context["timestamps"]["classified_as_major_at"] == "2026-02-03 10:00:00"
+    context = draft_service._build_context(
+        incident, run, config, "gdpr", "gdpr_article_33", rest_to_follow=False, now=hour(3)
+    )
+    assert context["gdpr"]["to_be_told"] is True
 
 
 def test_compliance_corrects_a_frozen_profile_and_the_deadlines_follow(app_client):

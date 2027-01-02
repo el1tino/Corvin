@@ -359,7 +359,7 @@ def test_the_rules_page_lists_both_with_their_start(db_session):
     rows = [v for v in gdpr.versions if v.what == "Who else to tell"]
     assert [v.law for v in rows] == ["GDPR Article 34(1)", "GDPR Article 33(4)"]
     starts = {v.applies_from for v in rows} | {
-        c.applies_from for c in individuals_service.CONDITIONS.values()
+        c.applies_from for c in individuals_service.conditions("gdpr").values()
     }
     assert starts == {date(2018, 5, 25)}  # Article 99(2)
 

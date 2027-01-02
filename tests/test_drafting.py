@@ -41,7 +41,7 @@ def _context(**facts_overrides):
         "deadline_due_at": "2026-01-10 13:00:00",
         "deadline_basis": "4 hours from classification as major",
         "gdpr": {
-            "high_risk": False,
+            "to_be_told": False,
             "people_told_at": None,
             "not_told": None,
             "to_follow": None,
@@ -77,7 +77,7 @@ def test_placeholder_extraction():
 
 def test_gdpr_template_renders_high_risk_branch():
     ctx = _context()
-    ctx["gdpr"]["high_risk"] = True
+    ctx["gdpr"]["to_be_told"] = True
     ctx["facts"]["personal_data_involved"] = True
     ctx["facts"]["breach_likely_risk_to_individuals"] = True
     content = render_deterministic("gdpr_article_33", ctx)

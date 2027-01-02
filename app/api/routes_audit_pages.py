@@ -21,6 +21,7 @@ from ..services import (
     approval_service,
     audit_log_service,
     erasure_service,
+    profile_service,
     retention_service,
     webhook_service,
 )
@@ -79,7 +80,7 @@ def audit_page(
         deliveries=webhook_service.deliveries(db, limit=RECENT_DELIVERIES),
         # Listed for a person to erase; nothing goes by itself (brief item H5).
         retention=retention_service.due(db, config),
-        payload_basis=erasure_service.BASES["retention_ended"],
+        payload_basis=erasure_service.bases(profile_service.from_config(config))["retention_ended"],
         payload_checks=_check_items(user, retention_service.payload_checks(db)),
     )
 

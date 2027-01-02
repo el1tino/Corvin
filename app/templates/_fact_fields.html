@@ -14,7 +14,9 @@
   {% if regime == "uk_incident" %}<p class="muted">The rules set no figures. Answer Yes to a risk if you reasonably
     believe there is one (FCA SUP 15.18.6R).</p>
   {% elif regime == "mas_incident" %}<p class="muted">The notice sets no figures. MAS must be told when the first answer is
-    Yes and one of the other two is as well.</p>{% endif %}
+    Yes and one of the other two is as well.</p>
+  {% elif regime == "pdpa" %}<p class="muted">The PDPC must be told of a breach that affects 500 people or more, or that is likely
+    to do someone significant harm.</p>{% endif %}
   <div class="fact-grid">
   {% for f in fields %}
     {% set v = values.get(f.name) %}
@@ -26,6 +28,8 @@
     <div class="fact{{ ' fact-wide' if f.kind == 'text' }}">
       <label for="{{ id }}">{{ f.label }}</label>
       {% if f.advice %}<p class="field-msg" id="{{ id }}-help">{{ f.advice }}</p>{% endif %}
+      {% if f.listed %}<details class="field-msg"><summary>{{ f.look_up }}</summary>
+        <ul>{% for item in f.listed %}<li>{{ item }}</li>{% endfor %}</ul></details>{% endif %}
       {% set described %}{% if f.advice %} aria-describedby="{{ id }}-help"{% endif %}{% endset %}
       {% if f.kind == "yesno" %}
       <select id="{{ id }}" name="{{ f.name }}"{{ described }}>

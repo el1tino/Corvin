@@ -38,6 +38,8 @@ TEMPLATE_BY_STAGE = {
     "dora_withdrawal": "dora_withdrawal.md.j2",
     "dora_delay": "dora_delay.md.j2",
     "gdpr_individuals": "gdpr_individuals.md.j2",
+    "pdpa_commission": "pdpa_commission.md.j2",
+    "pdpa_individuals": "pdpa_individuals.md.j2",
 }
 
 

@@ -167,25 +167,32 @@ def next_action(
             return NextAction(PHONE_MAS, signoff, "mas-call")
         return NextAction("Confirm classification", signoff, "classification")
     # A "not reportable" decision waiting for a second person (brief item
-    # C6), unless a statutory deadline falls before its provisional one.
-    if approval_service.contested_regimes(incident) and (
-        nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
-    ):
+    # C6), unless a statutory deadline falls before its provisional one. A law
+    # with no deadline before the decision waits for one within a day: MAS is
+    # phoned within the hour, whatever the PDPA turns out to want.
+    decide_first = (
+        nearest is None
+        or (provisional is None and nearest.deadline.due_at - now > DUE_SOON)
+        or (provisional is not None and provisional.deadline.due_at <= nearest.deadline.due_at)
+    )
+    if decide_first and approval_service.contested_regimes(incident):
         return NextAction("Check a decision", signoff, "checks")
     # The same for a regime the confirmed decision left undecided.
-    if (undecided := approval_service.undecided_regimes(incident)) and (
-        nearest is None or provisional is None or provisional.deadline.due_at <= nearest.deadline.due_at
-    ):
+    if decide_first and (undecided := approval_service.undecided_regimes(incident)):
         regimes = " and ".join(law_name(f) for f in undecided)
         return NextAction(f"Decide {regimes}: facts are missing", signoff, "facts")
 
     reportable = any(r["result"] == "reportable" for r in latest.results.values())
     if incident_service.deadlines_unknown(incident):
         return NextAction("Set the awareness time to start the clocks", "action", "times")
-    # Owed without undue delay: before everything but a deadline within a day.
-    if (texts := [d for d in duties if d.stage]) and (
-        nearest is None or nearest.deadline.due_at - now > DUE_SOON
-    ):
+    # Owed without undue delay: before everything but a deadline within a day
+    # and the report that has to go out first.
+    texts = [
+        d
+        for d in duties
+        if d.stage and not (d.after and clock_service.earliest_submission(incident, d.after) is None)
+    ]
+    if texts and (nearest is None or nearest.deadline.due_at - now > DUE_SOON):
         return NextAction(texts[0].what, "action", texts[0].section)
     if not reportable:
         return NextAction("Nothing to notify; close when resolved", "info", "closing")

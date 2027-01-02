@@ -16,7 +16,7 @@ from typing import Any
 from pydantic import BaseModel, Field, TypeAdapter, field_validator, model_validator
 
 from app.audit.jcs import canonicalize
-from app.laws import MAS_INCIDENT, UK_INCIDENT, law_name
+from app.laws import MAS_INCIDENT, PDPA, UK_INCIDENT, law_name
 from app.plain_text import readable
 
 from .base import CLOCK_SKEW, Time
@@ -26,6 +26,9 @@ RECOVERED_AT = "regular_activities_recovered_at"
 RESOLVED_AT = "uk_resolved_at"
 PAYMENTS_AFFECTED = "uk_payments_affected"
 MAS_OPERATIONS, MAS_CUSTOMERS = "mas_operations_impact", "mas_customer_impact"
+PERSONAL_DATA = "personal_data_involved"
+STAYED_INSIDE, LISTED_DATA = "pdpa_within_organisation", "pdpa_listed_data"
+OTHER_HARM = "pdpa_other_harm"
 # They decide no classification, but UK deadlines run from them.
 DEADLINE_FACTS = (RESOLVED_AT, PAYMENTS_AFFECTED)
 _TIME = TypeAdapter(Time)
@@ -108,6 +111,14 @@ class IncidentFacts(BaseModel):
     mas_operations_impact: bool | None = None
     mas_customer_impact: bool | None = None
 
+    # --- PDPA (section 26B), which also reads the first two of the GDPR's ---
+    # Subsection (4): such a breach is never a notifiable one.
+    pdpa_within_organisation: bool | None = None
+    # Significant harm (subsection (1)(a)): because regulation 3 and its
+    # schedule say so, or for another reason.
+    pdpa_listed_data: bool | None = None
+    pdpa_other_harm: bool | None = None
+
     # --- GDPR ---
     personal_data_involved: bool | None = None
     data_subjects_affected_count: int | None = Field(default=None, ge=0)
@@ -174,9 +185,12 @@ class FactField:
     decides: bool = True
     # What to know before answering, shown with the question.
     advice: str = ""
+    # A longer list to look things up in, folded away under the question.
+    look_up: str = ""
+    listed: tuple[str, ...] = ()
 
 
-_UK, _MAS = law_name(UK_INCIDENT), law_name(MAS_INCIDENT)
+_UK, _MAS, _PDPA = law_name(UK_INCIDENT), law_name(MAS_INCIDENT), law_name(PDPA)
 
 # One list drives both forms, so every schema field is asked for and a
 # yes/no question always offers "Unknown" (an unticked checkbox used to be
@@ -406,7 +420,95 @@ FACT_FIELDS: tuple[FactField, ...] = (
         "GDPR",
         decides=False,
     ),
+    FactField(
+        STAYED_INSIDE,
+        "It stayed inside your organisation",
+        "yesno",
+        _PDPA,
+        advice="For example, an email to the wrong department. Answer No if data or a device was lost or "
+        "thrown away.",
+    ),
+    FactField(
+        LISTED_DATA,
+        "Data on the official list, together with a name or ID number, or what opens an account",
+        "yesno",
+        _PDPA,
+        advice="One person is enough. Most of what a bank holds about its customers is on the list.",
+        # Regulation 3 and the schedule of the Notification of Data Breaches
+        # Regulations 2021, in short.
+        look_up="What is on the official list",
+        listed=(
+            "On its own: an account name or number (a bank account number counts) together with a password, "
+            "security code, security answer, fingerprint or other data that opens the account.",
+            "All below count together with the person's full name, an alias they use, or an identity card, "
+            "passport or other government ID number.",
+            "Money: salary and other pay, income from sales, a credit, charge or debit card number, the "
+            "number of an account with a bank or finance company, net worth, deposits, withdrawals, loans, "
+            "payments received, creditworthiness, investments and debts.",
+            "Life, accident and health insurance: the terms, premiums, benefits and claims.",
+            "Health: sexually transmitted disease, HIV, schizophrenia or delusional disorder, addiction, "
+            "fertility treatment, contraception, abortion, organ donation or transplant, suicide or an "
+            "attempt.",
+            "People at risk: domestic, child or sexual abuse, adoption, children and vulnerable adults in an "
+            "investigation, in care or before a court, victims of sexual offences, and places of safety.",
+            "A private key used for electronic signatures or records.",
+            "Not data that was public already, other than through a breach, or that the law lets you "
+            "disclose.",
+        ),
+    ),
+    FactField(
+        OTHER_HARM,
+        "Significant harm to someone is likely for another reason",
+        "yesno",
+        _PDPA,
+        advice="Severe physical, psychological, economic or financial harm, or what a reasonable person "
+        "would call severe.",
+    ),
 )
+
+# What the PDPA asks as well as the GDPR, in its own words. The answers are
+# kept under one name: a firm is under one of the two laws, never both.
+_ALSO_PDPA = (
+    FactField(
+        PERSONAL_DATA,
+        "Personal data involved",
+        "yesno",
+        _PDPA,
+        advice="Seen, taken, used, passed on, changed or disposed of without permission, or on a lost device "
+        "that someone could open.",
+    ),
+    FactField(
+        "data_subjects_affected_count",
+        "People affected (number)",
+        "number",
+        _PDPA,
+        advice="From 500 the PDPC must be told. An estimate is enough, so don't wait for the exact number.",
+    ),
+)
+_ALSO_PDPA_TEXTS = (
+    FactField("gdpr_data_record_categories", "What personal data it is", "text", _PDPA, decides=False),
+    FactField(
+        "gdpr_likely_consequences",
+        "How it could harm the people affected",
+        "text",
+        _PDPA,
+        decides=False,
+    ),
+    FactField(
+        "gdpr_measures_taken",
+        "What was done or is planned, against the harm and against what caused it",
+        "text",
+        _PDPA,
+        decides=False,
+    ),
+)
+
+
+def fields_of(group: str) -> tuple[FactField, ...]:
+    """One law's questions, in the order a form asks them."""
+    own = tuple(f for f in FACT_FIELDS if f.group == group)
+    return (*_ALSO_PDPA, *own, *_ALSO_PDPA_TEXTS) if group == _PDPA else own
+
 
 # Written for people and documents.
 TEXT_FACTS = tuple(f.name for f in FACT_FIELDS if f.kind == "text")

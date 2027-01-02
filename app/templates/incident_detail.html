@@ -115,7 +115,7 @@
   <a href="#facts">Facts</a>
   <a href="#classification">Classification</a>
   {% if checks %}<a href="#checks">Second-person checks</a>{% endif %}
-  {% if provisional or decide_note or (confirmed_run and clocks) %}<a href="#deadlines">Deadlines</a>{% endif %}
+  {% if provisional or decide_first or (confirmed_run and clocks) %}<a href="#deadlines">Deadlines</a>{% endif %}
   {% if available_stages or drafts %}<a href="#drafts">Drafts</a>{% endif %}
   {% if after %}<a href="#post-incident">Review after the incident</a>{% endif %}
   {% if reminders %}<a href="#reminders">Reminders</a>{% endif %}
@@ -449,10 +449,10 @@
 {% endif %}
 
 <div id="deadlines">
-{% if decide_note %}
+{% if decide_first %}
 <section class="card" aria-labelledby="decide-heading">
-  <h2 id="decide-heading">{{ 'uk_incident'|law }}: decide first</h2>
-  <p>{{ decide_note }}</p>
+  <h2 id="decide-heading">{{ decide_first.regime|law }}: decide first</h2>
+  <p>{{ decide_first.text }}</p>
 </section>
 {% endif %}
 {% if provisional %}
@@ -556,6 +556,12 @@
     {%- elif people.public %}The people affected must be told by a public notice, without undue delay ({{ people.exemption.payload.law }}). <a href="#drafts">Draft the notice</a>.
     {%- else %}The risk to people is likely high, so the people affected must be told without undue delay (GDPR Article 34(1)). There is no number of hours. <a href="#drafts">Draft the notice</a>.{% endif %}</p>
   {% endif %}
+  {% if fw == 'pdpa' and people.needed %}
+  <p class="{{ 'muted' if people.told_at or people.exemption else 'flash flash-warn mt-8' }}" role="note">
+    {%- if people.told_at %}The people affected were told on {{ people.told_at|localtime(tz) }} (PDPA section 26D(2)).
+    {%- elif people.exemption %}The people affected {{ 'must not' if people.forbidden else 'need not' }} be told: {{ people.exemption.summary }}. {{ 'One person settled this alone; <a href="#checks">a second person still has to check it</a>.'|safe if people.exemption.is_open else 'A second person agreed.' }}
+    {%- else %}Significant harm to people is likely, so they must be told as soon as practicable, at the same time as the PDPC or after it (PDPA section 26D(2)). <a href="#drafts">Draft the notice</a>.{% endif %}</p>
+  {% endif %}
   {% endfor %}
 </section>
 {% endif %}
@@ -608,15 +614,20 @@
     <button class="btn secondary btn-sm" type="submit">Draft it with the rest to follow</button>
   </form>
   {% endif %}
-  {% if fw == 'gdpr' and 'gdpr_individuals' in stages and not people.told_at %}
+  {% if fw == 'pdpa' %}
+  <p class="muted mb-16">The PDPC takes the notification in the form on <a href="{{ pdpc.form }}" rel="noopener">{{ pdpc.form|replace('https://', '') }}</a>,
+    which asks for what the draft says. For an urgent major case, call {{ pdpc.phone }} in working hours.</p>
+  {% endif %}
+  {% if people.law and fw == people.law.regime and people.law.notice in stages and not people.told_at %}
+  {% set one_by_one = ' one by one' if fw == 'gdpr' %}
   {% if people.waiting %}
-  <p class="muted mb-16">A second person is asked to agree that the people affected need not be told one by one. <a href="#checks">See the check</a>.</p>
+  <p class="muted mb-16">A second person is asked to agree that the people affected need not be told{{ one_by_one }}. <a href="#checks">See the check</a>.</p>
   {% elif not people.exemption and can('exempt_notice') and not locked %}
   <details class="mb-16">
-    <summary>The people affected need not be told one by one</summary>
+    <summary>The people affected need not be told{{ one_by_one }}</summary>
     <form method="post" action="/incidents/{{ incident.id }}/individuals-exemption" class="send-form">
       <fieldset class="field">
-        <legend>Which condition of GDPR Article 34(3) is met?</legend>
+        <legend>Which condition of {{ people.law.conditions }} is met?</legend>
         {% for key, condition in exemption_conditions.items() %}
         <label class="checkbox-row"><input type="radio" name="condition" value="{{ key }}" required>
           <span>{{ condition.in_words }} <span class="muted">({{ condition.law }})</span></span></label>

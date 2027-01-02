@@ -30,17 +30,20 @@ class DraftStage(enum.StrEnum):
     MAS_CALL = "mas_call"  # a record of a phone call, not a text that was sent
     MAS_INITIAL = "mas_initial"
     MAS_FINAL = "mas_final"
+    PDPA_COMMISSION = "pdpa_commission"
     # No clock milestone (services/duty_service.py).
     DORA_CLIENTS = "dora_clients"
     DORA_WITHDRAWAL = "dora_withdrawal"
     DORA_DELAY = "dora_delay"
     GDPR_INDIVIDUALS = "gdpr_individuals"
+    PDPA_INDIVIDUALS = "pdpa_individuals"
 
 
 # The texts that do not go to an authority.
 _RECEIVERS = {
     DraftStage.DORA_CLIENTS: "the clients",
     DraftStage.GDPR_INDIVIDUALS: "the people affected",
+    DraftStage.PDPA_INDIVIDUALS: "the people affected",
 }
 
 

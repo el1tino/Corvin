@@ -11,7 +11,7 @@ from ..clocks.utils import to_local
 from ..laws import law_name
 from ..models import Incident
 from ..schemas.config import REGIMES
-from ..schemas.facts import FACT_FIELDS, TEXT_FACTS, FactField, stored_time
+from ..schemas.facts import FACT_FIELDS, PERSONAL_DATA, TEXT_FACTS, FactField, fields_of, stored_time
 from ..services import profile_service, review_service, uk_service
 from ..services.next_step_service import fact_label
 
@@ -41,7 +41,10 @@ def explained(line: str) -> Explanation:
         return Explanation(line)
     missing = (found["missing"] or "").split(", ") if found["missing"] not in (None, "", "n/a") else []
     return Explanation(
-        found["text"], found["state"].lower(), found["rule"], [fact_label(name) for name in missing]
+        found["text"],
+        found["state"].lower(),
+        found["rule"],
+        [fact_label(name, found["rule"].partition(".")[0]) for name in missing],
     )
 
 
@@ -55,16 +58,29 @@ def fact_value(value: Any, kind: str, tz: str) -> str:
     return f"{text}%" if kind == "percent" else text.capitalize() if kind == "yesno" else text
 
 
-def fact_groups(facts: dict, tz: str) -> list[tuple[str, list[tuple[str, str, bool]]]]:
+class Asked(NamedTuple):
+    """One law's questions on a form."""
+
+    group: str
+    regime: str
+    # A law the organisation is not assessed under: closed on the page.
+    folded: bool
+    fields: tuple[FactField, ...]
+
+
+def fact_groups(facts: dict, tz: str, asked: list[Asked]) -> list[tuple[str, list[tuple[str, str, bool]]]]:
     """The known facts by regime, in form order, as (label, value, whether
-    it is a text to read rather than a figure)."""
+    it is a text to read rather than a figure). One that two laws ask for is
+    shown under the law of the organisation's own country."""
+    own = {questions.group for questions in asked}
+    theirs = {f.name for group in own for f in fields_of(group)}
     groups = [
         (
             group,
             [
                 (f.label, fact_value(facts[f.name], f.kind, tz), f.kind == "text")
-                for f in FACT_FIELDS
-                if f.group == group and facts.get(f.name) is not None
+                for f in fields_of(group)
+                if facts.get(f.name) is not None and (group in own or f.name not in theirs)
             ],
         )
         for group in FACT_GROUPS
@@ -78,16 +94,6 @@ def fact_groups(facts: dict, tz: str) -> list[tuple[str, list[tuple[str, str, bo
     return [(group, rows) for group, rows in groups if rows]
 
 
-class Asked(NamedTuple):
-    """One law's questions on a form."""
-
-    group: str
-    regime: str
-    # A law the organisation is not assessed under: closed on the page.
-    folded: bool
-    fields: tuple[FactField, ...]
-
-
 def asked_of(profile: dict) -> list[Asked]:
     """What the forms ask this organisation, by the laws of its country."""
     applicability, skipped = profile_service.applicability(profile), uk_service.not_asked(profile)
@@ -96,7 +102,7 @@ def asked_of(profile: dict) -> list[Asked]:
             group,
             regime,
             not applicability.applies(regime),
-            tuple(f for f in FACT_FIELDS if f.group == group and f.name not in skipped),
+            tuple(f for f in fields_of(group) if f.name not in skipped),
         )
         for group, regime in FACT_GROUPS.items()
         if applicability.covers(regime)
@@ -113,7 +119,7 @@ def not_shown(facts: dict, asked: list[Asked]) -> dict[str, Any]:
 def unknown_facts(incident: Incident, asked: list[Asked]) -> list[str]:
     """The labels of the facts still unknown, without the folded laws. The
     texts are asked for only once there is a breach to write about."""
-    skipped = () if incident.facts.get("personal_data_involved") else TEXT_FACTS
+    skipped = () if incident.facts.get(PERSONAL_DATA) else TEXT_FACTS
     return [
         f.label
         for questions in asked

@@ -12,10 +12,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
-from ..laws import law_name
+from ..laws import PDPA, law_name
 from ..models import CustomerConfig, DraftStatus, Incident, IncidentStatus
 from ..models.draft import DRAFTED
-from ..schemas.facts import FACT_FIELDS
+from ..schemas.facts import FACT_FIELDS, fields_of
 from . import (
     approval_service,
     breach_service,
@@ -29,6 +29,8 @@ from .dashboard_service import DashboardRow, NextAction
 from .report_forms import BY_STAGE
 
 FACT_LABELS = {f.name: f.label for f in FACT_FIELDS}
+# The PDPA asks some of the GDPR's questions in its own words.
+_PDPA_LABELS = {f.name: f.label for f in fields_of(law_name(PDPA))}
 _FORM_ORDER = {f.name: i for i, f in enumerate(FACT_FIELDS)}
 # Longer lists end in "and N more"; the page lists them all further down.
 SHOWN = 3
@@ -64,8 +66,9 @@ class NextStep:
     anchor_at: datetime | None = None
 
 
-def fact_label(name: str) -> str:
-    return FACT_LABELS.get(name, name.replace("_", " "))
+def fact_label(name: str, regime: str | None = None) -> str:
+    own = _PDPA_LABELS if regime == PDPA else {}
+    return own.get(name) or FACT_LABELS.get(name, name.replace("_", " "))
 
 
 def in_form_order(names: Iterable[str]) -> list[str]:
@@ -112,7 +115,7 @@ def _gaps(incident: Incident, row: DashboardRow, profile: dict, config: Customer
             gaps.append(Gap("Facts about the incident: none are recorded yet", "facts"))
         latest = incident_service.latest_classification_run(incident)
         for framework, names in incident_service.missing_facts(latest).items():
-            wanted = _listed([fact_label(name) for name in in_form_order(names)])
+            wanted = _listed([fact_label(name, framework) for name in in_form_order(names)])
             gaps.append(Gap(f"Facts that decide {law_name(framework)}: {wanted}", "facts"))
         for check in approval_service.blocking(incident):
             gaps.append(Gap(f"A second person's check: {approval_service.label(check)}", "checks"))

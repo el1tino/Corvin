@@ -115,7 +115,7 @@ class DraftGenerateIn(RequestBody):
 
 class IndividualsExemptionIn(RequestBody):
     """Why the people affected by a breach need not be told one by one: one
-    of individuals_service.CONDITIONS, and a reason. A second person must
+    of individuals_service.conditions, and a reason. A second person must
     agree."""
 
     condition: str = Field(max_length=40)
@@ -178,7 +178,7 @@ class ProfileCorrectionIn(RequestBody):
 
 class ErasureIn(RequestBody):
     """Ask for an incident to be erased (brief item H5): one of
-    erasure_service.BASES and a note of why, which stays in the audit trail."""
+    erasure_service.bases and a note of why, which stays in the audit trail."""
 
     basis: str = Field(max_length=40)
     note: str = Field(default="", max_length=5000)
