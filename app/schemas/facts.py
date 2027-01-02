@@ -289,7 +289,24 @@ FACT_FIELDS: tuple[FactField, ...] = (
         decides=False,
     ),
     FactField(RECOVERED_AT, "Regular activities back to normal since", "time", "DORA", decides=False),
-    FactField("severe_operational_disruption", "Severe operational disruption", "yesno", "NIS2"),
+    FactField(
+        "severe_operational_disruption",
+        "Severe operational disruption",
+        "yesno",
+        "NIS2",
+        # Implementing Regulation 2024/2690, Articles 3 and 5 to 14, in short.
+        look_up="If you provide digital services, you have your own limits",
+        listed=(
+            "They are in Regulation 2024/2690, Articles 3 to 14. They are for providers of DNS, domain "
+            "registries, cloud services, data centres, content delivery networks, managed IT or security "
+            "services, online marketplaces, search engines, social networks and trust services.",
+            "If one of your limits is met, the incident is significant: answer Yes. Example: a cloud service "
+            "is completely down for more than 30 minutes (Article 7).",
+            "Planned maintenance that goes to plan does not count (Article 3(2)). An outage that goes beyond "
+            "the plan can.",
+            "Corvin does not check these limits for you.",
+        ),
+    ),
     FactField("significant_financial_loss", "Significant financial loss", "yesno", "NIS2"),
     FactField(
         "affects_other_persons_considerable_damage", "Considerable damage to other persons", "yesno", "NIS2"

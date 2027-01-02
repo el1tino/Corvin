@@ -57,6 +57,28 @@ MAJOR_FORM_FACTS = {
 }
 
 
+def test_digital_providers_are_told_of_their_own_nis2_limits(app_client):
+    """Implementing Regulation 2024/2690, Articles 3 to 14. Corvin does not
+    check them, so the question says who has them and what counts."""
+    login(app_client)
+    page = app_client.get("/incidents/new").text
+    [hint] = re.findall(
+        r'<label for="severe_operational_disruption">.*?<details class="field-msg">(.*?)</details>',
+        page,
+        re.S,
+    )
+    text = " ".join(re.sub(r"<[^>]+>", " ", hint).split())
+    for said in (
+        "2024/2690",
+        "cloud",
+        "more than 30 minutes",
+        "Planned maintenance that goes to plan does not count",
+        "goes beyond the plan",
+        "Corvin does not check these limits",
+    ):
+        assert said in text, said
+
+
 def test_fact_form_keeps_unknown_answers_unknown(app_client):
     """A yes/no fact left on "Unknown" must stay missing, not become "No":
     the engine can only ask for an answer it knows it does not have."""
