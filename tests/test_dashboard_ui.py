@@ -123,6 +123,24 @@ def test_a_customer_fooled_by_phishing_is_not_a_break_in():
     assert "phishing in their own email does not count, unless your services were affected" in advice
 
 
+def test_the_gdpr_questions_ask_what_the_law_asks():
+    """A breach, by accident too (GDPR Article 4(12)), and a report unless a
+    risk is unlikely (Article 33(1))."""
+    breach, risk, high = (
+        ASKED[name]
+        for name in (
+            "personal_data_involved",
+            "breach_likely_risk_to_individuals",
+            "breach_likely_high_risk_to_individuals",
+        )
+    )
+    assert breach.label == "Personal data breach"
+    for case in ("lost", "destroyed", "changed", "out of reach", "without permission", "by accident"):
+        assert case in breach.advice
+    assert "Likely" not in risk.label and "No only if a risk is unlikely" in risk.advice
+    assert "Likely high risk" in high.label
+
+
 def test_staff_time_counts_as_a_cost():
     """ESA Q&A 2025_7439 (14 November 2025): working time clearly spent on
     the incident counts, with or without paid overtime."""

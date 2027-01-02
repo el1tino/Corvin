@@ -90,8 +90,8 @@ What is done and what is planned next: [`docs/roadmap.md`](roadmap.md).
   person to compare every three months, and a warning posted there is only
   text: deadlines follow the old rule until the new version is installed.
 - The breach register is as good as the incidents behind it. It lists what
-  was entered in Corvin with "personal data involved" answered yes, and marks
-  a missing text without blocking closure; a closed incident has to be
+  was entered in Corvin with "personal data breach" answered yes, and marks a
+  missing text without blocking closure; a closed incident has to be
   reopened to add one. An erased incident keeps its place with the counts,
   the dates and the decision, but not its texts, so erase one only when its
   documentation is no longer needed.

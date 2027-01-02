@@ -47,7 +47,7 @@ WATCHED_FACTS: dict[str, dict[str, str]] = {
         "malicious_unauthorised_access": "malicious and unauthorised access",
     },
     "gdpr": {
-        "breach_likely_high_risk_to_individuals": "likely high risk to individuals (Art. 34)",
+        "breach_likely_high_risk_to_individuals": "likely high risk to the people affected (Art. 34)",
     },
 }
 

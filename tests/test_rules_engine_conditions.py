@@ -50,6 +50,15 @@ def test_not_and_all_combinators_propagate_unknown():
     assert " AND " in Combinator("all", (known, unknown)).describe()
 
 
+def test_a_default_stands_in_for_a_missing_answer():
+    plain = Condition(field="f", op="is_true")
+    assumed = Condition(field="f", op="is_true", default=False)
+    assert plain.evaluate({"f": None}) is Tri.UNKNOWN and plain.missing_fields({}) == {"f"}
+    for unanswered in ({}, {"f": None}):
+        assert assumed.evaluate(unanswered) is Tri.FALSE and assumed.missing_fields(unanswered) == set()
+    assert assumed.evaluate({"f": True}) is Tri.TRUE
+
+
 def test_loader_rejects_malformed_logic():
     with pytest.raises(ValueError, match="Unrecognized logic node"):
         parse_ruleset(

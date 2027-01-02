@@ -112,8 +112,8 @@ Corvin follows it.
 | That is checked every month, except by microenterprises and entities under DORA Article 16(1) | 2024/1772 Article 8(2) | `test_repeats.py::test_it_runs_once_in_each_calendar_month`, `test_repeats.py::test_who_it_does_not_apply_to` |
 | `nis2.severe_operational_or_financial`: severe disruption or financial loss | NIS2 Article 23(3)(a) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
 | `nis2.affects_other_persons`: considerable damage to others | NIS2 Article 23(3)(b) | `test_rules_engine.py::test_either_nis2_condition_is_enough` |
-| `gdpr.breach_occurred`: a personal data breach | GDPR Articles 4(12) and 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |
-| `gdpr.risk_to_individuals`: a risk to people is not unlikely | GDPR Article 33(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator` |
+| `gdpr.breach_occurred`: a personal data breach, by accident too. Data that is out of reach for a while counts, unless that was planned maintenance | GDPR Articles 4(12) and 33(1), [EDPB Guidelines 9/2022](https://www.edpb.europa.eu/system/files/2023-04/edpb_guidelines_202209_personal_data_breach_notification_v2.0_en.pdf) paragraphs 17 to 22 | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator`, `test_dashboard_ui.py::test_the_gdpr_questions_ask_what_the_law_asks` |
+| `gdpr.risk_to_individuals`: a risk to people is not unlikely. A high risk is one too, whatever was answered about a risk | GDPR Articles 33(1) and 34(1) | `test_rules_engine.py::test_gdpr_requires_both_breach_and_risk_all_combinator`, `test_rules_engine.py::test_a_high_risk_is_a_risk` |
 
 ## UK incident reporting
 

@@ -1,0 +1,36 @@
+version: 2
+framework: gdpr
+applies_from: 2018-05-25  # Article 99(2)
+title: "GDPR personal data breach notification (Regulation 2016/679, Articles 33-34)"
+disclaimer: >
+  Whether a breach puts people at risk, or at high risk, is a person's
+  judgement in each case; this file only says what follows from the answers.
+  A report is due unless a risk is unlikely (Article 33(1)), and a high risk
+  (Article 34(1)) is a risk too. Version 1 asked for the first answer alone,
+  so "no risk" together with "high risk" came out as not reportable. It is
+  kept for incidents classified under it.
+combinator: all
+rules:
+  - id: gdpr.breach_occurred
+    description: >
+      A breach of security led to the accidental or unlawful destruction,
+      loss, alteration, unauthorised disclosure of, or access to, personal
+      data.
+    logic:
+      {field: personal_data_involved, op: is_true}
+
+  - id: gdpr.risk_to_individuals
+    description: >
+      The breach is not unlikely to result in a risk to the rights and
+      freedoms of natural persons (the Article 33(1) notification trigger),
+      or is likely to result in a high one (Article 34(1)).
+    logic:
+      any:
+        - {field: breach_likely_risk_to_individuals, op: is_true}
+        # "No risk" settles it, so an empty answer here counts as No.
+        - {field: breach_likely_high_risk_to_individuals, op: is_true, default: false}
+
+outcome:
+  reportable_label: "GDPR Article 33 notification required"
+  not_reportable_label: "Not reportable to the supervisory authority on the data provided"
+  needs_human_input_label: "Cannot assess GDPR reportability without more information"

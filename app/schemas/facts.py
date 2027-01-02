@@ -386,11 +386,28 @@ FACT_FIELDS: tuple[FactField, ...] = (
         advice="One cash machine that is down is unlikely to count. An attack that keeps customers out "
         "does, even if no customer information was taken.",
     ),
-    FactField("personal_data_involved", "Personal data involved", "yesno", "GDPR"),
-    FactField("data_subjects_affected_count", "Data subjects affected (count)", "number", "GDPR"),
-    FactField("breach_likely_risk_to_individuals", "Likely risk to individuals (Art. 33)", "yesno", "GDPR"),
     FactField(
-        "breach_likely_high_risk_to_individuals", "Likely high risk to individuals (Art. 34)", "yesno", "GDPR"
+        PERSONAL_DATA,
+        "Personal data breach",
+        "yesno",
+        "GDPR",
+        advice="Personal data was lost, destroyed, changed, out of reach, or seen or passed on without "
+        "permission. It counts by accident too; planned maintenance does not.",
+    ),
+    FactField("data_subjects_affected_count", "Data subjects affected (count)", "number", "GDPR"),
+    FactField(
+        "breach_likely_risk_to_individuals",
+        "Risk to the people affected (Art. 33)",
+        "yesno",
+        "GDPR",
+        advice="Answer No only if a risk is unlikely.",
+    ),
+    FactField(
+        "breach_likely_high_risk_to_individuals",
+        "Likely high risk to the people affected (Art. 34)",
+        "yesno",
+        "GDPR",
+        advice="If so, tell the authority, and the people affected too unless an exception applies.",
     ),
     FactField(
         "gdpr_data_subject_categories",

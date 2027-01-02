@@ -42,12 +42,14 @@ class Condition:
 
     A field that is absent from the facts dict (or explicitly None)
     evaluates to Tri.UNKNOWN rather than False: an unanswered question,
-    not a negative answer.
+    not a negative answer. `default` is for the rare question that need not
+    be answered: the value it then counts as.
     """
 
     field: str
     op: str
     value: Any = None
+    default: Any = None
 
     _OPS = {
         "eq": lambda a, b: a == b,
@@ -63,14 +65,19 @@ class Condition:
         "is_false": lambda a, _b: bool(a) is False,
     }
 
+    def _answer(self, facts: IncidentFacts) -> Any:
+        answer = facts.get(self.field)
+        return self.default if answer is None else answer
+
     def evaluate(self, facts: IncidentFacts) -> Tri:
-        if self.field not in facts or facts[self.field] is None:
+        answer = self._answer(facts)
+        if answer is None:
             return Tri.UNKNOWN
         fn = self._OPS.get(self.op)
         if fn is None:
             raise ValueError(f"Unknown condition operator: {self.op!r}")
         try:
-            return Tri.TRUE if fn(facts[self.field], self.value) else Tri.FALSE
+            return Tri.TRUE if fn(answer, self.value) else Tri.FALSE
         except TypeError:
             # Comparing incompatible types (e.g. None slipped through, or a
             # string vs a number) is treated as "can't tell" rather than a
@@ -78,9 +85,7 @@ class Condition:
             return Tri.UNKNOWN
 
     def missing_fields(self, facts: IncidentFacts) -> set[str]:
-        if self.field not in facts or facts[self.field] is None:
-            return {self.field}
-        return set()
+        return {self.field} if self._answer(facts) is None else set()
 
     def describe(self) -> str:
         return f"{self.field} {self.op} {self.value!r}"

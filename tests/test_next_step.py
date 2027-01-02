@@ -84,7 +84,7 @@ def test_unknown_facts_are_named_for_the_regime_they_decide(client):
     client.post(f"/api/incidents/{incident_id}/classify", headers=bearer(client, "analyst"))
     _, text = _panel(client, incident_id)
     assert "Confirm classification" in text
-    assert "Facts that decide GDPR: Personal data involved" in text
+    assert "Facts that decide GDPR: Personal data breach" in text
     assert re.search(r"Facts that decide DORA: .+ and \d+ more", text)
 
 
