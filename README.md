@@ -24,7 +24,10 @@ fix incidents: your incident-response tools keep doing that.
 ![Ruff](https://img.shields.io/badge/lint-ruff-261230)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-![Corvin dashboard](docs/screenshots/dashboard.png)
+**[Take the tour](https://el1tino.github.io/Corvin/)**: one incident from the
+alert to the filed report, in your browser. Nothing to install, no account.
+
+[![Corvin dashboard](docs/screenshots/dashboard.png)](https://el1tino.github.io/Corvin/)
 
 ## At a glance
 
@@ -76,7 +79,8 @@ fix incidents: your incident-response tools keep doing that.
 
 ## Try it
 
-You only need Docker. All data is made up: the bank is called Korppi Bank Oyj.
+To look around first, [take the tour](https://el1tino.github.io/Corvin/). To run
+Corvin yourself you only need Docker. All data is made up: the bank is called Korppi Bank Oyj.
 
 ```bash
 cp .env.example .env
