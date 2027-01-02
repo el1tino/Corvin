@@ -13,11 +13,11 @@ detection (app/clocks/nis2.py, app/services/rules_service.py).
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Protocol, TypeVar
 from zoneinfo import ZoneInfo
 
-from .utils import ensure_utc
+from .utils import UTC, ensure_utc
 
 # EU and EEA member states, each judged in its capital's time zone.
 MEMBER_STATE_TIMEZONES = {
@@ -80,6 +80,11 @@ def legal_day(moment: datetime, member_state: str | None) -> date:
     """The calendar day of `moment` in the entity's country: a law starts at
     midnight there, not at midnight UTC."""
     return ensure_utc(moment).astimezone(legal_zone(member_state)).date()
+
+
+def end_of_day(day: date, member_state: str | None) -> datetime:
+    """A limit in days ends with its last day, in the entity's country."""
+    return datetime.combine(day, time(23, 59), legal_zone(member_state)).astimezone(UTC)
 
 
 def in_force(versions: Iterable[V], day: date) -> V:

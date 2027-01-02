@@ -46,9 +46,10 @@ class DeadlineReminder(Base, UUIDPk, Timestamped):
     # "due_30m"... (REMINDER_STAGES) or "overdue"; before 0017, "due_soon".
     # Before sign-off, "signoff_halfway", "signoff_due_soon" or
     # "signoff_passed" (framework "signoff"), and "no_awareness" (framework
-    # "incident") for an incident with no awareness time. For a UK firm,
-    # "decision_waiting" when a day has passed without one. See
-    # app/services/reminder_service.py.
+    # "incident") for an incident with no awareness time. For a law with no
+    # deadline before the decision, "decision_waiting" when a day has passed
+    # without one, and "decision_by" before the day a guideline wants it by.
+    # See app/services/reminder_service.py.
     kind: Mapped[str] = mapped_column(String(20), nullable=False)
     due_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     channels: Mapped[list] = mapped_column(JSON, default=list)

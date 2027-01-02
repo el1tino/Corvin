@@ -82,10 +82,11 @@ from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.orm import Session, selectinload
 
 from ..audit.service import append_event
+from ..clocks.start_dates import end_of_day
 from ..clocks.utils import add_calendar_month, to_local
 from ..config import ReminderStage, Settings, get_settings, parse_reminder_stages
 from ..database import get_session_factory, rows_changed
-from ..laws import MAS_INCIDENT, UK_INCIDENT, WITHOUT_AWARENESS, law_name
+from ..laws import MAS_INCIDENT, PDPA, WITHOUT_AWARENESS, law_name
 from ..models import (
     Approval,
     ApprovalStatus,
@@ -122,7 +123,7 @@ from . import (
     review_service,
     rules_service,
 )
-from .clock_service import MAS_CALL, STAGE_LABEL, OpenDeadline, ProvisionalDeadline
+from .clock_service import MAS_CALL, STAGE_LABEL, DecideFirst, OpenDeadline, ProvisionalDeadline
 from .dashboard_service import relative_due
 from .permissions import Action
 
@@ -139,7 +140,10 @@ SIGNOFF_HALFWAY = "signoff_halfway"
 SIGNOFF_DUE_SOON = "signoff_due_soon"
 SIGNOFF_PASSED = "signoff_passed"
 NO_AWARENESS = "no_awareness"
+# A law with no deadline before the decision: nobody decided within a day, and
+# the day a guideline wants the decision by comes near.
 DECISION_WAITING = "decision_waiting"
+DECISION_BY = "decision_by"
 # A confirmed decision under review (brief item C3).
 REVIEW_OPENED = "review_opened"
 REVIEW_OVERDUE = "review_overdue"
@@ -151,9 +155,9 @@ SIGNOFF_MILESTONE = "Earliest provisional deadline"
 INCIDENT = "incident"
 AWARENESS_MILESTONE = "Awareness time"
 SIGNOFF_HALFWAY_LEAD = timedelta(hours=12)
-DECISION_MILESTONE = "FCA/PRA decision"
 # No law sets this: Corvin's own reminder to decide.
 DECIDE_WITHIN = timedelta(hours=24)
+GUIDELINE_LEAD = timedelta(days=7)
 REVIEW = "review"
 REVIEW_MILESTONE = "Classification review"
 # A decision waiting for a second person (brief item C6); the milestone is the check's id.
@@ -182,6 +186,7 @@ class DueReminder:
     open_deadline: OpenDeadline | None = None  # set for statutory deadline reminders only
     provisional: ProvisionalDeadline | None = None  # set for sign-off reminders only
     only_gdpr_waits: bool = False  # for NO_AWARENESS: the other deadlines run without it
+    decide: DecideFirst | None = None  # for DECISION_WAITING and DECISION_BY
 
     @property
     def key(self) -> tuple[str, str, str, str, datetime]:
@@ -260,12 +265,20 @@ def _signoff_reminders(
 
 
 def _decision_reminders(incident: Incident, now: datetime, profile: dict) -> list[DueReminder]:
-    """One, when nobody has settled within a day whether the UK's rules want
-    a report, and no deadline says so."""
-    since = clock_service.uk_undecided_since(incident, profile)
-    if since is None or now < since + DECIDE_WITHIN:
+    """One, when nobody has settled within a day whether a law wants a
+    report, and no deadline says so. Another in the week before the day that a
+    guideline wants the decision by."""
+    first = clock_service.decide_first(incident, profile)
+    if first is None:
         return []
-    return [DueReminder(incident, DECISION_WAITING, SIGNOFF, DECISION_MILESTONE, since + DECIDE_WITHIN)]
+    kind, due_at = DECISION_WAITING, first.since + DECIDE_WITHIN
+    if first.by is not None:
+        by = end_of_day(first.by, (incident.regulatory_profile or profile).get("member_state"))
+        if now >= by - GUIDELINE_LEAD:
+            kind, due_at = DECISION_BY, by
+    if kind == DECISION_WAITING and now < due_at:
+        return []
+    return [DueReminder(incident, kind, SIGNOFF, f"{law_name(first.regime)} decision", due_at, decide=first)]
 
 
 def _review_reminders(incident: Incident, now: datetime) -> list[DueReminder]:
@@ -489,7 +502,9 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
     check = next(a for a in reminder.incident.approvals if a.id == reminder.milestone)
     # Who and which regimes, never the reason: like the title, it can
     # describe the breach, and the provider may be outside the EU.
-    regimes = " and ".join(law_name(f) for f in check.payload.get("frameworks", [])) or "a regime"
+    frameworks = check.payload.get("frameworks", [])
+    regimes = " and ".join(law_name(f) for f in frameworks) or "a regime"
+    only_pdpa = frameworks == [PDPA]  # it has no deadline before the decision
     if reminder.kind == CHECK_SETTLED_ALONE:
         who = check.emergency_by.full_name if check.emergency_by else "Someone"
         subject = f"Corvin: incident {name}: a decision was settled by one person"
@@ -531,8 +546,8 @@ def _compose_check(reminder: DueReminder, *, name: str) -> tuple[str, str]:
         lines = [
             f"{who} decided that {regimes} is not reportable on incident {name}, although part of a "
             "criterion is met or the regime was reportable before. A second person must check it.",
-            f"Until then, {regimes} keeps its provisional deadlines. The person who decided and the "
-            "incident's creator cannot check it.",
+            f"Until then, {regimes} {'stays undecided' if only_pdpa else 'keeps its provisional deadlines'}. "
+            "The person who decided and the incident's creator cannot check it.",
         ]
     return subject, "\n".join(lines)
 
@@ -557,13 +572,35 @@ def compose(reminder: DueReminder, *, now: datetime, settings: Settings, tz_name
         )
         return subject, f"{text}\n{link}"
     if reminder.kind == DECISION_WAITING:
-        rules = law_name(UK_INCIDENT)
+        assert reminder.decide is not None  # set for both kinds of reminder to decide
+        rules = law_name(reminder.decide.regime)
         subject = f"Corvin: {rules} report for incident {name} not decided yet"
+        if reminder.decide.regime == PDPA:
+            wanted = "the PDPA wants a report on it"
+            then = (
+                "The PDPA wants it decided without delay. Once the breach is found notifiable, the PDPC must "
+                "be told within 3 calendar days."
+            )
+        else:
+            wanted = f"the {rules} rules want a report on it"
+            then = (
+                "Once it is found reportable, the report is expected as soon as practicable, and within 24 "
+                "hours."
+            )
         text = (
-            f"A day after incident {name} was detected, nobody has settled whether the {rules} rules want a "
-            "report on it.\n"
-            "This is Corvin's own reminder: no time limit runs before the decision. Once it is found "
-            "reportable, the report is expected as soon as practicable, and within 24 hours."
+            f"A day after incident {name} was detected, nobody has settled whether {wanted}.\n"
+            f"This is Corvin's own reminder: no time limit runs before the decision. {then}"
+        )
+        return subject, f"{text}\n{link}"
+    if reminder.kind == DECISION_BY:
+        assert reminder.decide is not None and reminder.decide.by is not None
+        when = f"by {reminder.decide.by}" + ("" if now <= reminder.due_at else ", which has passed")
+        subject = f"Corvin: PDPA report for incident {name} not decided yet"
+        text = (
+            f"Nobody has settled whether the PDPA wants a report on incident {name}. The PDPC expects the "
+            f"decision generally within 30 days of detecting a breach: {when}.\n"
+            "That is its guideline, not a legal limit. If it takes longer, write down why: you have to be "
+            "able to explain it."
         )
         return subject, f"{text}\n{link}"
     if reminder.kind in (REVIEW_OPENED, REVIEW_OVERDUE):

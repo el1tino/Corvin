@@ -29,10 +29,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..audit.service import append_event
-from ..clocks import dora, gdpr, mas, nis2, uk
+from ..clocks import dora, gdpr, mas, nis2, pdpa, uk
 from ..clocks.start_dates import Version, in_force, legal_day
 from ..clocks.utils import add_calendar_month, ensure_utc
-from ..laws import MAS_INCIDENT, UK_INCIDENT, law_name
+from ..laws import MAS_INCIDENT, PDPA, UK_INCIDENT, law_name
 from ..models import AuditEvent, ClassificationRun, CustomerConfig, Incident, User
 from ..models.customer_config import SINGLETON_ID
 from ..plain_text import one_line
@@ -146,6 +146,17 @@ SOURCES: dict[str, list[tuple[str, str]]] = {
             "https://www.mas.gov.sg/regulation/circulars/circular-on-financial-institution-incident-reporting",
         ),
     ],
+    PDPA: [
+        ("Personal Data Protection Act 2012, Part 6A", "https://sso.agc.gov.sg/Act/PDPA2012?ProvIds=P16A-"),
+        (
+            "Notification of Data Breaches Regulations 2021",
+            "https://sso.agc.gov.sg/SL/PDPA2012-S64-2021",
+        ),
+        (
+            "PDPC, Advisory Guidelines on Key Concepts",
+            "https://www.pdpc.gov.sg/assets/34058be5-ae13-4c40-89e6-1c945d19f65c",
+        ),
+    ],
 }
 NATIONAL_NIS2_SOURCES = {
     "FI": ("Finland, Act 124/2025", "https://www.finlex.fi/fi/lainsaadanto/2025/124"),
@@ -219,6 +230,7 @@ def _versions(regime: str, member_state: str, today: date) -> list[LawVersion]:
         "gdpr": gdpr.LIMITS,
         UK_INCIDENT: uk.LIMITS,
         MAS_INCIDENT: mas.LIMITS,
+        PDPA: pdpa.LIMITS,
     }[regime]
     rows = [
         LawVersion(
@@ -265,8 +277,7 @@ def overview(db: Session, config: CustomerConfig | None, *, now: datetime | None
 
     laws: list[Law] = []
     for regime in REGIMES:
-        # Singapore's PDPA has no rules here yet (step 5 of its plan).
-        if not applicability.covers(regime) or regime not in RULESETS:
+        if not applicability.covers(regime):
             continue
         versions = _versions(regime, member_state, today)
         check = checks.get(regime)

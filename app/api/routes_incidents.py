@@ -385,8 +385,9 @@ def ask_individuals_exemption(
     user: User = Depends(api_permission(Action.EXEMPT_NOTICE)),
 ) -> dict:
     """Ask a second person to agree that a condition of GDPR Article 34(3) is
-    met, so the people affected need not be told one by one. The check is in
-    `approvals`; until it is agreed the notice stays in `duties`."""
+    met, so the people affected need not be told one by one, or one of PDPA
+    section 26D(5) to (7), so they are not told. The check is in `approvals`;
+    until it is agreed the notice stays in `duties`."""
     try:
         individuals_service.claim(
             db,

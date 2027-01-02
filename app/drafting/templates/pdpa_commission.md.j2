@@ -1,0 +1,73 @@
+# Notification of a Data Breach
+
+**Organisation:** {{ customer.entity_name | ph('name of the organisation') }}
+**To:** the Personal Data Protection Commission (PDPC)
+**How to send it:** copy the answers into the PDPC's form at {{ pdpa.form_url }}. Times are in Singapore time.
+**Contact:** {{ customer.gdpr_dpo_contact | ph('name and business contact details of the person who represents the organisation') }}
+
+{% if pdpa.previous_at %}
+## Update
+This follows the notification of {{ pdpa.previous_at }}{% if pdpa.previous_reference %}, your reference {{ pdpa.previous_reference }}{% endif %}. It repeats what was said then and adds what has become known since.
+
+{% endif %}
+## When and How We Found Out
+- First known: {{ pdpa.aware_at | ph('date and time it was first known') }}
+- How: {{ '' | ph('how you found out') }}
+
+## What We Did, in Order
+{% for step in pdpa.steps %}
+- {{ step }}
+{% endfor %}
+- {{ '' | ph('any other steps since then, each with its date and time, and how you assessed the breach') }}
+
+## Why It Is Notifiable
+{% for line in classification.explanations %}
+- {{ line }}
+{% endfor %}
+
+## How It Happened
+{{ incident.description | ph('how the breach happened') }}
+
+## Who and What Is Affected
+- Number of people: {{ facts.get('data_subjects_affected_count') | ph('number of people affected, estimated if it is not known yet') }}
+- Personal data: {{ facts.get('gdpr_data_record_categories') | ph('the personal data affected, or the kinds of it') }}
+
+## Potential Harm
+{{ facts.get('gdpr_likely_consequences') | ph('how the breach could harm the people affected') }}
+
+## What We Have Done or Plan to Do
+{{ facts.get('gdpr_measures_taken') | ph('what was done or is planned, against the harm and against what caused the breach') }}
+
+## Telling the People Affected
+{% if pdpa.to_be_told is none %}
+Significant harm: {{ none | ph('whether significant harm to them is likely; if it is, they must be told') }}
+{% elif not pdpa.to_be_told %}
+Significant harm to them is not likely, so they need not be told (section 26D(2)).
+{% elif pdpa.not_told %}
+Significant harm to them is likely, but they are not told: {{ pdpa.not_told }}
+{% else %}
+Significant harm to them is likely.
+{% if pdpa.people_told_at %}
+They were told on {{ pdpa.people_told_at }}.
+{% else %}
+They will be told, as soon as practicable, at the same time as this notification or after it.
+{% endif %}
+- How: {{ '' | ph('how they are told, and what the people affected can do to limit the harm') }}
+{% endif %}
+
+{% if pdpa.late %}
+## {{ pdpa.late_heading }}
+{{ '' | ph('why the PDPC is told after the time limit, with any supporting evidence (regulation 5(2))') }}
+
+{% endif %}
+## Time Limit
+- Due: {{ pdpa.due | ph('when this notification is due') }}
+{% if deadline_basis %}
+- Basis: {{ deadline_basis }}
+{% endif %}
+
+## Confirmation
+This notification was reviewed and confirmed by: {{ confirmed_by | ph('name and role of the confirming person') }}
+
+---
+*This is a DRAFT prepared for human review by Corvin. It must be reviewed, completed and submitted by an authorized representative of {{ customer.entity_name or 'the organisation' }}. Corvin does not submit notifications to any authority on the organisation's behalf.*

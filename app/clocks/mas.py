@@ -21,11 +21,11 @@ which is never later than the end of that day.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from .models import Deadline, MasClock
-from .start_dates import in_force, legal_day, legal_zone
-from .utils import UTC, add_hours, ensure_utc
+from .start_dates import end_of_day, in_force, legal_day
+from .utils import add_hours, ensure_utc
 
 CALL, INITIAL, FINAL = "Phone call", "Initial report", "Final report"
 CIRCULAR = "MAS/TCRS/2025/08"
@@ -78,13 +78,9 @@ def limits_for(discovered_at: datetime) -> MasLimits:
     return in_force(LIMITS, legal_day(discovered_at, _COUNTRY))
 
 
-def _end_of_day(day: date) -> datetime:
-    return datetime.combine(day, time(23, 59), legal_zone(_COUNTRY)).astimezone(UTC)
-
-
 def _final_report(discovered_at: datetime, days: int, notice: str, allowed_on: date | None) -> Deadline:
     due = discovered_at + timedelta(days=days)
-    allowed = _end_of_day(allowed_on) if allowed_on else due
+    allowed = end_of_day(allowed_on, _COUNTRY) if allowed_on else due
     later = allowed > due
     return Deadline(
         label=FINAL,

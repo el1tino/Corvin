@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -23,7 +24,7 @@ from ..clocks.utils import ensure_utc
 from ..drafting import generate_draft, mas_form
 from ..drafting.export import export_to_docx, export_to_pdf
 from ..drafting.generator import DETERMINISTIC_MODEL_LABEL, extract_placeholders, quoted
-from ..laws import MAS_INCIDENT, UK_INCIDENT, law_name, regulators
+from ..laws import MAS_INCIDENT, PDPA, UK_INCIDENT, law_name, regulators
 from ..models import (
     AuditEvent,
     ClassificationRun,
@@ -55,6 +56,7 @@ from .clock_service import (
     INDIVIDUALS,
     MAS_CALL,
     NOTICES,
+    PDPA_INDIVIDUALS,
     STAGE_LABEL,
     WITHDRAWAL,
 )
@@ -141,23 +143,26 @@ def _next_version(incident: Incident, stage: str) -> int:
     return max(existing, default=0) + 1
 
 
-# GDPR Article 33(1): a notification after the time limit says why.
+# A notification of a breach after the time limit says why (GDPR Article
+# 33(1), and for the PDPA individuals_service.LAWS).
 LATE_HEADING = "Reasons for the Delay"
 
 
-def _notified_late(incident: Incident, due_at: datetime | None, now: datetime) -> bool:
-    """The first notification would go out after its time limit."""
-    first = clock_service.earliest_submission(incident, duty_service.NOTIFICATION)
+def _notified_late(incident: Incident, stage: str, due_at: datetime | None, now: datetime) -> bool:
+    """The first notification of a breach would go out after its time limit."""
+    first = clock_service.earliest_submission(incident, stage)
     return first is None and due_at is not None and now > due_at
 
 
-def _about_the_people(incident: Incident, run: ClassificationRun, utc_text) -> dict:
+def _about_the_people(
+    incident: Incident, run: ClassificationRun, time_text: Callable[[datetime | None], str | None]
+) -> dict:
     """What the notification says about telling the people affected, from the
     facts the confirmed decision was made on (brief item C2)."""
     exemption = individuals_service.exemption(incident, run)
     return {
-        "high_risk": individuals_service.at_high_risk(run),
-        "people_told_at": utc_text(duty_service.individuals_told(incident)),
+        "to_be_told": individuals_service.to_be_told(run),
+        "people_told_at": time_text(duty_service.individuals_told(incident)),
         "not_told": quoted(f"{exemption.summary}. {one_line(exemption.reason)}") if exemption else None,
     }
 
@@ -174,6 +179,27 @@ def not_known_yet(incident: Incident) -> list[str]:
         "what is done about it": incident.facts.get("gdpr_measures_taken"),
     }
     return [what for what, value in asked.items() if value in (None, "")]
+
+
+def _steps_taken(incident: Incident) -> list[str]:
+    """What the incident's own records say was done about a breach, in order,
+    for the account the PDPC wants of it (regulation 5(1)(b))."""
+    called_at = clock_service.earliest_submission(incident, MAS_CALL)
+    steps = [
+        (incident.detected_at, "detected"),
+        (incident.awareness_at, "the organisation became aware"),
+        (called_at, "MAS told by phone"),
+        *(
+            (run.confirmed_at, f"assessed under the PDPA: {_PDPA_OUTCOME[outcome]}")
+            for run in incident.classification_runs
+            if run.is_confirmed and (outcome := run.results.get(PDPA, {}).get("result")) in _PDPA_OUTCOME
+        ),
+    ]
+    known = sorted(((at, what) for at, what in steps if at is not None), key=lambda step: step[0])
+    return [f"{mas_form.time_text(at)}: {what}" for at, what in known]
+
+
+_PDPA_OUTCOME = {"reportable": "notifiable", "not_reportable": "not notifiable"}
 
 
 def _build_context(
@@ -250,9 +276,24 @@ def _build_context(
             "to_follow": duty_service.TO_FOLLOW if rest_to_follow else None,
             "previous_at": utc_text(previous.submitted_at) if previous else None,
             "previous_reference": quoted(one_line(previous.authority_reference or "")) if previous else None,
-            "late": _notified_late(incident, deadline.due_at if deadline else None, now),
+            "late": _notified_late(incident, stage, deadline.due_at if deadline else None, now),
             "late_heading": LATE_HEADING,
-        },
+        }
+        if framework == "gdpr"
+        else None,
+        "pdpa": {
+            **_about_the_people(incident, confirmed_run, mas_form.time_text),
+            "form_url": individuals_service.PDPC_FORM,
+            "aware_at": mas_form.time_text(clock_service.first_detected(incident)[1]),
+            "steps": _steps_taken(incident),
+            "due": mas_form.time_text(deadline.due_at) if deadline else None,
+            "previous_at": mas_form.time_text(previous.submitted_at) if previous else None,
+            "previous_reference": quoted(one_line(previous.authority_reference or "")) if previous else None,
+            "late": _notified_late(incident, stage, deadline.due_at if deadline else None, now),
+            "late_heading": LATE_HEADING,
+        }
+        if framework == PDPA
+        else None,
         "uk": {
             "report": STAGE_LABEL[stage],
             "regulators": regulators(profile.get("entity_type")),
@@ -281,6 +322,10 @@ NOTICE_NOT_NEEDED = {
     WITHDRAWAL: "Only an incident that was reported as major and is now confirmed as not major is withdrawn",
     DELAY_NOTICE: "No DORA report is waiting to be sent that the authority has not been told about",
     INDIVIDUALS: "People are told of a breach that is confirmed as likely to put them at high risk",
+    PDPA_INDIVIDUALS: (
+        "People are told of a breach that is confirmed as likely to do them significant harm, unless they "
+        "must not be told"
+    ),
 }
 
 
@@ -454,13 +499,18 @@ def approve_draft(
         )
     _refuse_unaccepted_ai_text(draft)
     now = now or datetime.now(UTC)
-    if draft.stage.value == duty_service.NOTIFICATION and f"## {LATE_HEADING}" not in draft.content:
+    breach_law = individuals_service.LAWS.get(draft.framework)
+    if (
+        breach_law is not None
+        and draft.stage.value == breach_law.notification
+        and f"## {LATE_HEADING}" not in draft.content
+    ):
         run = _confirmed_run(draft.incident)
-        clock = clock_service.compute_incident_clocks(draft.incident, run).get("gdpr")
-        if clock and _notified_late(draft.incident, clock.deadlines[0].due_at, now):
+        clock = clock_service.compute_incident_clocks(draft.incident, run).get(breach_law.regime)
+        if clock and _notified_late(draft.incident, draft.stage.value, clock.deadlines[0].due_at, now):
             raise DraftNotAllowedError(
                 f'The time limit has passed, so the notification needs the part "{LATE_HEADING}" '
-                "(GDPR Article 33(1)). Make the draft again: it asks for the reasons. If it was sent in time "
+                f"({breach_law.late}). Make the draft again: it asks for the reasons. If it was sent in time "
                 "outside Corvin, say so there"
             )
     draft.status = DraftStatus.APPROVED

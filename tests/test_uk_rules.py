@@ -135,7 +135,7 @@ def test_an_eu_entity_is_not_asked_about_uk_law(app_client):
     _start(app_client, entity_type="credit_institution", member_state="FI", regimes=["dora", "gdpr"])
     for path in ("/incidents/new", f"/incidents/{post_webhook(app_client)['id']}"):
         page = app_client.get(path).text
-        assert _names(page) == {f.name for f in FACT_FIELDS if f.group not in ("FCA/PRA", "MAS")}
+        assert _names(page) == {f.name for f in FACT_FIELDS if f.group not in ("FCA/PRA", "MAS", "PDPA")}
         assert "FCA" not in page and "MAS" not in page
 
 

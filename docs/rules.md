@@ -22,6 +22,7 @@ the rules against the official texts and your national law before real use.
 | FCA Handbook SUP 15.18, made by FCA 2026/6 | 18 March 2027 | Yes, with the guidance FG26/3, 1 January 2027 |
 | PRA Rulebook, Regulatory Reporting 25, made by PRA 2026/7 | 18 March 2027 | Yes, with the expectations in SS1/26, 1 January 2027 |
 | Singapore, MAS Notice FSM-N05 for banks | 10 May 2024 | Yes, with the circular MAS/TCRS/2025/08 and MAS's FAQ, 1 January 2027 |
+| Singapore, Personal Data Protection Act 2012, Part 6A | 1 February 2021 | Yes, with the Notification of Data Breaches Regulations 2021 and the PDPC's guidelines of 29 April 2026, 1 January 2027 |
 
 The official texts come from the EU Publications Office
 (publications.europa.eu), since EUR-Lex refuses automated access. They are
@@ -164,6 +165,29 @@ person answers each question.
 | `mas_initial`: within 24 hours, for an incident discovered since 1 February 2026. This is MAS's guidance; the notice has no such limit, and the page says so | Circular MAS/TCRS/2025/08 paragraph 8 | `test_mas_clock.py::test_the_initial_report_has_a_limit_since_february_2026`, `test_mas_clock.py::test_each_deadline_names_its_source` |
 | `mas_final`: within 14 days, or the later day that MAS allowed, once a second person agreed | Notice FSM-N05 paragraph 8 | `test_sg_deadlines.py::test_a_later_final_report_that_mas_allowed`, `test_mas_clock.py::test_a_later_day_that_mas_allowed` |
 
+### Personal data breaches in Singapore
+
+Corvin assesses a firm in Singapore under the Personal Data Protection Act
+(PDPA), not under the GDPR. The act is read with the Notification of Data
+Breaches Regulations 2021 ("the regulations" below) and with the Advisory
+Guidelines on Key Concepts of the Personal Data Protection Commission (PDPC,
+"the guidelines").
+
+| Rule | Source | Tests |
+|---|---|---|
+| `pdpa.breach`: personal data was accessed, collected, used, disclosed, copied, changed or disposed of without permission, or was on a lost device. Breaches since 1 February 2021 | PDPA sections 26A and 26C(1) | `test_pdpa.py::test_a_breach_is_reportable_for_its_scale_or_its_harm`, `test_pdpa.py::test_the_duty_began_in_february_2021` |
+| `pdpa.not_only_inside`: a breach that stayed inside the organisation is not notifiable, once a second person agreed. A lost device or data thrown away never counts as that | PDPA section 26B(4), the guidelines' paragraph 20.6 | `test_pdpa.py::test_that_it_stayed_inside_needs_a_second_person`, `test_pdpa.py::test_a_lost_laptop_is_never_only_inside` |
+| `pdpa.scale`: 500 people or more are affected | PDPA section 26B(3), regulation 4 | `test_pdpa.py::test_a_breach_is_reportable_for_its_scale_or_its_harm` |
+| `pdpa.listed_data`: data on the official list counts as significant harm, for one person too | PDPA section 26B(2), regulation 3 and the schedule | `test_pdpa.py::test_a_breach_is_reportable_for_its_scale_or_its_harm`, `test_pdpa.py::test_a_firm_in_singapore_is_asked_in_the_words_of_its_own_law` |
+| `pdpa.other_harm`: significant harm to someone is likely for another reason | PDPA section 26B(1)(a) | `test_pdpa.py::test_a_breach_is_reportable_for_its_scale_or_its_harm` |
+| No deadline runs before the decision. The page says to decide without delay, generally within 30 days, and that this is a guideline. Two reminders follow, after a day and a week before the thirty days end | PDPA section 26C(2), the guidelines' paragraph 20.4 | `test_pdpa.py::test_before_the_decision_the_page_gives_the_guideline_not_a_deadline`, `test_pdpa.py::test_two_reminders_to_decide`, `test_pdpa.py::test_thirty_days_are_counted_in_singapore` |
+| `pdpa_commission`: as soon as practicable, by the end of the third calendar day after the day the breach was found notifiable. Weekends and holidays count | PDPA section 26D(1), the guidelines' footnote 78 | `test_pdpa.py::test_the_pdpc_is_told_by_the_end_of_the_third_day_after_the_decision`, `test_pdpa.py::test_it_runs_from_the_first_decision_that_it_is_reportable` |
+| What the PDPC is told, in the form on its website | Regulation 5(1) and 5(4) | `test_pdpa.py::test_the_text_for_the_pdpc_has_everything_the_regulation_asks_for`, `test_pdpa.py::test_it_says_whether_the_people_are_told` |
+| A late notification gives the reasons and the evidence for them | Regulation 5(2) | `test_pdpa.py::test_a_late_notification_gives_its_reasons_and_the_evidence`, `test_pdpa.py::test_a_text_made_in_time_cannot_be_approved_late_without_reasons` |
+| `pdpa_individuals`: the people affected are told of a breach likely to do them significant harm, at the same time as the PDPC or after it. They are not told of one that is notifiable for its scale only | PDPA section 26D(2), regulation 6, the guidelines' paragraph 20.22 | `test_pdpa.py::test_people_are_told_of_significant_harm_not_of_numbers`, `test_pdpa.py::test_they_are_told_with_the_pdpc_or_after_it`, `test_pdpa.py::test_the_notice_to_them_has_what_the_regulation_asks_for`, `test_pdpa.py::test_nobody_is_told_of_a_breach_for_its_scale_only` |
+| They need not be told when later steps or earlier protection made the harm unlikely, or when the PDPC agreed in writing. They must not be told when the police or the PDPC said so. Each needs a second person, and the PDPC is given the grounds | PDPA section 26D(5) to (7), regulation 5(3) | `test_pdpa.py::test_four_reasons_not_to_tell_them_each_with_a_second_person`, `test_pdpa.py::test_a_notice_that_is_forbidden_is_not_offered`, `test_pdpa.py::test_it_gives_the_grounds_for_not_telling_them` |
+| Telling the PDPC does not replace telling MAS | PDPA section 26D(9) | `test_pdpa.py::test_telling_the_pdpc_leaves_mas_to_be_told` |
+
 ## When a report is due
 
 | Report | Source | Tests |
@@ -266,12 +290,14 @@ MAS-Tx.
 | Rule | Source | Tests |
 |---|---|---|
 | Every personal data breach is documented, reported or not, with its facts, its effects and the remedial action | GDPR Article 33(5) | `test_breach_register.py::test_it_lists_every_breach_reported_or_not`, `test_breach_register.py::test_a_breach_without_its_effects_or_remedy_is_marked`, `test_breach_register.py::test_the_export_holds_what_the_article_asks_for_and_is_on_the_record` |
+| In Singapore, with every step of how it was assessed: the answers, each decision, when and by whom | The guidelines, paragraph 20.5 | `test_pdpa.py::test_the_register_keeps_how_each_breach_was_assessed`, `test_pdpa.py::test_the_register_says_why_no_report_was_needed` |
 
 ## Erasing personal data
 
 | Rule | Source | Tests |
 |---|---|---|
 | An erasure names its basis: retention ended, request upheld, or entered by mistake | GDPR Articles 5(1)(e), 17(1) and 5(1)(c) | `test_erasure.py::test_each_basis_names_its_article` |
+| In Singapore: retention ended, or entered by mistake. The PDPA gives nobody a right to have data erased | PDPA section 25 | `test_pdpa.py::test_erasing_names_the_pdpa` |
 
 What is not covered yet: [limitations.md](limitations.md) and
 [roadmap.md](roadmap.md).

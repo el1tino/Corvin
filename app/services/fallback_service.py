@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from ..clocks import compute_dora_clock, compute_gdpr_clock, compute_nis2_clock
 from ..clocks import dora as dora_clocks
 from ..clocks import mas as mas_clocks
+from ..clocks import pdpa as pdpa_clocks
 from ..clocks import uk as uk_clocks
 from ..clocks.utils import to_local
 from ..drafting import dora_form, mas_form
@@ -37,6 +38,7 @@ from ..schemas.config import REGIMES
 from . import (
     applicability_service,
     dora_form_service,
+    individuals_service,
     mas_call_service,
     mas_form_service,
     permissions,
@@ -48,6 +50,7 @@ from .permissions import Action
 
 GAP = "_" * 24
 _WRITING_LINES = "\n".join(["_" * 80] * 4)
+_IF_LATE = "Reasons for the Delay, If It Is Late"
 
 # The settings that name each authority and say how to reach it. Which
 # authorities a firm in the UK or Singapore has follows from its type.
@@ -58,9 +61,9 @@ AUTHORITIES = {
 }
 
 _REVIEW_OFFICER_HOURS = "Monday to Friday except public holidays, 8.30am to 6pm in Singapore"
-# PDPC, Advisory Guidelines on Key Concepts, footnote 80.
 _PDPC_CONTACT = (
-    "https://eservice.pdpc.gov.sg/case/db, and for an urgent major case +65 6377 3131 in working hours"
+    f"{individuals_service.PDPC_FORM}, and for an urgent major case {individuals_service.PDPC_PHONE} in "
+    "working hours"
 )
 
 _DORA_CHANNELS = (
@@ -105,6 +108,11 @@ def _mas_bases(config: CustomerConfig) -> dict[str, str]:
     clock = mas_clocks.compute_mas_clock(datetime.now(UTC), notice=notice)
     stages = {STAGE_LABEL[stage]: stage for stage in FRAMEWORK_STAGES[MAS_INCIDENT]}
     return {stages[deadline.label]: deadline.basis for deadline in clock.deadlines}
+
+
+def _pdpa_bases() -> dict[str, str]:
+    (notification,) = FRAMEWORK_STAGES[PDPA]
+    return {notification: pdpa_clocks.compute_pdpa_clock(datetime.now(UTC)).deadlines[0].basis}
 
 
 def _bases(member_state: str) -> dict[str, str]:
@@ -232,10 +240,20 @@ def _blank_form(stage: str, config: CustomerConfig, basis: str) -> str:
             # Nobody knows yet whether it will be late, so the paper asks.
             "gdpr": {
                 "late": True,
-                "late_heading": "Reasons for the Delay, If It Is Late",
-                "high_risk": None,
+                "late_heading": _IF_LATE,
+                "to_be_told": None,
                 "previous_at": None,
                 "to_follow": None,
+            },
+            "pdpa": {
+                "form_url": individuals_service.PDPC_FORM,
+                "aware_at": None,
+                "steps": [],
+                "late": True,
+                "late_heading": _IF_LATE,
+                "to_be_told": None,
+                "previous_at": None,
+                "due": None,
             },
             "confirmed_by": None,
         },
@@ -262,7 +280,7 @@ def _authority(regime: str, config: CustomerConfig) -> tuple[str, str]:
 def pack_text(config: CustomerConfig, *, now: datetime) -> str:
     applies = applicability_service.for_config(config)
     regimes = [regime for regime in REGIMES if applies.applies(regime)]
-    bases = _bases(config.member_state) | _uk_bases(config) | _mas_bases(config)
+    bases = _bases(config.member_state) | _uk_bases(config) | _mas_bases(config) | _pdpa_bases()
     missing = f"{GAP} (not set in Settings)"
     contacts = []
     for regime in regimes:

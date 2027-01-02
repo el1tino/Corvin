@@ -47,11 +47,10 @@ different person with the same right agrees. There is no emergency path
 (owner answer 16), and a disagreement changes nothing, so it reopens
 nothing. erasure_service registers what each erasure does in ERASERS.
 
-A claim that people at high risk need not be told of a breach one by one
-(KIND_NOT_TOLD, GDPR Article 34(3), individuals_service) counts for nothing
-until a second person agrees: they stay owed the message, which keeps the
-incident open. A newer confirmation lapses it, since it was made on the
-older decision's facts.
+A claim that the people affected need not be told of a breach, or not one by
+one (KIND_NOT_TOLD, individuals_service) counts for nothing until a second
+person agrees: they stay owed the message, which keeps the incident open. A
+newer confirmation lapses it, since it was made on the older decision's facts.
 
 This module never imports incident_service, clock_service, profile_service,
 config_service or erasure_service: they register how to read and set their
@@ -105,7 +104,7 @@ KIND_LABELS = {
     KIND_SETTINGS: "Regime exclusion in Settings",
     KIND_ERASURE: "Erasure of this incident",
     KIND_PAYLOAD_ERASURE: "Erasure of quarantined webhook payloads",
-    KIND_NOT_TOLD: "Not telling the people affected one by one",
+    KIND_NOT_TOLD: "Not telling the people affected",
 }
 # What deadlines run from that a person enters (clock_service.runs_from).
 HELD_VALUES = {
@@ -195,7 +194,14 @@ def changed_values(check: Approval) -> str | None:
 def label(check: Approval) -> str:
     """What the check is called in a heading or a list."""
     values = changed_values(check)
+    if check.kind == KIND_NOT_TOLD:
+        return KIND_LABELS[KIND_NOT_TOLD] + _one_by_one(check)
     return sentence_case(values) if values else KIND_LABELS.get(check.kind, check.kind)
+
+
+def _one_by_one(check: Approval) -> str:
+    """Under the GDPR a public notice may tell them instead."""
+    return " one by one" if "gdpr" in check.payload.get("frameworks", []) else ""
 
 
 def what(check: Approval) -> str:
@@ -212,7 +218,7 @@ def what(check: Approval) -> str:
     if check.kind == KIND_ERASURE:
         return "the erasure of this incident"
     if check.kind == KIND_NOT_TOLD:
-        return "the decision not to tell the people affected one by one"
+        return f"the decision not to tell the people affected{_one_by_one(check)}"
     if check.kind == KIND_PAYLOAD_ERASURE:
         return (
             f"the erasure of quarantined webhook payloads received before {check.payload.get('before_date')}"
@@ -502,6 +508,7 @@ def request_not_told(
     incident: Incident,
     run: ClassificationRun,
     *,
+    regime: str,
     condition: str,
     in_words: str,
     law: str,
@@ -509,8 +516,8 @@ def request_not_told(
     reason: str,
     now: datetime,
 ) -> Approval:
-    """A second person must agree that a condition of GDPR Article 34(3) is
-    met (individuals_service.claim)."""
+    """A second person must agree that a condition is met under which the
+    people affected need not be told (individuals_service.claim)."""
     return _create(
         db,
         incident,
@@ -518,7 +525,7 @@ def request_not_told(
         subject_id=run.id,
         summary=f"{in_words} ({law})",
         payload={
-            "frameworks": ["gdpr"],
+            "frameworks": [regime],
             "classification_run_id": run.id,
             "condition": condition,
             "law": law,
@@ -528,7 +535,7 @@ def request_not_told(
         now=now,
         event_summary=(
             f"{actor.display_label()} asked a second person to agree that the people affected need not be "
-            f"told one by one ({law}): {reason}"
+            f"told{' one by one' if regime == 'gdpr' else ''} ({law}): {reason}"
         ),
     )
 

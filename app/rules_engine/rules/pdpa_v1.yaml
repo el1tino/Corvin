@@ -1,0 +1,58 @@
+version: 1
+framework: pdpa
+applies_from: 2021-02-01  # section 26C(1)
+title: "Notifiable data breach under Singapore's Personal Data Protection Act 2012 (sections 26A to 26C)"
+disclaimer: >
+  500 people is the law's own figure. Whether the data is on the official list
+  and whether significant harm is likely for another reason are a person's
+  judgement, and so is whether the breach stayed inside the organisation. The
+  list next to the question is a short version of regulation 3 and the
+  schedule of the Notification of Data Breaches Regulations 2021.
+combinator: all  # not used: `decision` below combines the rules
+rules:
+  - id: pdpa.breach
+    description: >
+      Personal data was accessed, collected, used, disclosed, copied, changed
+      or disposed of without permission, or was on a device that was lost.
+    logic:
+      {field: personal_data_involved, op: is_true}
+
+  - id: pdpa.not_only_inside
+    description: >
+      The breach did not stay inside the organisation.
+    logic:
+      all:
+        - {field: personal_data_involved, op: is_true}
+        - {field: pdpa_within_organisation, op: is_false}
+
+  - id: pdpa.scale
+    description: >
+      500 people or more are affected.
+    logic:
+      {field: data_subjects_affected_count, op: gte, value: 500}
+
+  - id: pdpa.listed_data
+    description: >
+      Significant harm, because the data is on the official list.
+    logic:
+      {field: pdpa_listed_data, op: is_true}
+
+  - id: pdpa.other_harm
+    description: >
+      Significant harm to someone is likely for another reason.
+    logic:
+      {field: pdpa_other_harm, op: is_true}
+
+decision:
+  all:
+    - {rule: pdpa.breach}
+    - {rule: pdpa.not_only_inside}
+    - any:
+        - {rule: pdpa.scale}
+        - {rule: pdpa.listed_data}
+        - {rule: pdpa.other_harm}
+
+outcome:
+  reportable_label: "Notifiable breach: the PDPC must be told"
+  not_reportable_label: "Not notifiable to the PDPC on the data provided"
+  needs_human_input_label: "Cannot tell without more information"
