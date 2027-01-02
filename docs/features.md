@@ -275,7 +275,8 @@ The full tour, feature by feature. The [README](../README.md) has the short vers
     financial interests are affected, Corvin says the clients must be told
     and drafts a notice with nothing internal in it. When an incident was
     reported as major and never was, it drafts the notice that says so. When
-    regular activities are back, it asks for an updated intermediate report.
+    regular activities are back, it asks for the intermediate report at once,
+    or for an updated one.
     And when a report can't be sent in time, it drafts the notice of the
     delay; the report itself stays due. Each is approved, exported and
     recorded as sent like any report, and a second person checks it.

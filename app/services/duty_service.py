@@ -7,8 +7,10 @@ do not know them. Under DORA:
   interests (Regulation 2022/2554 Article 19(3));
 - the authority is told when an incident reported as major never was one
   (Implementing Regulation 2025/302 Article 5);
-- the intermediate report is sent again once regular activities are back
-  (Delegated Regulation 2025/301 Article 5(1)(b));
+- the intermediate report is sent once regular activities are back, without
+  waiting for its 72 hours (Regulation 2022/2554 Article 19(4)(b)), and sent
+  again if they came back after it (Delegated Regulation 2025/301
+  Article 5(1)(b));
 - the authority is told when a report will be late (2025/301 Article 5(3));
 - an incident that disrupted core activities is reviewed afterwards
   (Regulation 2022/2554 Article 13(2); post_incident_service).
@@ -118,8 +120,9 @@ RULES = (
         1,
         date(2025, 3, 12),
         INTERMEDIATE,
-        "Delegated Regulation 2025/301, Article 5(1)(b)",
-        "The intermediate report is updated, without undue delay, once regular activities are back",
+        "Regulation 2022/2554, Article 19(4)(b), and Delegated Regulation 2025/301, Article 5(1)(b)",
+        "Once regular activities are back, the intermediate report is sent, or updated if it was sent "
+        "before, without undue delay",
     ),
     NoticeRule(
         1,
@@ -241,11 +244,16 @@ def _still_reported_as_major(incident: Incident) -> bool:
 
 
 def _recovery_untold(incident: Incident) -> bool:
+    """Regular activities came back after the last intermediate report or,
+    before there is one, after the initial notification: earlier than that the
+    status has not changed since, and the 72 hours run."""
     recovered = stored_time(incident.facts.get(RECOVERED_AT))
-    sent = _delivered(incident, INTERMEDIATE)
-    if recovered is None or not sent or _delivered(incident, "dora_final"):
+    if recovered is None or _delivered(incident, "dora_final"):
         return False
-    return sent_at(sent[-1]) < recovered or NOT_RECOVERED in sent[-1].content
+    if sent := _delivered(incident, INTERMEDIATE):
+        return sent_at(sent[-1]) < recovered or NOT_RECOVERED in sent[-1].content
+    notified = _delivered(incident, "dora_initial")
+    return bool(notified) and sent_at(notified[0]) < recovered
 
 
 def owed(incident: Incident, run: ClassificationRun | None) -> list[Duty]:
@@ -286,9 +294,10 @@ def _owed_under_dora(incident: Incident, run: ClassificationRun | None) -> list[
             )
         )
     if _recovery_untold(incident):
+        report = "an updated" if _delivered(incident, INTERMEDIATE) else "the"
         found.append(
             Duty(
-                "Send an updated intermediate report: regular activities are back",
+                f"Send {report} intermediate report: regular activities are back",
                 f"Without undue delay ({rule_for(INTERMEDIATE, incident).law})",
                 INTERMEDIATE,
             )

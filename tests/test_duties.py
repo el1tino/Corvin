@@ -230,11 +230,6 @@ def _set_recovered(db, incident, user, at):
 def test_the_intermediate_report_is_updated_once_activities_are_back(db_session, monkeypatch):
     user, incident = _confirmed(db_session, monkeypatch, TOLD)
     _send(db_session, incident, "dora_initial", user, hour(3))
-    _set_recovered(db_session, incident, user, hour(20))
-    assert _owed(incident) == []  # the report still to come will say it
-    facts = {k: v for k, v in incident.facts.items() if k != RECOVERED}
-    incident_service.update_facts(db_session, incident, facts=facts, actor=user)
-
     first = _send(db_session, incident, "dora_intermediate", user, hour(24))
     assert duty_service.NOT_RECOVERED in first.content
     assert _owed(incident) == []
@@ -251,6 +246,63 @@ def test_the_intermediate_report_is_updated_once_activities_are_back(db_session,
     run = incident_service.latest_confirmed_run(incident)
     final = clock_service.compute_incident_clocks(incident, run)["dora"].deadlines[2]
     assert final.starts_at == hour(50)
+
+
+def test_the_first_intermediate_report_is_due_once_activities_are_back(db_session, monkeypatch):
+    """DORA Article 19(4)(b): as soon as the status has changed significantly.
+    The 72 hours are the latest (2025/301 Article 5(1)(b))."""
+    user, incident = _confirmed(db_session, monkeypatch, TOLD)
+    _send(db_session, incident, "dora_initial", user, hour(4))
+    _agree(db_session, incident)
+    due = incident_service.open_obligations(incident)[0].deadline.due_at
+    assert _owed(incident) == []
+    _set_recovered(db_session, incident, user, hour(10))
+    [duty] = [d for d in incident_service.open_duties(incident) if d.section != "post-incident"]
+    assert (duty.stage, duty.what) == (
+        "dora_intermediate",
+        "Send the intermediate report: regular activities are back",
+    )
+    assert "19(4)(b)" in duty.why and _next(incident, hour(11)).action.label == duty.what
+    assert incident_service.open_obligations(incident)[0].deadline.due_at == due
+    # Closing names the report once, not as a deadline and a duty.
+    with pytest.raises(incident_service.ClosureBlockedError) as blocked:
+        incident_service.close_incident(db_session, incident, actor=user, root_cause="system_failure")
+    assert str(blocked.value).lower().count("intermediate report") == 1
+
+    _send(db_session, incident, "dora_intermediate", user, hour(12))
+    assert _owed(incident) == []
+
+
+def test_correcting_the_initial_notification_does_not_tell_of_the_recovery(db_session, monkeypatch):
+    user, incident = _confirmed(db_session, monkeypatch, TOLD)
+    _send(db_session, incident, "dora_initial", user, hour(4))
+    _set_recovered(db_session, incident, user, hour(10))
+    _send(db_session, incident, "dora_initial", user, hour(12))
+    assert _owed(incident) == ["dora_intermediate"]
+
+
+@pytest.mark.parametrize("initial_at", [None, 12])
+def test_a_recovery_before_the_initial_notification_asks_for_nothing_more(
+    db_session, monkeypatch, initial_at
+):
+    user, incident = _confirmed(db_session, monkeypatch, TOLD)
+    _set_recovered(db_session, incident, user, hour(3))
+    if initial_at is not None:
+        _send(db_session, incident, "dora_initial", user, hour(initial_at))
+    assert _owed(incident) == []
+
+
+def test_the_page_says_when_72_hours_are_too_long(app_client):
+    """It stands next to the deadline until the intermediate report is sent."""
+    compliance = bearer(app_client, "compliance")
+    incident_id = post_webhook(app_client)["id"]
+    classify_and_confirm(app_client, incident_id, compliance)
+    _login(app_client)
+    sooner = "Send the intermediate report sooner if the incident changes significantly"
+    assert sooner in app_client.get(f"/incidents/{incident_id}").text
+    for stage in ("dora_initial", "dora_intermediate"):
+        _send_by_api(app_client, incident_id, stage, compliance)
+    assert sooner not in app_client.get(f"/incidents/{incident_id}").text
 
 
 def test_a_report_sent_after_the_recovery_that_did_not_mention_it_is_updated(db_session, monkeypatch):

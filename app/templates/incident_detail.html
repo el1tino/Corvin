@@ -569,6 +569,11 @@
   {% if fw == 'mas_incident' %}
   {{ later_final_form("The day MAS allowed", "Who at MAS allowed it, when, and why?", "MAS allowed more time for the final report") }}
   {% endif %}
+  {% set intermediate = ('dora', 'Intermediate report') %}
+  {% if fw == 'dora' and intermediate not in met and intermediate not in unchecked %}
+  <p class="muted">Send the intermediate report sooner if the incident changes significantly or the authority asks for
+    it (DORA Article 19(4)(b)).</p>
+  {% endif %}
   {% if fw == 'dora' and report_to_delay %}
   <p class="muted">{% if report_to_delay.label in delays_told %}The authority was told on
     {{ delays_told[report_to_delay.label]|localtime(tz) }} that the {{ report_to_delay.label|lower }} will be late. It is still due.
@@ -1089,14 +1094,14 @@
 {% endif %}
 
 {% set is_closed = incident.status.value == 'closed' %}
-{% set still_open = open_obligations|length + open_duties|length %}
+{% set still_open = open_obligations|length + duties_besides|length %}
 <section class="card" aria-label="Closing">
   <details class="folded" id="closing"{{ ' open' if next_step.action.section == 'closing' }}>
   <summary><h2>{{ 'Closed' if is_closed else 'Close this incident' }}</h2>
     {% if is_closed %}<span class="muted">{{ incident.closed_at|localtime(tz) }}</span>{% elif still_open %}<span class="muted">{{ still_open }} still open</span>{% endif %}</summary>
   {% if incident.status.value != 'closed' and deadlines_unknown %}
   <p>It can't be closed yet: <a href="#times">set the awareness time</a> first, so that its deadlines can be worked out.</p>
-  {% elif incident.status.value != 'closed' and (open_obligations or open_duties or undecided_repeat) %}
+  {% elif incident.status.value != 'closed' and (open_obligations or duties_besides or undecided_repeat) %}
     {% if undecided_repeat %}
     <p>It can't be closed until someone confirms its classification or a compliance user says it is not a repeat.</p>
     {% endif %}
@@ -1107,7 +1112,7 @@
       <li>{{ o.framework|law }} {{ o.deadline.label|lower }}, due {{ o.deadline.due_at|localtime(tz) }}
         {% if o.deadline.due_at < now %}<strong>(overdue)</strong>{% endif %}</li>
       {% endfor %}
-      {% for duty in open_duties %}
+      {% for duty in duties_besides %}
       <li><a href="#{{ duty.section }}">{{ duty.what }}</a></li>
       {% endfor %}
     </ul>

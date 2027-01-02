@@ -1337,6 +1337,13 @@ def open_duties(incident: Incident) -> list[Duty]:
     return duty_service.owed(incident, latest_confirmed_run(incident))
 
 
+def duties_besides(still_open: list[OpenDeadline], incident: Incident) -> list[Duty]:
+    """The open duties, without those to send a report that is already among
+    the open deadlines: closing names each report once."""
+    reports = {o.stage for o in still_open}
+    return [duty for duty in open_duties(incident) if duty.stage not in reports]
+
+
 def deadlines_unknown(incident: Incident) -> bool:
     """Confirmed as reportable, with no awareness time to count from."""
     run = latest_confirmed_run(incident)
@@ -1412,7 +1419,7 @@ def close_incident(
     if deadlines_unknown(incident):
         raise AwarenessMissingError()
     still_open = open_obligations(incident)
-    duties = open_duties(incident)
+    duties = duties_besides(still_open, incident)
     needs_exception = bool(still_open or duties) or is_undecided_repeat(incident)
     if needs_exception and not exception:
         raise ClosureBlockedError(still_open, duties)

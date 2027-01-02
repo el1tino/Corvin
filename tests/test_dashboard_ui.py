@@ -12,8 +12,13 @@ from app.api.incident_view import Asked
 from app.api.routes_dashboard import templates
 from app.schemas.facts import FACT_FIELDS
 
-# A UK firm's own questions are in test_uk_rules.py.
-EU_FIELDS = [f for f in FACT_FIELDS if f.group not in ("FCA/PRA", "MAS", "PDPA")]
+# A UK firm's own questions are in test_uk_rules.py, a trust service
+# provider's in test_nis2_trust_services.py.
+EU_FIELDS = [
+    f
+    for f in FACT_FIELDS
+    if f.group not in ("FCA/PRA", "MAS", "PDPA") and f.name != "nis2_trust_services_affected"
+]
 ASKED = {f.name: f for f in FACT_FIELDS}
 
 

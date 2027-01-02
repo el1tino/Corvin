@@ -809,7 +809,8 @@ def incident_detail(
         lei_now=config.dora_lei,
         after=_review_after(incident, confirmed_run, now),
         missing_facts=_labelled_missing_facts(latest_run),
-        open_obligations=incident_service.open_obligations(incident),
+        open_obligations=(still_open := incident_service.open_obligations(incident)),
+        duties_besides=incident_service.duties_besides(still_open, incident),
         deadlines_unknown=incident_service.deadlines_unknown(incident),
         major_at=major_at,
         awareness_to_major=(
