@@ -25,12 +25,13 @@ CLIENTS_AFFECTED = "clients_financial_interests_affected"
 RECOVERED_AT = "regular_activities_recovered_at"
 RESOLVED_AT = "uk_resolved_at"
 PAYMENTS_AFFECTED = "uk_payments_affected"
+TRUST_SERVICES_AFFECTED = "nis2_trust_services_affected"
 MAS_OPERATIONS, MAS_CUSTOMERS = "mas_operations_impact", "mas_customer_impact"
 PERSONAL_DATA = "personal_data_involved"
 STAYED_INSIDE, LISTED_DATA = "pdpa_within_organisation", "pdpa_listed_data"
 OTHER_HARM = "pdpa_other_harm"
-# They decide no classification, but UK deadlines run from them.
-DEADLINE_FACTS = (RESOLVED_AT, PAYMENTS_AFFECTED)
+# They decide no classification, but deadlines depend on them.
+DEADLINE_FACTS = (RESOLVED_AT, PAYMENTS_AFFECTED, TRUST_SERVICES_AFFECTED)
 _TIME = TypeAdapter(Time)
 
 
@@ -86,6 +87,9 @@ class IncidentFacts(BaseModel):
     severe_operational_disruption: bool | None = None
     significant_financial_loss: bool | None = None
     affects_other_persons_considerable_damage: bool | None = None
+    # Article 23(4), last subparagraph: asked of a trust service provider
+    # (Settings), for the deadline alone.
+    nis2_trust_services_affected: bool | None = None
 
     # --- UK incident reporting (FCA SUP 15.18.6R(1), PRA Regulatory Reporting
     # 1.2 and 25.2(1)) ---
@@ -285,6 +289,15 @@ FACT_FIELDS: tuple[FactField, ...] = (
     FactField("significant_financial_loss", "Significant financial loss", "yesno", "NIS2"),
     FactField(
         "affects_other_persons_considerable_damage", "Considerable damage to other persons", "yesno", "NIS2"
+    ),
+    FactField(
+        TRUST_SERVICES_AFFECTED,
+        "Your trust services are affected",
+        "yesno",
+        "NIS2",
+        decides=False,
+        advice="If so, or while this is unknown, the incident notification is due within 24 hours instead "
+        "of 72.",
     ),
     # What to weigh, and the examples, are the regulators': FCA FG26/3 chapters
     # 3 and 4, PRA SS1/26 chapter 3.

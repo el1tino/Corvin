@@ -11,7 +11,15 @@ from ..clocks.utils import to_local
 from ..laws import law_name
 from ..models import Incident
 from ..schemas.config import REGIMES
-from ..schemas.facts import FACT_FIELDS, PERSONAL_DATA, TEXT_FACTS, FactField, fields_of, stored_time
+from ..schemas.facts import (
+    FACT_FIELDS,
+    PERSONAL_DATA,
+    TEXT_FACTS,
+    TRUST_SERVICES_AFFECTED,
+    FactField,
+    fields_of,
+    stored_time,
+)
 from ..services import profile_service, review_service, uk_service
 from ..services.next_step_service import fact_label
 
@@ -97,6 +105,8 @@ def fact_groups(facts: dict, tz: str, asked: list[Asked]) -> list[tuple[str, lis
 def asked_of(profile: dict) -> list[Asked]:
     """What the forms ask this organisation, by the laws of its country."""
     applicability, skipped = profile_service.applicability(profile), uk_service.not_asked(profile)
+    if not profile.get("nis2_trust_services"):
+        skipped |= {TRUST_SERVICES_AFFECTED}
     return [
         Asked(
             group,

@@ -513,6 +513,7 @@ def _settings_values(config: CustomerConfig) -> dict[str, Any]:
     values["regimes"] = list(config.regimes or [])
     values["nis2_override_reason"] = config.nis2_override_reason or ""
     values["nis2_identified_entity"] = bool(config.nis2_identified_entity)
+    values["nis2_trust_services"] = bool(config.nis2_trust_services)
     values["repeats_exempt"] = bool(config.repeats_exempt)
     for field in laws.PROFILE_FIELDS:
         values[field] = bool(getattr(config, field))
@@ -592,6 +593,7 @@ def settings_submit(
     values["nis2_override_reason"] = text(form, "nis2_override_reason").strip()
     # An unticked checkbox is simply absent from the form.
     values["nis2_identified_entity"] = form.get("nis2_identified_entity") == "true"
+    values["nis2_trust_services"] = form.get("nis2_trust_services") == "true"
     values["repeats_exempt"] = form.get("repeats_exempt") == "true"
     for field in laws.PROFILE_FIELDS:
         values[field] = form.get(field) == "true"
@@ -1011,6 +1013,7 @@ def incident_profile_submit(
         "member_state": text(form, "member_state").strip(),
         "regimes": form.getlist("regimes"),
         "nis2_identified_entity": form.get("nis2_identified_entity") == "true",
+        "nis2_trust_services": form.get("nis2_trust_services") == "true",
         "nis2_override_reason": text(form, "nis2_override_reason").strip(),
         **{field: form.get(field) == "true" for field in laws.PROFILE_FIELDS},
     }

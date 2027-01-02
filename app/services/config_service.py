@@ -27,8 +27,15 @@ class ConfigValidationError(ValueError):
         self.field = field
 
 
-# The fields that decide which regimes apply, and whether repeats are checked.
-APPLICABILITY_FIELDS = ("entity_type", "regimes", "nis2_override_reason", "repeats_exempt")
+# The fields that decide which regimes apply, whether repeats are checked, and
+# whether trust services have their shorter limit.
+APPLICABILITY_FIELDS = (
+    "entity_type",
+    "regimes",
+    "nis2_override_reason",
+    "repeats_exempt",
+    "nis2_trust_services",
+)
 # Held with them when the entity is or becomes a firm of a country with its own
 # laws: half of such a change would leave it under one country's law and another
 # country's time.
@@ -106,9 +113,18 @@ def update_customer_config(
         for fw in dropped
     ]
     stops = " and ".join(law_name(fw) for fw in dropped)
+    loosened = []
     if before.configured and before.applies("dora") and changes.get("repeats_exempt", {}).get("to"):
         effects.append("DORA's monthly check for repeat incidents (2024/1772 Article 8(2)) would stop.")
         stops = stops or "DORA's repeat-incident check"
+        loosened.append("dora")
+    if before.configured and after.applies("nis2") and changes.get("nis2_trust_services", {}).get("from"):
+        effects.append(
+            "The 24-hour limit for trust services would stop: NIS2 incident notifications would be due "
+            "within 72 hours (Article 23(4))."
+        )
+        stops = stops or "the 24-hour limit for trust services"
+        loosened.append("nis2")
     profile_before = profile_service.from_config(config)
     eased = laws.eased(profile_before, {**profile_before, **values})
     if eased:
@@ -140,7 +156,7 @@ def update_customer_config(
             before={field: _plain(change["from"]) for field, change in held_values.items()},
             after={field: _plain(change["to"]) for field, change in held_values.items()},
             effects=effects,
-            frameworks=dropped or ([laws.UK_INCIDENT] if eased else ["dora"]),
+            frameworks=dropped or ([laws.UK_INCIDENT] if eased else loosened),
             actor=actor,
             reason=reason or "",
             now=datetime.now(UTC),

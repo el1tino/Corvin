@@ -92,6 +92,13 @@
         central counterparties and trading venues it never does.</p>
     </div>
     <div class="field field-check eu-only">
+      <input type="checkbox" id="nis2_trust_services" name="nis2_trust_services" value="true"
+             aria-describedby="nis2_trust_services-help"{{ ' checked' if values.nis2_trust_services }}>
+      <label for="nis2_trust_services">We provide trust services, such as electronic signatures or certificates</label>
+      <p class="field-msg" id="nis2_trust_services-help">When those are affected, the NIS2 incident notification is due
+        within 24 hours instead of 72 (NIS2 Article 23(4)). Each incident asks whether they are.</p>
+    </div>
+    <div class="field field-check eu-only">
       <input type="checkbox" id="repeats_exempt" name="repeats_exempt" value="true"
              aria-describedby="repeats_exempt-help"{{ ' checked' if values.repeats_exempt }}>
       <label for="repeats_exempt">We are a microenterprise, or under the simplified framework of DORA Article 16(1)</label>

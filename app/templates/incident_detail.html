@@ -1038,6 +1038,10 @@
           <input type="checkbox" id="profile-nis2-identified" name="nis2_identified_entity" value="true"{{ ' checked' if profile.nis2_identified_entity }}>
           <label for="profile-nis2-identified">Identified as an essential or important entity under NIS2 Article 3</label>
         </div>
+        <div class="field field-check eu-only">
+          <input type="checkbox" id="profile-nis2-trust" name="nis2_trust_services" value="true"{{ ' checked' if profile.nis2_trust_services }}>
+          <label for="profile-nis2-trust">Provides trust services</label>
+        </div>
         <div class="field eu-only">
           <label for="profile-nis2-override">Why NIS2 is evaluated although DORA applies (optional)</label>
           <input id="profile-nis2-override" name="nis2_override_reason" value="{{ profile.nis2_override_reason }}" maxlength="500">

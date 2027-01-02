@@ -116,9 +116,10 @@ def _pdpa_bases() -> dict[str, str]:
     return {notification: pdpa_clocks.compute_pdpa_clock(datetime.now(UTC)).deadlines[0].basis}
 
 
-def _bases(member_state: str) -> dict[str, str]:
+def _bases(config: CustomerConfig) -> dict[str, str]:
     """What each report's deadline runs from, in the clocks' own words, as if
     every earlier report had been sent."""
+    member_state = config.member_state
     aware = datetime.now(UTC)
     sent = aware + timedelta(days=1)
     cap = dora_clocks.limits_for(aware, member_state).after_awareness_hours
@@ -126,7 +127,13 @@ def _bases(member_state: str) -> dict[str, str]:
     late = compute_dora_clock(aware, aware + timedelta(hours=cap + 6), member_state=member_state)
     dora = [d.basis for d in in_time.deadlines]
     dora[0] = f"{dora[0]}, but no later than {cap} hours from awareness. Or: {late.deadlines[0].basis}"
-    nis2 = compute_nis2_clock(aware, sent, detected_at=aware, member_state=member_state)
+    nis2 = compute_nis2_clock(
+        aware,
+        sent,
+        detected_at=aware,
+        member_state=member_state,
+        trust_services_affected=None if config.nis2_trust_services else False,
+    )
     bases = {
         "dora": dora,
         "nis2": [f"{d.basis}. {nis2.notice}" if nis2.notice else d.basis for d in nis2.deadlines],
@@ -281,7 +288,7 @@ def _authority(regime: str, config: CustomerConfig) -> tuple[str, str]:
 def pack_text(config: CustomerConfig, *, now: datetime) -> str:
     applies = applicability_service.for_config(config)
     regimes = [regime for regime in REGIMES if applies.applies(regime)]
-    bases = _bases(config.member_state) | _uk_bases(config) | _mas_bases(config) | _pdpa_bases()
+    bases = _bases(config) | _uk_bases(config) | _mas_bases(config) | _pdpa_bases()
     missing = f"{GAP} (not set in Settings)"
     contacts = []
     for regime in regimes:

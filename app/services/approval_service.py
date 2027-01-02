@@ -113,6 +113,7 @@ HELD_VALUES = {
     "uk_final_expected_on": "expected day of the final report",
     "uk_resolved_at": "time it was resolved",
     "uk_payments_affected": "answer on payment services",
+    "nis2_trust_services_affected": "answer on trust services",
     "mas_discovered_at": "time of discovery",
     "mas_final_allowed_on": "later day that MAS allowed for the final report",
 }
