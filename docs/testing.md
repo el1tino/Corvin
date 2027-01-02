@@ -21,6 +21,10 @@ demo values are listed in `.gitleaks.toml`), checks the dependencies for known v
 `pip-audit`, and runs `scripts/verify_audit_export.py` on the frozen
 [sample trail](../tests/fixtures/sample-trail/README.md) in a job where Corvin is not installed.
 
+The `Tour` workflow builds the click-through tour (`scripts/build_tour.py`, `docs/tour/`): it takes one incident
+through the running app in a browser, as two people, and then clicks through the finished page at desktop and
+phone width and once without JavaScript. A change that breaks a step of it fails there.
+
 | Tests | Cover |
 |---|---|
 | `test_nis2_jurisdiction.py` | Finland's NIS2 clocks from detection (Act 124/2025 s. 11(2)) with the Finnish report names, the Directive from awareness elsewhere with a note, the earlier anchor and a warning when no country is set, fallbacks without a detection time or before the Act took effect, the page and API |

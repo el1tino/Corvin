@@ -270,8 +270,11 @@ verifier on a frozen sample trail, and a Docker image that must run as a non-roo
 user and start under Docker Compose. Dependabot proposes dependency, GitHub
 Actions and base-image updates weekly.
 
-Screenshots in `docs/screenshots/` are regenerated with
-`python -m scripts.capture_screenshots` (needs `playwright` and a Chromium).
+Two scripts take pictures of the running app, with what `requirements-tour.txt`
+lists and a Chromium (`python -m playwright install chromium`):
+`python -m scripts.capture_screenshots` for `docs/screenshots/`, and
+`python -m scripts.build_tour` for the click-through tour in `docs/tour/`, which
+the `Tour` workflow builds and publishes.
 
 What each test file covers: [docs/testing.md](docs/testing.md).
 

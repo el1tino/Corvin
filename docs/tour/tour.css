@@ -1,0 +1,136 @@
+/* The tour's stage is Corvin's Midnight, so that the pictures are the light
+   part of the page. The marks are those of Corvin's own timeline: a filled
+   diamond is done, the triangle from the logo is now, a hollow diamond is
+   still ahead. */
+
+@font-face {
+  font-family: "Archivo"; font-style: normal; font-display: swap;
+  font-weight: 100 900; font-stretch: 62% 125%;
+  src: url("archivo-latin.woff2") format("woff2");
+}
+
+:root {
+  --midnight: #0b0f18;
+  --raised: #1b2131;
+  --arctic: #f5f6fa;
+  --violet: #5956bd;
+  --lavender: #bfc2ff;
+  --soft: #a4a9bf;
+  --edge: #3a4157;
+  --gutter: clamp(16px, 3.2vw, 48px);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--midnight); }
+body {
+  margin: 0 auto; max-width: 1560px; padding: 0 var(--gutter);
+  font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  font-size: 1.0625rem; line-height: 1.55; color: var(--arctic);
+}
+
+h1, h2 { font-stretch: 125%; font-weight: 600; text-wrap: balance; margin: 0; }
+p { margin: 0 0 16px; text-wrap: pretty; }
+a { color: var(--lavender); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--lavender); outline-offset: 3px; border-radius: 3px; }
+h2:focus-visible { outline: none; }
+
+header { display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap; padding: 18px 0 20px; }
+.logo img { display: block; width: 126px; height: auto; }
+h1 { font-size: 1.0625rem; line-height: 1.35; color: var(--soft); font-weight: 500; }
+
+/* Where you are: a line from mark to mark, drawn up to now. */
+.rail ol { display: flex; list-style: none; margin: 0; padding: 0; }
+.rail li { flex: 1; }
+.rail li:last-child { flex: 0 0 auto; }
+.rail a { display: block; position: relative; padding: 24px 12px 6px 0; font-size: 0.9375rem; color: var(--soft); text-decoration: none; }
+.rail a:focus-visible { outline-offset: -1px; }
+.rail a:hover { color: var(--arctic); text-decoration: underline; }
+.rail li:not(:last-child) a::before {
+  content: ""; position: absolute; top: 8px; left: 7px; right: -7px;
+  border-top: 2px dashed var(--edge);
+}
+.rail li:not(:last-child) a[data-state="done"]::before { border-top: 2px solid var(--lavender); }
+.mark {
+  position: absolute; top: 3px; left: 1px; width: 11px; height: 11px; transform: rotate(45deg);
+  background: var(--midnight); border: 2px solid var(--soft);
+}
+[data-state="done"] .mark { background: var(--lavender); border-color: var(--lavender); }
+[data-state="now"] .mark {
+  left: 0; width: 15px; height: 13px; transform: none; border: 0;
+  background: var(--arctic); clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.rail a[data-state="now"] { color: var(--arctic); font-weight: 600; }
+
+/* One step: the words beside the picture, or above it where there is no room. */
+.step { padding: 28px 0 32px; }
+.step + .step { border-top: 1px solid var(--edge); }
+.one-at-a-time .step { border: 0; }
+@media (min-width: 1000px) {
+  .step:not(.end) {
+    display: grid; grid-template-columns: minmax(230px, 20rem) minmax(0, 1fr); gap: clamp(24px, 3vw, 48px);
+    align-items: start;
+  }
+  /* The picture is never taller than what is left of the screen. */
+  .picture { max-width: max(520px, calc((100vh - 244px) * 1080 / 700)); }
+}
+.words h2 { font-size: clamp(1.375rem, 1.1rem + 1vw, 1.875rem); line-height: 1.2; margin-bottom: 14px; }
+.hint { font-size: 0.9375rem; color: var(--soft); }
+
+.turn { display: flex; align-items: center; gap: 18px; margin-top: 24px; }
+.go {
+  display: inline-block; padding: 10px 26px; border-radius: 4px;
+  background: var(--lavender); color: var(--midnight); font-weight: 600; text-decoration: none;
+}
+.go:hover { background: var(--arctic); }
+.back { padding: 10px 0; }
+.count { margin-left: auto; font-size: 0.9375rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+
+.picture { position: relative; border-radius: 6px; box-shadow: 0 0 0 1px var(--edge); }
+.picture img { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--raised); }
+
+/* What to click: a line around it, as close as the text beside it allows. */
+.spot {
+  --line: var(--violet);
+  position: absolute; border-radius: 4px; margin: -2px; padding: 2px; box-sizing: content-box;
+  box-shadow: 0 0 0 2.5px var(--line);
+}
+.spot.on-dark { --line: #fff; }
+.spot:hover { background: rgb(89 86 189 / 14%); }
+.spot:focus-visible { outline: 3px solid var(--lavender); outline-offset: 6px; }
+.spot span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.spot::after {
+  content: ""; position: absolute; inset: 0; border-radius: 4px; box-shadow: 0 0 0 5px var(--line); opacity: 0;
+  animation: here 1.5s ease-out 0.5s 2;
+}
+@keyframes here {
+  from { opacity: 0.9; transform: none; }
+  to { opacity: 0; transform: scale(1.12, 1.5); }
+}
+@media (prefers-reduced-motion: reduce) { .spot::after { animation: none; } }
+.spot-phone { display: none; }
+
+.words { max-width: 44rem; margin-bottom: 24px; }
+.end .words { max-width: 40rem; padding: 4vh 0; }
+
+footer { padding: 4px 0 28px; font-size: 0.875rem; color: var(--soft); }
+footer p { margin: 0; }
+
+@media (max-width: 760px) {
+  body { font-size: 1rem; }
+  header { padding: 14px 0 16px; }
+  /* After the first step the title has been read. */
+  .one-at-a-time:has(.step:first-of-type[hidden]) h1 { position: absolute; clip-path: inset(50%); }
+  /* Only the part you are in has room for its name. */
+  .rail li:last-child { width: 15px; }
+  .rail li:last-child a { direction: rtl; }
+  .rail a { height: 46px; padding-right: 0; white-space: nowrap; font-size: 0; }
+  .one-at-a-time .rail a[data-state="now"] { font-size: 0.9375rem; }
+  .step { padding: 16px 0 24px; }
+  .words p { margin-bottom: 12px; }
+  .turn { margin: 14px 0 18px; }
+  .spot-wide { display: none; }
+  .spot-phone { display: block; }
+}

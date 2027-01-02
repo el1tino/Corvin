@@ -1,0 +1,4 @@
+# What taking the README's pictures and building the tour need besides Corvin.
+-r requirements.txt
+playwright==1.66.0
+requests==2.34.2

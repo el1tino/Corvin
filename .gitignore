@@ -13,3 +13,4 @@ build/
 exports/
 *.db
 .ruff_cache/
+/site/

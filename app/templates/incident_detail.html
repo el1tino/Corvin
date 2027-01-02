@@ -426,7 +426,7 @@
       <button class="btn" type="submit" {{ 'disabled' if facts_changed_since_run or settings_changed_since_run or incident.fact_proposal }}>
         I confirm this classification (named sign-off)
       </button>
-      <p class="muted">
+      <p class="muted mt-12">
         Confirming as {{ user.full_name }} ({{ user.role.value }}) records your name and the exact time.
         Nothing below becomes authoritative until this is done.
       </p>

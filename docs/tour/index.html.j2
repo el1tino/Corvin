@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>A tour of Corvin</title>
+<meta name="description" content="Follow one made-up break-in at a bank through Corvin: from the alert to the official report and the proof. No account and nothing to install.">
+<meta property="og:title" content="A tour of Corvin">
+<meta property="og:description" content="Follow one made-up break-in at a bank from the alert to the official report and the proof.">
+<link rel="icon" href="favicon.svg">
+<link rel="stylesheet" href="tour.css">
+<script src="tour.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="logo" href="https://github.com/el1tino/Corvin"><img src="corvin-horizontal-midnight.svg" alt="Corvin on GitHub" width="157" height="40"></a>
+  <h1>One break-in at a bank, from the alert to the proof</h1>
+</header>
+
+<nav class="rail" aria-label="Parts of the tour">
+  <ol>
+    {% for chapter in chapters %}
+    {% set part = steps|selectattr("chapter", "equalto", loop.index0)|list %}
+    <li><a href="#{{ part[0].name }}" data-steps="{{ part|map(attribute='name')|join(' ') }}"><span class="mark" aria-hidden="true"></span>{{ chapter }}</a></li>
+    {% endfor %}
+  </ol>
+</nav>
+
+<main>
+{% for step in steps %}
+{% set after = steps[loop.index].name if not loop.last else "end" %}
+<section class="step" id="{{ step.name }}" aria-labelledby="{{ step.name }}-heading">
+  <div class="words">
+    <h2 id="{{ step.name }}-heading" tabindex="-1">{{ step.heading }}</h2>
+    <p>{{ step.text }}</p>
+    {% if loop.first %}
+    <p class="hint">To go on, click the marked spot in the picture, or press Next.</p>
+    {% endif %}
+    <p class="turn">
+      <a class="go" href="#{{ after }}">Next</a>
+      {% if not loop.first %}
+      <a class="back" href="#{{ steps[loop.index0 - 1].name }}">Back</a>
+      {% endif %}
+      <span class="count">{{ loop.index }} of {{ steps|length }}</span>
+    </p>
+  </div>
+  <div class="picture">
+    <picture>
+      <source media="(max-width: 760px)" srcset="{{ step.shots.phone.file }}" width="{{ step.shots.phone.width }}" height="{{ step.shots.phone.height }}">
+      <img src="{{ step.shots.wide.file }}" width="{{ step.shots.wide.width }}" height="{{ step.shots.wide.height }}" alt="{{ step.alt }}"{% if not loop.first %} loading="lazy"{% endif %}>
+    </picture>
+    {% for size, shot in step.shots.items() if shot.spot %}
+    <a class="spot spot-{{ size }}{{ ' on-dark' if shot.dark }}" href="#{{ after }}" style="left: {{ shot.spot.left }}%; top: {{ shot.spot.top }}%; width: {{ shot.spot.width }}%; height: {{ shot.spot.height }}%"><span>Click: {{ step.click }}</span></a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+<section class="step end" id="end" aria-labelledby="end-heading">
+  <div class="words">
+    <h2 id="end-heading" tabindex="-1">That was one break-in, with its first report on time</h2>
+    <p>The later reports, the notice to the customers and the closing of the incident work the same way.
+      Corvin also knows the rules for other firms in the EU, and those of the UK and Singapore.</p>
+    <p>It is free and open source. With Docker you can run it on your own computer, with the same
+      made-up bank in it.</p>
+    <p class="turn">
+      <a class="go" href="https://github.com/el1tino/Corvin#try-it">Try it yourself</a>
+      <a class="back" href="#{{ steps[0].name }}">Start again</a>
+    </p>
+    <p class="hint">Corvin helps people decide and is not legal advice. Before real use, have your own legal
+      team check its rules.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>The bank, the people and the break-in are made up. The pictures were taken in Corvin itself on {{ built }}.</p>
+</footer>
+</body>
+</html>

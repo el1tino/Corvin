@@ -1,0 +1,50 @@
+# The click-through tour. Every pull request builds it from the code as it is,
+# so a change to Corvin that breaks the tour shows before it is merged; the
+# page can then be downloaded from the run. Publishing it is only for main.
+name: Tour
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-tour.txt
+      - run: python -m playwright install --with-deps --only-shell chromium
+      - name: Take the pictures, build the page and click through it
+        run: python -m scripts.build_tour site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  # Waits until the owner has switched GitHub Pages on (Settings, Pages,
+  # Source: GitHub Actions). Without that it would fail on every push.
+  publish:
+    needs: tour
+    if: github.ref == 'refs/heads/main' && (github.event.repository.has_pages || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.published.outputs.page_url }}
+    concurrency:
+      group: pages
+    steps:
+      - id: published
+        uses: actions/deploy-pages@v5
